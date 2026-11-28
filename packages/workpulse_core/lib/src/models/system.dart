@@ -39,3 +39,14 @@ String formatBytes(int bytes, {int decimals = 1}) {
   final text = unit == 0 ? value.toStringAsFixed(0) : value.toStringAsFixed(decimals);
   return '$text ${units[unit]}';
 }
+
+/// `just now`, `4m ago`, `2h ago`, `3d ago`, then a date.
+String formatRelative(DateTime time, {DateTime? now}) {
+  final d = (now ?? DateTime.now()).difference(time);
+  if (d.inSeconds < 45) return 'just now';
+  if (d.inMinutes < 60) return '${d.inMinutes < 1 ? 1 : d.inMinutes}m ago';
+  if (d.inHours < 24) return '${d.inHours}h ago';
+  if (d.inDays < 30) return '${d.inDays}d ago';
+  final t = time.toLocal();
+  return '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+}

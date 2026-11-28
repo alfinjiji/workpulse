@@ -18,6 +18,9 @@ abstract interface class GitHubAuth {
 
   /// Polls until the user approves, the code expires, or [DeviceCode.expiresAt].
   Future<AppResult<GitHubAccount>> completeDeviceFlow(DeviceCode code);
+
+  /// Stops polling for [code]; a later approval on github.com is ignored.
+  void cancelDeviceFlow(DeviceCode code);
   Future<AppResult<GitHubAccount>> signInWithToken(String token);
   Future<void> signOut();
 }

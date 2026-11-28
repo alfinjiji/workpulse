@@ -15,6 +15,14 @@ void main() {
       expect(await auth.watchAccount().first, isNull);
     });
 
+    test('a cancelled device flow does not sign in', () async {
+      final auth = FakeGitHubAuth();
+      final code = (await auth.startDeviceFlow()).valueOrNull!;
+      auth.cancelDeviceFlow(code);
+      expect((await auth.completeDeviceFlow(code)).errorOrNull, isA<AuthFailure>());
+      expect(await auth.watchAccount().first, isNull);
+    });
+
     test('rejects a too-short token', () async {
       expect((await FakeGitHubAuth().signInWithToken('abc')).errorOrNull, isA<AuthFailure>());
     });

@@ -1,0 +1,53 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:workpulse_core/workpulse_core.dart';
+
+import '../../../core/providers.dart';
+
+/// The selected project's board, cached and live.
+final boardProvider = StreamProvider.family<Board, String>(
+  (ref, projectId) => ref.watch(boardRepoProvider).watchBoard(projectId),
+);
+
+class BoardFilterController extends Notifier<BoardFilter> {
+  @override
+  BoardFilter build() => const BoardFilter();
+
+  void setQuery(String q) => state = state.copyWith(query: q);
+  void toggleMine() => state = state.copyWith(mineOnly: !state.mineOnly);
+  void toggleLabel(String label) {
+    final next = {...state.labels};
+    if (!next.remove(label)) next.add(label);
+    state = state.copyWith(labels: next);
+  }
+
+  void clear() => state = const BoardFilter();
+}
+
+final boardFilterProvider = NotifierProvider<BoardFilterController, BoardFilter>(BoardFilterController.new);
+
+/// Board writes. Each returns the failure (if any) so the UI can react.
+class BoardActions {
+  BoardActions(this._ref);
+  final Ref _ref;
+
+  GitHubBoardRepo get _repo => _ref.read(boardRepoProvider);
+
+  Future<AppFailure?> move(String projectId, BoardItem item, String toColumn) async {
+    if (item.statusOptionId == toColumn && item.syncState != SyncState.failed) return null;
+    return (await _repo.moveItem(projectId, item.id, toColumn)).errorOrNull;
+  }
+
+  /// Re-sends a failed move to the column the card is shown in.
+  Future<AppFailure?> retry(String projectId, BoardItem item) async =>
+      (await _repo.moveItem(projectId, item.id, item.statusOptionId)).errorOrNull;
+
+  Future<AppResult<BoardItem>> create(String projectId, NewTask task) =>
+      task.asDraft ? _repo.createDraft(projectId, task) : _repo.createIssue(projectId, task);
+
+  Future<AppResult<BoardItem>> convert(String projectId, BoardItem draft) =>
+      _repo.convertDraft(projectId, draft.id);
+
+  Future<AppFailure?> refresh(String projectId) async => (await _repo.refresh(projectId)).errorOrNull;
+}
+
+final boardActionsProvider = Provider<BoardActions>(BoardActions.new);

@@ -31,7 +31,7 @@ void main() {
     const all = PullFilter();
     expect(prs.where(all.matches).every((p) => p.state == PrState.open || p.state == PrState.draft), isTrue);
     const core = PullFilter(projectIds: {'core-be'}, states: {PrState.open});
-    expect(prs.where(core.matches).map((p) => p.number), [31, 29]);
+    expect(prs.where(core.matches).map((p) => p.number), [412]);
     const any = PullFilter(states: {});
     expect(prs.where(any.matches).length, prs.length);
   });
@@ -54,5 +54,54 @@ void main() {
     );
     expect(df.safeReclaimable, 11);
     expect(df.total, 39);
+  });
+
+  test('PrStatusFilter: Open includes drafts; All matches everything', () {
+    expect(PrStatusFilter.open.states, {PrState.open, PrState.draft});
+    expect(PrStatusFilter.merged.matches(PrState.open), isFalse);
+    expect(PrStatusFilter.all.states, PrState.values.toSet());
+  });
+
+  test('PR checks and branch summaries', () {
+    final byNumber = {for (final p in Seed.pulls()) p.number: p};
+    expect(byNumber[71]!.checksSummary, '8/12 running');
+    expect(byNumber[69]!.checksSummary, '12/12 passed');
+    expect(byNumber[70]!.checksSummary, '1 failing');
+    expect(byNumber[409]!.checksSummary, 'not run');
+    expect(byNumber[71]!.branchSummary, '#71 · feat/58-multipart → main');
+    expect(byNumber[405]!.branchSummary, '#405 · merged into develop');
+    expect(byNumber[71]!.htmlUrl.toString(), 'https://github.com/alfinjiji/nestofar/pull/71');
+  });
+
+  test('BoardFilter matches title, #number, label, mine and labels', () {
+    final item = BoardItem(
+      id: 'x',
+      kind: BoardItemKind.issue,
+      number: 58,
+      title: 'S3 multipart uploads',
+      statusOptionId: 'todo',
+      labels: const ['backend', 'storage'],
+      assignees: const ['alfinjiji'],
+      updatedAt: DateTime(2026),
+    );
+    expect(const BoardFilter().matches(item), isTrue);
+    expect(const BoardFilter(query: 'multipart').matches(item), isTrue);
+    expect(const BoardFilter(query: '#58').matches(item), isTrue);
+    expect(const BoardFilter(query: '58').matches(item), isTrue);
+    expect(const BoardFilter(query: '#5').matches(item), isFalse);
+    expect(const BoardFilter(query: 'stor').matches(item), isTrue);
+    expect(const BoardFilter(mineOnly: true).matches(item, me: 'alfinjiji'), isTrue);
+    expect(const BoardFilter(mineOnly: true).matches(item, me: 'rkumar'), isFalse);
+    expect(const BoardFilter(labels: {'bug'}).matches(item), isFalse);
+    expect(const BoardFilter(labels: {'bug', 'storage'}).matches(item), isTrue);
+  });
+
+  test('formatRelative', () {
+    final now = DateTime(2026, 11, 28, 12);
+    expect(formatRelative(now.subtract(const Duration(seconds: 10)), now: now), 'just now');
+    expect(formatRelative(now.subtract(const Duration(minutes: 4)), now: now), '4m ago');
+    expect(formatRelative(now.subtract(const Duration(hours: 3)), now: now), '3h ago');
+    expect(formatRelative(now.subtract(const Duration(days: 2)), now: now), '2d ago');
+    expect(formatRelative(DateTime(2026, 1, 5), now: now), '2026-01-05');
   });
 }

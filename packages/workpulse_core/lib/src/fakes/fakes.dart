@@ -48,10 +48,17 @@ class FakeGitHubAuth implements GitHubAuth {
 
   @override
   Future<AppResult<GitHubAccount>> completeDeviceFlow(DeviceCode code) async {
-    await Future<void>.delayed(latency * 4);
+    // Simulates the user approving on github.com.
+    await Future<void>.delayed(latency * 10);
+    if (_cancelled.remove(code.deviceCode)) return const Err(AuthFailure('Sign-in was cancelled'));
     _account.value = account;
     return const Ok(account);
   }
+
+  final _cancelled = <String>{};
+
+  @override
+  void cancelDeviceFlow(DeviceCode code) => _cancelled.add(code.deviceCode);
 
   @override
   Future<AppResult<GitHubAccount>> signInWithToken(String token) async {

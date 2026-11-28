@@ -56,7 +56,9 @@ void main() {
       overrides: [projectSwitcherProvider.overrideWithValue(FakeProjectSwitcher(FakeComposeRunner(engine)))],
     );
     expect(find.text('No project running'), findsOneWidget);
-    expect(find.textContaining('running'), findsOneWidget); // only the idle label, no project badge
+    // No `n/n running` count anywhere in the title bar, and no sidebar badge.
+    expect(find.textContaining(RegExp(r'^\d+/\d+ running$')), findsNothing);
+    expect(find.text('running'), findsNothing);
   });
 
   testWidgets('pill follows a project switch', (tester) async {

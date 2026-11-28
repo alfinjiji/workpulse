@@ -1,0 +1,533 @@
+import 'dart:math' as math;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:workpulse_core/workpulse_core.dart';
+
+import '../../../core/link_opener.dart';
+import '../../../core/providers.dart';
+import '../../../core/router/routes.dart';
+import '../../../core/shell/title_bar.dart' show formatUptime;
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/atoms.dart';
+import '../../../core/widgets/status_dot.dart';
+import 'board_card.dart';
+import 'board_controller.dart';
+import 'new_task_dialog.dart';
+
+Color columnColor(ColumnColor c) => switch (c) {
+  ColumnColor.gray => AppColors.textFaint,
+  ColumnColor.blue => AppColors.accent,
+  ColumnColor.green => AppColors.success,
+  ColumnColor.yellow => AppColors.warning,
+  ColumnColor.orange => const Color(0xFFF28C3D),
+  ColumnColor.red => AppColors.danger,
+  ColumnColor.pink => const Color(0xFFF27FB8),
+  ColumnColor.purple => AppColors.purple,
+};
+
+/// The selected project's Projects (v2) board as a Kanban view.
+class BoardPage extends ConsumerWidget {
+  const BoardPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final projectId = ref.watch(selectedProjectProvider);
+    final projects = ref.watch(projectsProvider).value ?? const <Project>[];
+    final project = projects.where((p) => p.id == projectId).firstOrNull;
+    final board = ref.watch(boardProvider(projectId));
+
+    return switch (board) {
+      AsyncData(:final value) => _BoardView(board: value, project: project),
+      AsyncError(:final error) => Center(
+        child: Text("Couldn't load the board: $error", style: const TextStyle(color: AppColors.dangerText)),
+      ),
+      _ => const Center(child: CircularProgressIndicator()),
+    };
+  }
+}
+
+class _BoardView extends ConsumerStatefulWidget {
+  const _BoardView({required this.board, required this.project});
+
+  final Board board;
+  final Project? project;
+
+  @override
+  ConsumerState<_BoardView> createState() => _BoardViewState();
+}
+
+class _BoardViewState extends ConsumerState<_BoardView> {
+  bool _refreshing = false;
+  bool _showAllDone = false;
+  String? _hoverColumn;
+
+  Board get board => widget.board;
+
+  String _initials(String login) {
+    final me = ref.read(accountProvider).value;
+    return initialsForLogin(login, knownLogin: me?.login, knownInitials: me?.initials);
+  }
+
+  Future<void> _report(AppFailure? f) async {
+    if (f == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(f.message)));
+  }
+
+  Future<void> _newTask([String? column]) async {
+    final created = await showDialog<BoardItem>(
+      context: context,
+      builder: (_) => NewTaskDialog(
+        projectId: board.projectId,
+        repo: board.repo,
+        columns: board.columns,
+        initialColumn: column ?? board.columns.first.id,
+        me: ref.read(accountProvider).value?.login,
+      ),
+    );
+    if (created == null || !mounted) return;
+    final col = board.columns.firstWhere((c) => c.id == created.statusOptionId).name;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(created.isDraft ? 'Draft added to $col' : 'Created #${created.number} in $col')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filter = ref.watch(boardFilterProvider);
+    final me = ref.watch(accountProvider).value?.login;
+    final actions = ref.read(boardActionsProvider);
+    final visible = board.items.where((i) => filter.matches(i, me: me)).toList();
+    final allLabels = {for (final i in board.items) ...i.labels}.toList()..sort();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _header(context, filter, allLabels),
+        if (ref.watch(capabilitiesProvider).hasDocker) _LocalStackBanner(projectId: board.projectId),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, c) {
+              const gap = 16.0;
+              final n = board.columns.length;
+              final colWidth = math.max(250.0, (c.maxWidth - 48 - gap * (n - 1)) / n);
+              return Scrollbar(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final (i, col) in board.columns.indexed) ...[
+                              if (i > 0) const SizedBox(width: gap),
+                              SizedBox(
+                                width: colWidth,
+                                child: _column(
+                                  col,
+                                  visible.where((x) => x.statusOptionId == col.id).toList(),
+                                  actions,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Drag a card to another column to move it on GitHub.',
+                        style: TextStyle(fontSize: 12, color: AppColors.textFaint),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _header(BuildContext context, BoardFilter filter, List<String> allLabels) {
+    final projects = ref.watch(projectsProvider).value ?? const <Project>[];
+    final synced = board.syncedAt;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.border)),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        runSpacing: 12,
+        spacing: 16,
+        children: [
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(widget.project?.name ?? board.repo.name, style: AppText.pageTitle),
+                  const SizedBox(width: 10),
+                  PopupMenuButton<String>(
+                    tooltip: 'Switch board',
+                    color: AppColors.surface,
+                    onSelected: (id) => ref.read(selectedProjectProvider.notifier).select(id),
+                    itemBuilder: (_) => [
+                      for (final p in projects)
+                        CheckedPopupMenuItem(
+                          value: p.id,
+                          checked: p.id == board.projectId,
+                          child: Text(
+                            '${p.boardTitle ?? p.name}  ·  ${p.name}',
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ),
+                    ],
+                    child: Container(
+                      height: 28,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(7),
+                        border: Border.all(color: AppColors.borderStrong),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '${board.title} · Projects v2',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.textBody,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          const Icon(Icons.expand_more, size: 14, color: AppColors.textBody),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'github.com/${board.repo.fullName}',
+                style: AppText.mono.copyWith(color: AppColors.textMuted),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SearchField(
+                hint: 'Filter tasks, #number, label',
+                onChanged: ref.read(boardFilterProvider.notifier).setQuery,
+              ),
+              _FilterButton(
+                label: 'Assignee: me',
+                active: filter.mineOnly,
+                onPressed: ref.read(boardFilterProvider.notifier).toggleMine,
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Filter by label',
+                color: AppColors.surface,
+                onSelected: ref.read(boardFilterProvider.notifier).toggleLabel,
+                itemBuilder: (_) => [
+                  for (final l in allLabels)
+                    CheckedPopupMenuItem(value: l, checked: filter.labels.contains(l), child: Text(l)),
+                ],
+                child: IgnorePointer(
+                  child: _FilterButton(
+                    label: filter.labels.isEmpty ? 'Labels' : 'Labels · ${filter.labels.length}',
+                    active: filter.labels.isNotEmpty,
+                    onPressed: () {},
+                  ),
+                ),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const StatusDot(AppColors.success),
+                  const SizedBox(width: 6),
+                  Text(
+                    synced == null ? 'Not synced yet' : 'Synced ${formatRelative(synced)}',
+                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+              Tooltip(
+                message: 'Refresh from GitHub',
+                child: _IconBox(
+                  onPressed: _refreshing
+                      ? null
+                      : () async {
+                          setState(() => _refreshing = true);
+                          final f = await ref.read(boardActionsProvider).refresh(board.projectId);
+                          if (mounted) setState(() => _refreshing = false);
+                          await _report(f);
+                        },
+                  child: _refreshing
+                      ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.refresh, size: 16),
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: _newTask,
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('New task'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _column(BoardColumn col, List<BoardItem> items, BoardActions actions) {
+    final isDone = col.id == board.columns.last.id;
+    final collapsed = isDone && !_showAllDone && items.length > 2;
+    final shown = collapsed ? items.take(2).toList() : items;
+    final hovering = _hoverColumn == col.id;
+
+    return DragTarget<BoardItem>(
+      onWillAcceptWithDetails: (d) {
+        setState(() => _hoverColumn = col.id);
+        return d.data.statusOptionId != col.id;
+      },
+      onLeave: (_) => setState(() => _hoverColumn = null),
+      onAcceptWithDetails: (d) async {
+        setState(() => _hoverColumn = null);
+        // A failed move is shown on the card itself (with Retry), not as a toast.
+        await actions.move(board.projectId, d.data, col.id);
+      },
+      builder: (context, candidates, _) => Semantics(
+        label: '${col.name} column, ${items.length} cards',
+        container: true,
+        child: Container(
+          key: Key('column.${col.id}'),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppColors.column,
+            borderRadius: BorderRadius.circular(AppRadii.xl),
+            border: Border.all(
+              color: hovering && candidates.isNotEmpty ? AppColors.accent : AppColors.border,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 2, 0, 4),
+                child: Row(
+                  children: [
+                    StatusDot(columnColor(col.color)),
+                    const SizedBox(width: 8),
+                    Text(col.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${items.length}',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textFaint,
+                      ),
+                    ),
+                    const Spacer(),
+                    if (!isDone)
+                      Tooltip(
+                        message: 'Add task to ${col.name}',
+                        child: _IconBox(
+                          size: 26,
+                          onPressed: () => _newTask(col.id),
+                          child: const Icon(Icons.add, size: 14),
+                        ),
+                      )
+                    else
+                      const SizedBox(height: 26),
+                  ],
+                ),
+              ),
+              for (final item in shown) ...[
+                const SizedBox(height: 10),
+                _draggable(item, actions, dimmed: isDone),
+              ],
+              if (collapsed) ...[
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    minimumSize: const Size.fromHeight(34),
+                    foregroundColor: AppColors.textMuted,
+                    textStyle: const TextStyle(fontSize: 12),
+                  ),
+                  onPressed: () => setState(() => _showAllDone = true),
+                  child: Text('Show ${items.length - 2} more'),
+                ),
+              ],
+              if (items.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text(
+                    'No cards',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12, color: AppColors.textFaint),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _draggable(BoardItem item, BoardActions actions, {required bool dimmed}) {
+    BoardCard card({bool dragging = false}) => BoardCard(
+      key: dragging ? null : Key('card.${item.id}'),
+      item: item,
+      dragging: dragging,
+      dimmed: dimmed && !dragging,
+      initialsFor: _initials,
+      onRetry: () => actions.retry(board.projectId, item),
+      onConvert: () async => _report((await actions.convert(board.projectId, item)).errorOrNull),
+    );
+
+    return LayoutBuilder(
+      builder: (context, c) => Draggable<BoardItem>(
+        data: item,
+        feedback: Material(
+          type: MaterialType.transparency,
+          child: SizedBox(width: c.maxWidth, child: card(dragging: true)),
+        ),
+        childWhenDragging: Opacity(opacity: .35, child: card()),
+        child: MouseRegion(cursor: SystemMouseCursors.grab, child: card()),
+      ),
+    );
+  }
+}
+
+class _LocalStackBanner extends ConsumerWidget {
+  const _LocalStackBanner({required this.projectId});
+
+  final String projectId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(switchStateProvider).value;
+    if (state is! SwitchActive || state.project.id != projectId) return const SizedBox.shrink();
+    final containers = ref.watch(containersProvider(projectId)).value ?? const <ContainerInfo>[];
+    final healthy = containers.where((c) => c.isRunning && c.health != ContainerHealth.unhealthy).length;
+    final appUrl = state.project.appUrl ?? _urlFromPorts(containers);
+
+    Widget link(String text, VoidCallback onTap) => InkWell(
+      onTap: onTap,
+      child: Text(
+        text,
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.successText),
+      ),
+    );
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+      decoration: const BoxDecoration(
+        color: AppColors.successBg,
+        border: Border(bottom: BorderSide(color: Color(0xFF1B2E27))),
+      ),
+      child: Wrap(
+        spacing: 14,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              StatusDot(AppColors.success, glow: true),
+              SizedBox(width: 8),
+              Text(
+                'Local stack running',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.successText),
+              ),
+            ],
+          ),
+          Text(
+            '$healthy/${containers.length} containers healthy · up ${formatUptime(DateTime.now().difference(state.since))}',
+            style: const TextStyle(fontSize: 13, color: Color(0xFFA9C7BA)),
+          ),
+          if (appUrl != null)
+            link('Open app · ${appUrl.authority} ↗', () => ref.read(linkOpenerProvider).open(appUrl)),
+          link('Shell', () => context.go(AppRoute.terminal.path)),
+          link('Docker details', () => context.go(AppRoute.local.path)),
+        ],
+      ),
+    );
+  }
+
+  static Uri? _urlFromPorts(List<ContainerInfo> containers) {
+    for (final c in containers) {
+      for (final p in c.ports) {
+        final host = p.split('→').first;
+        if (host == '80' || host.startsWith('80') || host == '3000' || host == '8000') {
+          return Uri.parse('http://localhost:$host');
+        }
+      }
+    }
+    return null;
+  }
+}
+
+class _FilterButton extends StatelessWidget {
+  const _FilterButton({required this.label, required this.active, required this.onPressed});
+
+  final String label;
+  final bool active;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton(
+    style: OutlinedButton.styleFrom(
+      backgroundColor: active ? AppColors.accentBg : AppColors.surface,
+      side: BorderSide(color: active ? AppColors.accent : AppColors.borderStrong),
+      foregroundColor: active ? AppColors.textStrong : AppColors.textBody,
+    ),
+    onPressed: onPressed,
+    child: Text(label),
+  );
+}
+
+class _IconBox extends StatelessWidget {
+  const _IconBox({required this.onPressed, required this.child, this.size = 32});
+
+  final VoidCallback? onPressed;
+  final Widget child;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: AppColors.surface,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AppRadii.md),
+      side: const BorderSide(color: AppColors.borderStrong),
+    ),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(AppRadii.md),
+      onTap: onPressed,
+      child: SizedBox.square(
+        dimension: size,
+        child: IconTheme(
+          data: const IconThemeData(color: AppColors.textSecondary),
+          child: Center(child: child),
+        ),
+      ),
+    ),
+  );
+}
