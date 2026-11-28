@@ -1,10 +1,11 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:workpulse/app.dart';
+
+import 'helpers/pump_app.dart';
 
 void main() {
-  testWidgets('app boots with the dark theme', (tester) async {
-    await tester.pumpWidget(const ProviderScope(child: WorkPulseApp()));
-    expect(find.text('WorkPulse'), findsOneWidget);
+  testWidgets('app boots into the shell on the board route', (tester) async {
+    await pumpApp(tester);
+    expect(find.text('WorkPulse'), findsWidgets);
+    expect(find.text('Board'), findsWidgets);
   });
 }

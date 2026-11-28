@@ -1,0 +1,114 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:workpulse/core/platform/capabilities.dart';
+import 'package:workpulse/core/providers.dart';
+import 'package:workpulse/core/router/router.dart';
+import 'package:workpulse/core/router/routes.dart';
+import 'package:workpulse/core/shell/window_controls.dart';
+import 'package:workpulse_core/workpulse_core.dart';
+
+import '../helpers/pump_app.dart';
+
+void main() {
+  String location(ProviderContainer container) => container.read(routerProvider).state.uri.path;
+
+  testWidgets('every sidebar item navigates to its route', (tester) async {
+    final container = await pumpApp(tester);
+    expect(location(container), AppRoute.board.path);
+
+    for (final r in AppRoute.values.where((r) => r.inSidebar)) {
+      await tester.tap(find.byKey(Key('nav.${r.name}')));
+      await tester.pumpAndSettle();
+      expect(location(container), r.path, reason: r.label);
+      // The placeholder page shows the route's label as its title.
+      expect(find.text(r.label), findsWidgets);
+    }
+  });
+
+  testWidgets('resource meter, bell and update card navigate', (tester) async {
+    final container = await pumpApp(tester);
+
+    await tester.tap(find.byKey(const Key('sidebar.resources')));
+    await tester.pumpAndSettle();
+    expect(location(container), AppRoute.usage.path);
+
+    await tester.tap(find.byKey(const Key('titlebar.bell')));
+    await tester.pumpAndSettle();
+    expect(location(container), AppRoute.notifications.path);
+
+    await tester.tap(find.text('Install'));
+    await tester.pumpAndSettle();
+    expect(location(container), AppRoute.update.path);
+  });
+
+  testWidgets('title bar pill shows the running project with container count', (tester) async {
+    await pumpApp(tester);
+    expect(find.text('nestofar'), findsWidgets);
+    expect(find.text('4/4 running'), findsOneWidget);
+    expect(find.text('No project running'), findsNothing);
+  });
+
+  testWidgets('title bar pill shows "No project running" when idle', (tester) async {
+    final engine = FakeDockerEngine(running: const {});
+    await pumpApp(
+      tester,
+      overrides: [projectSwitcherProvider.overrideWithValue(FakeProjectSwitcher(FakeComposeRunner(engine)))],
+    );
+    expect(find.text('No project running'), findsOneWidget);
+    expect(find.textContaining('running'), findsOneWidget); // only the idle label, no project badge
+  });
+
+  testWidgets('pill follows a project switch', (tester) async {
+    final container = await pumpApp(tester);
+    await tester.runAsync(() => container.read(projectSwitcherProvider).activate(Seed.coreBe));
+    await tester.pumpAndSettle();
+    expect(find.text('3/3 running'), findsOneWidget);
+    expect(find.text('4/4 running'), findsNothing);
+  });
+
+  testWidgets('unread dot reflects notifications', (tester) async {
+    final container = await pumpApp(tester);
+    expect(find.byKey(const Key('titlebar.unreadDot')), findsOneWidget);
+    await container.read(notificationCenterProvider).markAllRead();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('titlebar.unreadDot')), findsNothing);
+  });
+
+  testWidgets('update card can be dismissed; settings dot stays', (tester) async {
+    await pumpApp(tester);
+    expect(find.byKey(const Key('sidebar.updateCard')), findsOneWidget);
+    await tester.tap(find.byTooltip('Dismiss update'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('sidebar.updateCard')), findsNothing);
+    expect(find.byKey(const Key('sidebar.settingsDot')), findsOneWidget);
+  });
+
+  testWidgets('clicking a project selects it and opens the board', (tester) async {
+    final container = await pumpApp(tester);
+    await tester.tap(find.byKey(const Key('nav.vault')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('project.amip')));
+    await tester.pumpAndSettle();
+    expect(container.read(selectedProjectProvider), 'amip');
+    expect(location(container), AppRoute.board.path);
+  });
+
+  testWidgets('window controls call through', (tester) async {
+    final window = NoopWindowControls();
+    await pumpApp(tester, window: window);
+    await tester.tap(find.bySemanticsLabel('Minimise'));
+    await tester.tap(find.bySemanticsLabel('Maximise'));
+    await tester.tap(find.bySemanticsLabel('Close'));
+    await tester.drag(find.byKey(const Key('titlebar.dragArea')), const Offset(40, 0));
+    await tester.pump(const Duration(seconds: 1)); // let the double-tap timer expire
+    expect(window.calls, ['minimize', 'toggleMaximize', 'close', 'startDrag']);
+  });
+
+  testWidgets('Android capabilities hide Docker routes and the meter', (tester) async {
+    await pumpApp(tester, capabilities: Capabilities.android);
+    expect(find.byKey(const Key('nav.local')), findsNothing);
+    expect(find.byKey(const Key('sidebar.resources')), findsNothing);
+    expect(find.byKey(const Key('titlebar.pill')), findsNothing);
+  });
+}

@@ -113,7 +113,8 @@ abstract interface class SystemMonitor {
   Stream<ResourceSnapshot> watch(Duration every);
 }
 
-abstract interface class Notifier {
+/// Notifications: desktop (libnotify) plus the in-app bell.
+abstract interface class NotificationCenter {
   Stream<List<AppNotification>> watch();
   Future<void> post(AppNotification notification);
   Future<void> markRead(String id);
