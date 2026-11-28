@@ -525,6 +525,7 @@ class FakeVaultRepo implements VaultRepo {
       kind: secret.kind,
       username: secret.username,
       notes: secret.notes,
+      hint: secret.hint,
       updatedAt: DateTime.now(),
     );
     _for(projectId).add(entry);

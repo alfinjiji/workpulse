@@ -30,6 +30,8 @@ Future<ProviderContainer> pumpApp(
     overrides: [
       demoLatencyProvider.overrideWithValue(Duration.zero),
       resourceIntervalProvider.overrideWithValue(Duration.zero),
+      vaultAutoLockProvider.overrideWithValue(null),
+      clipboardClearDelayProvider.overrideWithValue(Duration.zero),
       capabilitiesProvider.overrideWithValue(capabilities),
       windowControlsProvider.overrideWithValue(window ?? NoopWindowControls()),
       linkOpenerProvider.overrideWithValue(links ?? RecordingLinkOpener()),

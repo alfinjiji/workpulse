@@ -7,6 +7,8 @@ import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/status_dot.dart';
 import '../../docker/presentation/container_role_icon.dart';
+import '../../servers/presentation/add_server_dialog.dart';
+import '../../servers/presentation/connect_server.dart';
 import 'terminal_controller.dart';
 
 const terminalTheme = xt.TerminalTheme(
@@ -357,15 +359,18 @@ class _SidePanel extends ConsumerWidget {
                     ),
                   ),
                   if (!tabs.tabs.any((t) => t.server?.id == s.id && t.status != TabStatus.closed))
-                    TextButton(onPressed: () => controller.openSsh(s), child: const Text('Connect')),
+                    TextButton(onPressed: () => connectServer(context, ref, s), child: const Text('Connect')),
                 ],
               ),
             ),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8),
-            child: Tooltip(
-              message: 'The Add server form arrives in task 05',
-              child: TextButton(onPressed: null, child: Text('+ Add server')),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: TextButton(
+              onPressed: () => showDialog<ServerProfile>(
+                context: context,
+                builder: (_) => AddServerDialog(projectId: projectId),
+              ),
+              child: const Text('+ Add server'),
             ),
           ),
           title('Local containers'),

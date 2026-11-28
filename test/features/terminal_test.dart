@@ -83,8 +83,10 @@ void main() {
     await tester.pumpAndSettle();
     final api = find.byKey(const Key('server.nestofar-api-1'));
     await tester.tap(find.descendant(of: api, matching: find.text('Connect')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Connect to prod')); // prod asks first (task 05)
     await tester.pump();
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400)); // dialog fades out
 
     expect(find.text('PROD · api-1'), findsOneWidget);
     expect(find.byKey(const Key('terminal.sshBanner')), findsOneWidget);
