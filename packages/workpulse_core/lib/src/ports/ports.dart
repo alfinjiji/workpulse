@@ -1,0 +1,142 @@
+import 'dart:typed_data';
+
+import '../failures.dart';
+import '../models/docker.dart';
+import '../models/github.dart';
+import '../models/notes.dart';
+import '../models/notification.dart';
+import '../models/project.dart';
+import '../models/release.dart';
+import '../models/servers.dart';
+import '../models/system.dart';
+import '../models/vault.dart';
+
+/// Sign in with GitHub (OAuth device flow, or a personal access token).
+abstract interface class GitHubAuth {
+  Stream<GitHubAccount?> watchAccount();
+  Future<AppResult<DeviceCode>> startDeviceFlow();
+
+  /// Polls until the user approves, the code expires, or [DeviceCode.expiresAt].
+  Future<AppResult<GitHubAccount>> completeDeviceFlow(DeviceCode code);
+  Future<AppResult<GitHubAccount>> signInWithToken(String token);
+  Future<void> signOut();
+}
+
+/// The projects WorkPulse knows about (repo + board + local folder).
+abstract interface class ProjectRegistry {
+  Stream<List<Project>> watchProjects();
+}
+
+abstract interface class GitHubBoardRepo {
+  /// Cached board, refreshed by polling.
+  Stream<Board> watchBoard(String projectId);
+  Future<AppResult<void>> refresh(String projectId);
+  Future<AppResult<void>> moveItem(String projectId, String itemId, String toStatusOptionId);
+  Future<AppResult<BoardItem>> createIssue(String projectId, NewTask task);
+  Future<AppResult<BoardItem>> createDraft(String projectId, NewTask task);
+  Future<AppResult<BoardItem>> convertDraft(String projectId, String itemId);
+  Future<AppResult<void>> updateItem(String projectId, String itemId, TaskPatch patch);
+}
+
+abstract interface class PullRepo {
+  /// Every matching PR across linked repos (filtering happens in the caller).
+  Stream<List<PullRequest>> watch();
+}
+
+abstract interface class DockerEngine {
+  Stream<List<ContainerInfo>> watchProject(String composeProject);
+
+  /// Compose project names that currently have running containers.
+  Stream<Set<String>> watchRunningProjects();
+  Stream<DockerEvent> events();
+  Future<DiskUsage> systemDf();
+  Future<AppResult<void>> restart(String containerId);
+  Future<AppResult<void>> stop(String containerId);
+
+  /// Prunes unused images, build cache and stopped containers. Returns bytes freed.
+  Future<AppResult<int>> pruneSafe();
+}
+
+abstract interface class ComposeRunner {
+  Future<AppResult<void>> up(Project project);
+  Future<AppResult<void>> down(Project project);
+  Stream<String> get output;
+}
+
+abstract interface class ProjectSwitcher {
+  Stream<SwitchState> get state;
+  SwitchState get current;
+  Future<AppResult<void>> activate(Project next);
+  Future<AppResult<void>> stopActive();
+}
+
+abstract interface class TerminalSession {
+  Stream<Uint8List> get output;
+  Future<int> get exitCode;
+  void write(Uint8List input);
+  void resize(int cols, int rows);
+  Future<void> close();
+}
+
+enum TerminalKind { host, container, ssh }
+
+abstract interface class TerminalLauncher {
+  Future<AppResult<TerminalSession>> hostShell({String? workingDirectory});
+  Future<AppResult<TerminalSession>> containerShell(String containerId);
+}
+
+abstract interface class VaultRepo {
+  Stream<bool> watchUnlocked();
+  bool get isUnlocked;
+  Future<AppResult<void>> unlock(String passphrase);
+  Future<AppResult<List<VaultEntry>>> list(String projectId, {VaultEnv? env});
+  Future<AppResult<VaultEntry>> add(String projectId, NewSecret secret);
+  Future<AppResult<String>> reveal(String entryId);
+  Future<AppResult<void>> delete(String entryId);
+  void lock();
+}
+
+abstract interface class ServerRepo {
+  Stream<List<ServerProfile>> watchServers();
+  Future<AppResult<ServerProfile>> save(ServerProfile profile);
+  Future<List<LocalSshKey>> listLocalKeys();
+}
+
+abstract interface class SshConnector {
+  Future<AppResult<TerminalSession>> open(ServerProfile server);
+
+  /// Test connection: returns the server's host key without logging in.
+  Future<AppResult<HostKey>> probe(String host, int port);
+}
+
+abstract interface class SystemMonitor {
+  Stream<ResourceSnapshot> watch(Duration every);
+}
+
+abstract interface class Notifier {
+  Stream<List<AppNotification>> watch();
+  Future<void> post(AppNotification notification);
+  Future<void> markRead(String id);
+  Future<void> markAllRead();
+}
+
+abstract interface class Updater {
+  String get currentVersion;
+  Future<Release?> latest({bool prerelease = false});
+
+  /// Download progress 0..1; completes after the SHA256 check passes.
+  Stream<double> download(Release release);
+  Future<void> installAndRestart();
+}
+
+abstract interface class NotesRepo {
+  Stream<List<Note>> watchNotes();
+  Future<Note> upsertNote(Note note);
+  Future<void> deleteNote(String id);
+  Stream<List<Sticky>> watchStickies();
+  Future<Sticky> upsertSticky(Sticky sticky);
+  Future<void> deleteSticky(String id);
+
+  /// Rewrites positions so [orderedIds] appear in that order.
+  Future<void> reorderStickies(List<String> orderedIds);
+}

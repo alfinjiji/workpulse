@@ -1,0 +1,20 @@
+/// Domain models, ports, fakes and pure logic shared by WorkPulse on Linux
+/// and Android. No Flutter imports.
+library;
+
+export 'src/failures.dart';
+export 'src/fakes/fakes.dart';
+export 'src/fakes/seed.dart';
+export 'src/fakes/value_stream.dart';
+export 'src/logging/secret_mask.dart';
+export 'src/models/docker.dart';
+export 'src/models/github.dart';
+export 'src/models/notes.dart';
+export 'src/models/notification.dart';
+export 'src/models/project.dart';
+export 'src/models/release.dart';
+export 'src/models/servers.dart';
+export 'src/models/system.dart';
+export 'src/models/vault.dart';
+export 'src/ports/ports.dart';
+export 'src/result.dart';

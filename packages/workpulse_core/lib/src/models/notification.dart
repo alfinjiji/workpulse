@@ -1,0 +1,43 @@
+import 'package:meta/meta.dart';
+
+enum NotificationCategory { pullRequests, containers, board, syncVault }
+
+@immutable
+class NotificationAction {
+  const NotificationAction({required this.id, required this.label});
+  final String id;
+  final String label;
+}
+
+@immutable
+class AppNotification {
+  const AppNotification({
+    required this.id,
+    required this.category,
+    required this.title,
+    required this.at,
+    this.body = '',
+    this.read = false,
+    this.actions = const [],
+    this.projectId,
+  });
+  final String id;
+  final NotificationCategory category;
+  final String title;
+  final String body;
+  final DateTime at;
+  final bool read;
+  final List<NotificationAction> actions;
+  final String? projectId;
+
+  AppNotification copyWith({bool? read}) => AppNotification(
+    id: id,
+    category: category,
+    title: title,
+    body: body,
+    at: at,
+    read: read ?? this.read,
+    actions: actions,
+    projectId: projectId,
+  );
+}

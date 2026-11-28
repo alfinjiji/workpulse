@@ -1,0 +1,708 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import '../failures.dart';
+import '../models/docker.dart';
+import '../models/github.dart';
+import '../models/notes.dart';
+import '../models/notification.dart';
+import '../models/project.dart';
+import '../models/release.dart';
+import '../models/servers.dart';
+import '../models/system.dart';
+import '../models/vault.dart';
+import '../ports/ports.dart';
+import '../result.dart';
+import 'seed.dart';
+import 'value_stream.dart';
+
+/// In-memory implementations of every port, seeded with prototype data.
+///
+/// [latency] simulates network or process time so the UI shows its busy
+/// states. Tests pass [Duration.zero].
+
+class FakeGitHubAuth implements GitHubAuth {
+  FakeGitHubAuth({this.latency = Duration.zero, GitHubAccount? signedIn}) : _account = ValueStream(signedIn);
+
+  final Duration latency;
+  final ValueStream<GitHubAccount?> _account;
+  static const account = GitHubAccount(login: 'alfinjiji', name: 'Alfin Jiji');
+
+  @override
+  Stream<GitHubAccount?> watchAccount() => _account.stream;
+
+  @override
+  Future<AppResult<DeviceCode>> startDeviceFlow() async {
+    await Future<void>.delayed(latency);
+    return Ok(
+      DeviceCode(
+        deviceCode: 'fake-device-code',
+        userCode: 'WDJB-MJHT',
+        verificationUri: Uri.parse('https://github.com/login/device'),
+        expiresAt: DateTime.now().add(const Duration(minutes: 15)),
+        interval: const Duration(seconds: 5),
+      ),
+    );
+  }
+
+  @override
+  Future<AppResult<GitHubAccount>> completeDeviceFlow(DeviceCode code) async {
+    await Future<void>.delayed(latency * 4);
+    _account.value = account;
+    return const Ok(account);
+  }
+
+  @override
+  Future<AppResult<GitHubAccount>> signInWithToken(String token) async {
+    await Future<void>.delayed(latency);
+    if (token.trim().length < 20) return const Err(AuthFailure('That token looks too short'));
+    _account.value = account;
+    return const Ok(account);
+  }
+
+  @override
+  Future<void> signOut() async => _account.value = null;
+}
+
+class FakeProjectRegistry implements ProjectRegistry {
+  FakeProjectRegistry([List<Project>? projects]) : _projects = ValueStream(projects ?? Seed.projects);
+  final ValueStream<List<Project>> _projects;
+
+  @override
+  Stream<List<Project>> watchProjects() => _projects.stream;
+}
+
+class FakeGitHubBoardRepo implements GitHubBoardRepo {
+  FakeGitHubBoardRepo({this.latency = Duration.zero});
+
+  final Duration latency;
+
+  /// When true, writes fail with [NetworkFailure] (to exercise error states).
+  bool failWrites = false;
+  final _boards = <String, ValueStream<Board>>{};
+  var _nextNumber = 80;
+
+  ValueStream<Board> _board(String projectId) => _boards.putIfAbsent(
+    projectId,
+    () => ValueStream(Seed.board(Seed.projectById(projectId) ?? Seed.nestofar)),
+  );
+
+  void _replace(String projectId, String itemId, BoardItem Function(BoardItem) f) {
+    final b = _board(projectId);
+    b.value = b.value.copyWith(items: [for (final i in b.value.items) i.id == itemId ? f(i) : i]);
+  }
+
+  BoardItem? _find(String projectId, String itemId) {
+    for (final i in _board(projectId).value.items) {
+      if (i.id == itemId) return i;
+    }
+    return null;
+  }
+
+  @override
+  Stream<Board> watchBoard(String projectId) => _board(projectId).stream;
+
+  @override
+  Future<AppResult<void>> refresh(String projectId) async {
+    await Future<void>.delayed(latency);
+    final b = _board(projectId);
+    b.value = b.value.copyWith(syncedAt: DateTime.now());
+    return const Ok(null);
+  }
+
+  @override
+  Future<AppResult<void>> moveItem(String projectId, String itemId, String toStatusOptionId) async {
+    final item = _find(projectId, itemId);
+    if (item == null) return const Err(NotFoundFailure('Card not found'));
+    _replace(
+      projectId,
+      itemId,
+      (i) => i.copyWith(statusOptionId: toStatusOptionId, syncState: SyncState.syncing),
+    );
+    await Future<void>.delayed(latency);
+    if (failWrites) {
+      _replace(projectId, itemId, (i) => i.copyWith(syncState: SyncState.failed));
+      return const Err(NetworkFailure("Move didn't sync to GitHub"));
+    }
+    _replace(projectId, itemId, (i) => i.copyWith(syncState: SyncState.synced, updatedAt: DateTime.now()));
+    return const Ok(null);
+  }
+
+  Future<AppResult<BoardItem>> _create(String projectId, NewTask task, {required bool draft}) async {
+    if (task.title.trim().isEmpty) return const Err(UnknownFailure('A title is required'));
+    await Future<void>.delayed(latency);
+    if (failWrites) return const Err(NetworkFailure());
+    final number = draft ? null : _nextNumber++;
+    final item = BoardItem(
+      id: '$projectId-new-${DateTime.now().microsecondsSinceEpoch}',
+      kind: draft ? BoardItemKind.draft : BoardItemKind.issue,
+      number: number,
+      title: task.title.trim(),
+      body: task.body,
+      statusOptionId: task.statusOptionId,
+      labels: task.labels,
+      assignees: task.assignees,
+      updatedAt: DateTime.now(),
+    );
+    final b = _board(projectId);
+    b.value = b.value.copyWith(items: [item, ...b.value.items]);
+    return Ok(item);
+  }
+
+  @override
+  Future<AppResult<BoardItem>> createIssue(String projectId, NewTask task) =>
+      _create(projectId, task, draft: false);
+
+  @override
+  Future<AppResult<BoardItem>> createDraft(String projectId, NewTask task) =>
+      _create(projectId, task, draft: true);
+
+  @override
+  Future<AppResult<BoardItem>> convertDraft(String projectId, String itemId) async {
+    final item = _find(projectId, itemId);
+    if (item == null || !item.isDraft) return const Err(NotFoundFailure('Draft not found'));
+    await Future<void>.delayed(latency);
+    final converted = item.copyWith(kind: BoardItemKind.issue, number: _nextNumber++);
+    _replace(projectId, itemId, (_) => converted);
+    return Ok(converted);
+  }
+
+  @override
+  Future<AppResult<void>> updateItem(String projectId, String itemId, TaskPatch patch) async {
+    if (_find(projectId, itemId) == null) return const Err(NotFoundFailure());
+    await Future<void>.delayed(latency);
+    _replace(
+      projectId,
+      itemId,
+      (i) => i.copyWith(
+        title: patch.title,
+        body: patch.body,
+        labels: patch.labels,
+        assignees: patch.assignees,
+        updatedAt: DateTime.now(),
+      ),
+    );
+    return const Ok(null);
+  }
+}
+
+class FakePullRepo implements PullRepo {
+  FakePullRepo([List<PullRequest>? pulls]) : _pulls = ValueStream(pulls ?? Seed.pulls());
+  final ValueStream<List<PullRequest>> _pulls;
+
+  @override
+  Stream<List<PullRequest>> watch() => _pulls.stream;
+}
+
+class FakeDockerEngine implements DockerEngine {
+  FakeDockerEngine({this.latency = Duration.zero, Set<String> running = const {'nestofar'}}) {
+    for (final p in Seed.projects) {
+      _containers[p.id] = ValueStream(Seed.containers(p, running: running.contains(p.id)));
+    }
+    _running = ValueStream(running);
+  }
+
+  final Duration latency;
+  final _containers = <String, ValueStream<List<ContainerInfo>>>{};
+  late final ValueStream<Set<String>> _running;
+  final _events = StreamController<DockerEvent>.broadcast();
+
+  ValueStream<List<ContainerInfo>> _project(String name) =>
+      _containers.putIfAbsent(name, () => ValueStream(const []));
+
+  /// Used by [FakeComposeRunner] to bring a whole stack up or down.
+  void setProjectRunning(String project, bool running) {
+    final c = _project(project);
+    c.value = [
+      for (final x in c.value)
+        x.copyWith(
+          state: running ? ContainerState.running : ContainerState.exited,
+          health: running ? ContainerHealth.healthy : ContainerHealth.none,
+          startedAt: running ? DateTime.now() : null,
+        ),
+    ];
+    _running.value = {..._running.value.where((p) => p != project), if (running) project};
+  }
+
+  /// Simulates a container event (tests and demo).
+  void emit(DockerEvent event) => _events.add(event);
+
+  @override
+  Stream<List<ContainerInfo>> watchProject(String composeProject) => _project(composeProject).stream;
+
+  @override
+  Stream<Set<String>> watchRunningProjects() => _running.stream;
+
+  @override
+  Stream<DockerEvent> events() => _events.stream;
+
+  @override
+  Future<DiskUsage> systemDf() async {
+    await Future<void>.delayed(latency);
+    const gb = 1024 * 1024 * 1024;
+    return const DiskUsage(
+      images: 18 * gb,
+      imagesReclaimable: 9 * gb,
+      containers: 1 * gb,
+      containersReclaimable: gb ~/ 2,
+      volumes: 14 * gb,
+      volumesReclaimable: 3 * gb,
+      buildCache: 6 * gb,
+      buildCacheReclaimable: 6 * gb,
+    );
+  }
+
+  Future<AppResult<void>> _setState(String containerId, ContainerState state) async {
+    for (final entry in _containers.entries) {
+      final list = entry.value.value;
+      if (list.any((c) => c.id == containerId)) {
+        await Future<void>.delayed(latency);
+        entry.value.value = [
+          for (final c in list) c.id == containerId ? c.copyWith(state: state, startedAt: DateTime.now()) : c,
+        ];
+        return const Ok(null);
+      }
+    }
+    return const Err(DockerFailure('No such container'));
+  }
+
+  @override
+  Future<AppResult<void>> restart(String containerId) => _setState(containerId, ContainerState.running);
+
+  @override
+  Future<AppResult<void>> stop(String containerId) => _setState(containerId, ContainerState.exited);
+
+  @override
+  Future<AppResult<int>> pruneSafe() async {
+    await Future<void>.delayed(latency);
+    final df = await systemDf();
+    return Ok(df.safeReclaimable);
+  }
+}
+
+class FakeComposeRunner implements ComposeRunner {
+  FakeComposeRunner(this.engine, {this.latency = Duration.zero});
+  final FakeDockerEngine engine;
+  final Duration latency;
+  final _out = StreamController<String>.broadcast();
+
+  /// Project ids whose `up` fails (to exercise the failed switch state).
+  final Set<String> failingUp = {};
+
+  @override
+  Stream<String> get output => _out.stream;
+
+  @override
+  Future<AppResult<void>> up(Project project) async {
+    _out.add('[+] Running ${project.name}: docker compose up -d');
+    await Future<void>.delayed(latency);
+    if (failingUp.contains(project.id)) {
+      _out.add('Error: container ${project.id}-app-1 exited (1)');
+      return const Err(DockerFailure('A container exited during start'));
+    }
+    engine.setProjectRunning(project.id, true);
+    _out.add('[+] ${project.name} started');
+    return const Ok(null);
+  }
+
+  @override
+  Future<AppResult<void>> down(Project project) async {
+    _out.add('[+] Running ${project.name}: docker compose down');
+    await Future<void>.delayed(latency);
+    engine.setProjectRunning(project.id, false);
+    _out.add('[+] ${project.name} stopped');
+    return const Ok(null);
+  }
+}
+
+class FakeProjectSwitcher implements ProjectSwitcher {
+  FakeProjectSwitcher(this.compose, {this.latency = Duration.zero, Project? active})
+    : _state = ValueStream(
+        active == null ? const SwitchIdle() : SwitchActive(project: active, since: Seed.now),
+      );
+
+  final FakeComposeRunner compose;
+  final Duration latency;
+  final ValueStream<SwitchState> _state;
+  Future<AppResult<void>>? _inFlight;
+
+  @override
+  Stream<SwitchState> get state => _state.stream;
+
+  @override
+  SwitchState get current => _state.value;
+
+  @override
+  Future<AppResult<void>> activate(Project next) {
+    // Switches are serialised: a second request while one runs is rejected.
+    if (_inFlight != null) return Future.value(const Err(ConflictFailure('A switch is already running')));
+    final run = _activate(next);
+    _inFlight = run;
+    return run.whenComplete(() => _inFlight = null);
+  }
+
+  Future<AppResult<void>> _activate(Project next) async {
+    final prev = _state.value;
+    if (prev is SwitchActive) {
+      if (prev.project == next) return const Ok(null);
+      _state.value = SwitchStopping(from: prev.project, to: next);
+      final down = await compose.down(prev.project);
+      if (down case Err(:final error)) {
+        _state.value = SwitchFailed(project: prev.project, failure: error);
+        return Err(error);
+      }
+    }
+    final total = Seed.containers(next, running: true).length;
+    for (var i = 0; i < total; i++) {
+      _state.value = SwitchStarting(project: next, running: i, total: total);
+      await Future<void>.delayed(latency);
+    }
+    final up = await compose.up(next);
+    if (up case Err(:final error)) {
+      _state.value = SwitchFailed(project: next, failure: error);
+      return Err(error);
+    }
+    _state.value = SwitchActive(project: next, since: DateTime.now());
+    return const Ok(null);
+  }
+
+  @override
+  Future<AppResult<void>> stopActive() async {
+    final s = _state.value;
+    if (s is! SwitchActive) return const Ok(null);
+    final r = await compose.down(s.project);
+    if (r.isOk) _state.value = const SwitchIdle();
+    return r;
+  }
+}
+
+/// Echoes input back with a prompt; good enough to exercise the terminal UI.
+class FakeTerminalSession implements TerminalSession {
+  FakeTerminalSession({this.prompt = r'$ ', String banner = ''}) {
+    scheduleMicrotask(() => _out.add(utf8.encode('$banner$prompt')));
+  }
+
+  final String prompt;
+  final _out = StreamController<Uint8List>.broadcast();
+  final _exit = Completer<int>();
+  final _line = StringBuffer();
+  (int, int) size = (80, 24);
+
+  @override
+  Stream<Uint8List> get output => _out.stream;
+
+  @override
+  Future<int> get exitCode => _exit.future;
+
+  @override
+  void write(Uint8List input) {
+    final text = utf8.decode(input, allowMalformed: true);
+    for (final ch in text.split('')) {
+      if (ch == '\r' || ch == '\n') {
+        final cmd = _line.toString();
+        _line.clear();
+        if (cmd.trim() == 'exit') {
+          _out.add(utf8.encode('\r\n'));
+          unawaited(close());
+          return;
+        }
+        final reply = cmd.trim().isEmpty ? '' : 'fake: $cmd\r\n';
+        _out.add(utf8.encode('\r\n$reply$prompt'));
+      } else if (ch == '\x7f') {
+        if (_line.isNotEmpty) {
+          final s = _line.toString();
+          _line
+            ..clear()
+            ..write(s.substring(0, s.length - 1));
+          _out.add(utf8.encode('\b \b'));
+        }
+      } else {
+        _line.write(ch);
+        _out.add(utf8.encode(ch));
+      }
+    }
+  }
+
+  @override
+  void resize(int cols, int rows) => size = (cols, rows);
+
+  @override
+  Future<void> close() async {
+    if (_out.isClosed) return;
+    await _out.close();
+    if (!_exit.isCompleted) _exit.complete(0);
+  }
+}
+
+class FakeTerminalLauncher implements TerminalLauncher {
+  @override
+  Future<AppResult<TerminalSession>> hostShell({String? workingDirectory}) async =>
+      Ok(FakeTerminalSession(prompt: '${workingDirectory ?? '~'} \$ '));
+
+  @override
+  Future<AppResult<TerminalSession>> containerShell(String containerId) async =>
+      Ok(FakeTerminalSession(prompt: 'root@$containerId:/app# '));
+}
+
+class FakeVaultRepo implements VaultRepo {
+  FakeVaultRepo({this.passphrase = 'correct horse', this.latency = Duration.zero});
+
+  final String passphrase;
+  final Duration latency;
+  final _unlocked = ValueStream(false);
+  final _entries = <String, List<VaultEntry>>{};
+  final _secrets = <String, String>{};
+
+  List<VaultEntry> _for(String projectId) => _entries.putIfAbsent(projectId, () {
+    final seeded = Seed.vault(projectId);
+    for (final e in seeded) {
+      _secrets[e.id] = 'demo-${e.id}-s3cr3t';
+    }
+    return seeded;
+  });
+
+  @override
+  Stream<bool> watchUnlocked() => _unlocked.stream;
+
+  @override
+  bool get isUnlocked => _unlocked.value;
+
+  @override
+  Future<AppResult<void>> unlock(String passphrase) async {
+    await Future<void>.delayed(latency);
+    if (passphrase != this.passphrase) return const Err(VaultFailure('Wrong passphrase'));
+    _unlocked.value = true;
+    return const Ok(null);
+  }
+
+  @override
+  void lock() => _unlocked.value = false;
+
+  @override
+  Future<AppResult<List<VaultEntry>>> list(String projectId, {VaultEnv? env}) async {
+    if (!isUnlocked) return const Err(VaultFailure('Vault is locked'));
+    await Future<void>.delayed(latency);
+    return Ok(_for(projectId).where((e) => env == null || e.env == env).toList());
+  }
+
+  @override
+  Future<AppResult<VaultEntry>> add(String projectId, NewSecret secret) async {
+    if (!isUnlocked) return const Err(VaultFailure('Vault is locked'));
+    if (secret.label.trim().isEmpty || secret.secret.isEmpty) {
+      return const Err(VaultFailure('Label and secret are required'));
+    }
+    await Future<void>.delayed(latency);
+    final entry = VaultEntry(
+      id: '$projectId-${DateTime.now().microsecondsSinceEpoch}',
+      projectId: projectId,
+      env: secret.env,
+      label: secret.label.trim(),
+      kind: secret.kind,
+      username: secret.username,
+      notes: secret.notes,
+      updatedAt: DateTime.now(),
+    );
+    _for(projectId).add(entry);
+    _secrets[entry.id] = secret.secret;
+    return Ok(entry);
+  }
+
+  @override
+  Future<AppResult<String>> reveal(String entryId) async {
+    if (!isUnlocked) return const Err(VaultFailure('Vault is locked'));
+    final s = _secrets[entryId];
+    return s == null ? const Err(NotFoundFailure('No such entry')) : Ok(s);
+  }
+
+  @override
+  Future<AppResult<void>> delete(String entryId) async {
+    if (!isUnlocked) return const Err(VaultFailure('Vault is locked'));
+    for (final list in _entries.values) {
+      list.removeWhere((e) => e.id == entryId);
+    }
+    _secrets.remove(entryId);
+    return const Ok(null);
+  }
+}
+
+class FakeServerRepo implements ServerRepo {
+  final _servers = ValueStream(Seed.servers());
+
+  @override
+  Stream<List<ServerProfile>> watchServers() => _servers.stream;
+
+  @override
+  Future<AppResult<ServerProfile>> save(ServerProfile profile) async {
+    _servers.value = [..._servers.value.where((s) => s.id != profile.id), profile];
+    return Ok(profile);
+  }
+
+  @override
+  Future<List<LocalSshKey>> listLocalKeys() async => const [
+    LocalSshKey(
+      path: '~/.ssh/id_ed25519',
+      type: 'ED25519',
+      fingerprint: 'SHA256:7Hq2…kP0c',
+      hasPassphrase: true,
+    ),
+    LocalSshKey(
+      path: '~/.ssh/nestofar_deploy',
+      type: 'ED25519',
+      fingerprint: 'SHA256:Lm4x…Wq9a',
+      hasPassphrase: false,
+    ),
+    LocalSshKey(
+      path: '~/.ssh/id_rsa',
+      type: 'RSA 4096',
+      fingerprint: 'SHA256:c9Tb…3sVe',
+      hasPassphrase: true,
+    ),
+  ];
+}
+
+class FakeSshConnector implements SshConnector {
+  FakeSshConnector({this.latency = Duration.zero});
+  final Duration latency;
+
+  @override
+  Future<AppResult<HostKey>> probe(String host, int port) async {
+    await Future<void>.delayed(latency);
+    if (host.trim().isEmpty) return const Err(SshFailure('Host is required'));
+    return const Ok(
+      HostKey(type: 'ssh-ed25519', fingerprint: 'SHA256:q3Vb8kM2pXr7Lw1yZt9Ue4Hn6Jc0Df5Gs2Ai8Ko3Pm'),
+    );
+  }
+
+  @override
+  Future<AppResult<TerminalSession>> open(ServerProfile server) async {
+    await Future<void>.delayed(latency);
+    return Ok(
+      FakeTerminalSession(
+        banner: 'Welcome to Ubuntu 24.04 LTS (${server.host})\r\n',
+        prompt: '${server.user}@${server.name}:~\$ ',
+      ),
+    );
+  }
+}
+
+class FakeSystemMonitor implements SystemMonitor {
+  @override
+  Stream<ResourceSnapshot> watch(Duration every) async* {
+    const gb = 1024 * 1024 * 1024;
+    var tick = 0;
+    while (true) {
+      final wobble = (tick % 5) * 40 * 1024 * 1024;
+      yield ResourceSnapshot(
+        memTotal: 16 * gb,
+        memUsed: (9.8 * gb).round() + wobble,
+        memDocker: (1.1 * gb).round() + wobble,
+        diskTotal: 256 * gb,
+        diskUsed: 182 * gb,
+        diskDocker: 39 * gb,
+        at: DateTime.now(),
+      );
+      tick++;
+      if (every == Duration.zero) return;
+      await Future<void>.delayed(every);
+    }
+  }
+}
+
+class FakeNotifier implements Notifier {
+  FakeNotifier([List<AppNotification>? seed]) : _items = ValueStream(seed ?? Seed.notifications());
+  final ValueStream<List<AppNotification>> _items;
+
+  @override
+  Stream<List<AppNotification>> watch() => _items.stream;
+
+  @override
+  Future<void> post(AppNotification notification) async {
+    final next = [notification, ..._items.value];
+    _items.value = next.length > 200 ? next.sublist(0, 200) : next;
+  }
+
+  @override
+  Future<void> markRead(String id) async =>
+      _items.value = [for (final n in _items.value) n.id == id ? n.copyWith(read: true) : n];
+
+  @override
+  Future<void> markAllRead() async => _items.value = [for (final n in _items.value) n.copyWith(read: true)];
+}
+
+class FakeUpdater implements Updater {
+  FakeUpdater({this.currentVersion = '1.1.3', this.step = Duration.zero});
+
+  @override
+  final String currentVersion;
+  final Duration step;
+  bool restarted = false;
+
+  static final release = Release(
+    version: '1.2.0',
+    publishedAt: Seed.now.subtract(const Duration(days: 1)),
+    sizeBytes: 94 * 1024 * 1024,
+    notes:
+        '### Added\n- Sticky board due dates\n- Stray compose projects get "Stop others"\n\n'
+        '### Fixed\n- Title bar pill now updates within 2 s of a container exit\n- Vault auto-lock respects the setting',
+  );
+
+  @override
+  Future<Release?> latest({bool prerelease = false}) async =>
+      compareVersions(release.version, currentVersion) > 0 ? release : null;
+
+  @override
+  Stream<double> download(Release release) async* {
+    for (var i = 1; i <= 10; i++) {
+      await Future<void>.delayed(step);
+      yield i / 10;
+    }
+  }
+
+  @override
+  Future<void> installAndRestart() async => restarted = true;
+}
+
+class FakeNotesRepo implements NotesRepo {
+  FakeNotesRepo() : _notes = ValueStream(Seed.notes()), _stickies = ValueStream(Seed.stickies());
+  final ValueStream<List<Note>> _notes;
+  final ValueStream<List<Sticky>> _stickies;
+
+  @override
+  Stream<List<Note>> watchNotes() => _notes.stream;
+
+  @override
+  Future<Note> upsertNote(Note note) async {
+    final stamped = note.copyWith(updatedAt: DateTime.now());
+    _notes.value = [stamped, ..._notes.value.where((n) => n.id != note.id)];
+    return stamped;
+  }
+
+  @override
+  Future<void> deleteNote(String id) async => _notes.value = _notes.value.where((n) => n.id != id).toList();
+
+  @override
+  Stream<List<Sticky>> watchStickies() => _stickies.stream;
+
+  @override
+  Future<Sticky> upsertSticky(Sticky sticky) async {
+    final stamped = sticky.copyWith(updatedAt: DateTime.now());
+    final list = _stickies.value;
+    final exists = list.any((s) => s.id == sticky.id);
+    _stickies.value = exists ? [for (final s in list) s.id == sticky.id ? stamped : s] : [...list, stamped];
+    return stamped;
+  }
+
+  @override
+  Future<void> deleteSticky(String id) async =>
+      _stickies.value = _stickies.value.where((s) => s.id != id).toList();
+
+  @override
+  Future<void> reorderStickies(List<String> orderedIds) async {
+    final byId = {for (final s in _stickies.value) s.id: s};
+    _stickies.value = [
+      for (final (i, id) in orderedIds.indexed)
+        if (byId[id] != null) byId[id]!.copyWith(position: i),
+    ];
+  }
+}
