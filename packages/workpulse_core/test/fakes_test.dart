@@ -157,8 +157,8 @@ void main() {
     expect(out.toString(), contains('fake: ls'));
   });
 
-  test('FakeNotifier keeps 200 and marks read', () async {
-    final n = FakeNotifier(const []);
+  test('FakeNotificationCenter keeps 200 and marks read', () async {
+    final n = FakeNotificationCenter(const []);
     for (var i = 0; i < 205; i++) {
       await n.post(
         AppNotification(id: '$i', category: NotificationCategory.board, title: 't', at: DateTime(2026)),

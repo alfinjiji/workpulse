@@ -609,8 +609,8 @@ class FakeSystemMonitor implements SystemMonitor {
   }
 }
 
-class FakeNotifier implements Notifier {
-  FakeNotifier([List<AppNotification>? seed]) : _items = ValueStream(seed ?? Seed.notifications());
+class FakeNotificationCenter implements NotificationCenter {
+  FakeNotificationCenter([List<AppNotification>? seed]) : _items = ValueStream(seed ?? Seed.notifications());
   final ValueStream<List<AppNotification>> _items;
 
   @override
