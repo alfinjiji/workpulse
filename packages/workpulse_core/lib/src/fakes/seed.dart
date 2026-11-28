@@ -24,7 +24,7 @@ abstract final class Seed {
     name: 'core-be',
     repo: RepoRef('alfinjiji', 'core-be'),
     boardTitle: 'Core backend',
-    localPath: '~/projects/core-be',
+    localPath: '~/work/lula-core-be',
     composeFile: 'docker-compose.yml',
   );
   static const expenseTracker = Project(
@@ -35,13 +35,14 @@ abstract final class Seed {
     localPath: '~/projects/expense-tracker',
     composeFile: 'compose.yaml',
   );
+
+  /// Found on disk but without a compose file ("needs setup").
   static const amip = Project(
     id: 'amip',
     name: 'amip',
     repo: RepoRef('alfinjiji', 'amip'),
     boardTitle: 'AMIP',
     localPath: '~/projects/amip',
-    composeFile: 'compose.yaml',
   );
 
   static const projects = [nestofar, coreBe, expenseTracker, amip];
@@ -366,19 +367,23 @@ abstract final class Seed {
     );
     return switch (p.id) {
       'nestofar' => [
-        c('app', 'php:8.3-fpm', 3.2, 412, const []),
-        c('web', 'nginx:1.27', 0.4, 18, const ['8080→80']),
-        c('db', 'mysql:8.4', 1.1, 486, const ['3306→3306']),
-        c('cache', 'redis:7', 0.2, 12, const ['6379→6379']),
+        c('app', 'php:8.3-fpm', 3.1, 212, const [], health: ContainerHealth.none),
+        c('nginx', 'nginx:1.27', 0.2, 14, const ['8080→80'], health: ContainerHealth.none),
+        c('mysql', 'mysql:8.4', 1.4, 388, const ['3306→3306']),
+        c('redis', 'redis:7', 0.3, 9, const ['6379→6379'], health: ContainerHealth.none),
       ],
       'core-be' => [
         c('api', 'node:22', 2.0, 310, const ['3000→3000']),
         c('postgres', 'postgres:17', 0.8, 220, const ['5432→5432']),
+        c('redis', 'redis:7', 0.2, 11, const [], health: ContainerHealth.none),
         c('worker', 'node:22', 0.5, 140, const [], health: ContainerHealth.none),
+        c('nginx', 'nginx:1.27', 0.1, 12, const ['8081→80'], health: ContainerHealth.none),
       ],
+      'amip' => const [],
       _ => [
-        c('app', '${p.id}-app:latest', 1.0, 150, const ['8000→8000']),
+        c('app', 'python:3.13', 1.0, 150, const ['8000→8000']),
         c('db', 'postgres:17', 0.5, 120, const []),
+        c('worker', 'python:3.13', 0.3, 90, const [], health: ContainerHealth.none),
       ],
     };
   }

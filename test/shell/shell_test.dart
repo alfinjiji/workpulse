@@ -65,7 +65,7 @@ void main() {
     final container = await pumpApp(tester);
     await tester.runAsync(() => container.read(projectSwitcherProvider).activate(Seed.coreBe));
     await tester.pumpAndSettle();
-    expect(find.text('3/3 running'), findsOneWidget);
+    expect(find.text('5/5 running'), findsOneWidget);
     expect(find.text('4/4 running'), findsNothing);
   });
 

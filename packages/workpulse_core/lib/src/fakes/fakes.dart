@@ -281,6 +281,15 @@ class FakeDockerEngine implements DockerEngine {
   Future<AppResult<void>> stop(String containerId) => _setState(containerId, ContainerState.exited);
 
   @override
+  Stream<String> logs(String containerId, {int tail = 200}) => Stream.fromIterable([
+    '$containerId  | [${Seed.now.toIso8601String()}] Starting…',
+    '$containerId  | Listening on 0.0.0.0',
+    '$containerId  | GET /health 200 3ms',
+    '$containerId  | GET /api/albums 200 41ms',
+    '$containerId  | POST /api/uploads 201 212ms',
+  ]);
+
+  @override
   Future<AppResult<int>> pruneSafe() async {
     await Future<void>.delayed(latency);
     final df = await systemDf();
@@ -387,11 +396,19 @@ class FakeProjectSwitcher implements ProjectSwitcher {
 /// Echoes input back with a prompt; good enough to exercise the terminal UI.
 class FakeTerminalSession implements TerminalSession {
   FakeTerminalSession({this.prompt = r'$ ', String banner = ''}) {
-    scheduleMicrotask(() => _out.add(utf8.encode('$banner$prompt')));
+    // Greets the first listener, like a shell printing its prompt.
+    _out = StreamController<Uint8List>.broadcast(
+      onListen: () {
+        if (_greeted) return;
+        _greeted = true;
+        scheduleMicrotask(() => _out.add(utf8.encode('$banner$prompt')));
+      },
+    );
   }
 
   final String prompt;
-  final _out = StreamController<Uint8List>.broadcast();
+  late final StreamController<Uint8List> _out;
+  bool _greeted = false;
   final _exit = Completer<int>();
   final _line = StringBuffer();
   (int, int) size = (80, 24);

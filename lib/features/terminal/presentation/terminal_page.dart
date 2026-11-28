@@ -1,0 +1,421 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:workpulse_core/workpulse_core.dart';
+import 'package:xterm/xterm.dart' as xt;
+
+import '../../../core/providers.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/status_dot.dart';
+import '../../docker/presentation/container_role_icon.dart';
+import 'terminal_controller.dart';
+
+const terminalTheme = xt.TerminalTheme(
+  cursor: Color(0xFFE6EAF0),
+  selection: Color(0x665B8CFF),
+  foreground: Color(0xFFD7DEE8),
+  background: Color(0xFF0A0D12),
+  black: Color(0xFF0E1116),
+  red: Color(0xFFF25F6B),
+  green: Color(0xFF34C98B),
+  yellow: Color(0xFFF2B33D),
+  blue: Color(0xFF5B8CFF),
+  magenta: Color(0xFFA78BFA),
+  cyan: Color(0xFF56C8D8),
+  white: Color(0xFFD7DEE8),
+  brightBlack: Color(0xFF4A5465),
+  brightRed: Color(0xFFF7A1A9),
+  brightGreen: Color(0xFF8FE3BC),
+  brightYellow: Color(0xFFF2C86B),
+  brightBlue: Color(0xFF9DB8FF),
+  brightMagenta: Color(0xFFC4B5FD),
+  brightCyan: Color(0xFF8BE0EA),
+  brightWhite: Color(0xFFFFFFFF),
+  searchHitBackground: Color(0xFFF2B33D),
+  searchHitBackgroundCurrent: Color(0xFFF28C3D),
+  searchHitForeground: Color(0xFF0B0E13),
+);
+
+/// Green for local, blue for container, red for prod.
+Color tabColor(TerminalTab t) => switch (t.kind) {
+  TerminalKind.host => AppColors.success,
+  TerminalKind.container => AppColors.accent,
+  TerminalKind.ssh => t.isProd ? AppColors.danger : AppColors.warning,
+};
+
+class TerminalPage extends ConsumerWidget {
+  const TerminalPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tabs = ref.watch(terminalTabsProvider);
+    final active = tabs.active;
+    return LayoutBuilder(
+      builder: (context, c) => Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _TabStrip(state: tabs),
+                if (active == null)
+                  const Expanded(child: _EmptyState())
+                else ...[
+                  if (active.server != null) _SshBanner(tab: active),
+                  Expanded(
+                    child: Container(
+                      key: Key('terminal.view.${active.id}'),
+                      color: terminalTheme.background,
+                      padding: const EdgeInsets.all(12),
+                      child: xt.TerminalView(
+                        active.terminal,
+                        key: ValueKey(active.id),
+                        theme: terminalTheme,
+                        autofocus: true,
+                        textStyle: const xt.TerminalStyle(fontFamily: AppFonts.mono, fontSize: 13),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (c.maxWidth >= 860) const SizedBox(width: 280, child: _SidePanel()),
+        ],
+      ),
+    );
+  }
+}
+
+class _TabStrip extends ConsumerWidget {
+  const _TabStrip({required this.state});
+
+  final TerminalTabsState state;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final controller = ref.read(terminalTabsProvider.notifier);
+    final active = state.active;
+    return Container(
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: const BoxDecoration(
+        color: AppColors.sidebar,
+        border: Border(bottom: BorderSide(color: AppColors.border)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final t in state.tabs)
+                  Semantics(
+                    selected: t == active,
+                    button: true,
+                    label: '${t.title} session',
+                    child: InkWell(
+                      key: Key('terminal.tab.${t.id}'),
+                      onTap: () => controller.activate(t.id),
+                      child: Container(
+                        padding: const EdgeInsets.only(left: 12, right: 4),
+                        margin: const EdgeInsets.only(top: 6),
+                        decoration: BoxDecoration(
+                          color: t == active
+                              ? (t.isProd ? const Color(0xFF2A1215) : AppColors.background)
+                              : null,
+                          borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
+                          border: t == active ? Border(top: BorderSide(color: tabColor(t), width: 2)) : null,
+                        ),
+                        child: Row(
+                          children: [
+                            StatusDot(t.status == TabStatus.closed ? AppColors.idle : tabColor(t)),
+                            const SizedBox(width: 8),
+                            Text(
+                              t.title,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: t.isProd ? FontWeight.w700 : FontWeight.w500,
+                                color: t.isProd
+                                    ? AppColors.prodText
+                                    : (t == active ? AppColors.text : AppColors.textNav),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Close ${t.title}',
+                              iconSize: 13,
+                              visualDensity: VisualDensity.compact,
+                              color: AppColors.textFaint,
+                              onPressed: () => controller.close(t.id),
+                              icon: const Icon(Icons.close),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const _NewSessionButton(),
+        ],
+      ),
+    );
+  }
+}
+
+class _NewSessionButton extends ConsumerWidget {
+  const _NewSessionButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final projects = ref.watch(projectsProvider).value ?? const <Project>[];
+    final selected = projects.where((p) => p.id == ref.watch(selectedProjectProvider)).firstOrNull;
+    final state = ref.watch(switchStateProvider).value;
+    final running = state is SwitchActive ? state.project : null;
+    final containers = running == null
+        ? const <ContainerInfo>[]
+        : (ref.watch(containersProvider(running.id)).value ?? const <ContainerInfo>[])
+              .where((c) => c.isRunning)
+              .toList();
+    final controller = ref.read(terminalTabsProvider.notifier);
+
+    return PopupMenuButton<VoidCallback>(
+      tooltip: 'New session',
+      color: AppColors.surface,
+      icon: const Icon(Icons.add, size: 18, color: AppColors.textSecondary),
+      onSelected: (open) => open(),
+      itemBuilder: (_) => [
+        if (selected != null)
+          PopupMenuItem(
+            value: () => controller.openHost(selected),
+            child: Text('Host shell · ${selected.localPath ?? '~'}', style: const TextStyle(fontSize: 13)),
+          ),
+        for (final c in containers)
+          PopupMenuItem(
+            value: () => controller.openContainer(c),
+            child: Text('Container · ${c.name}', style: const TextStyle(fontSize: 13)),
+          ),
+      ],
+    );
+  }
+}
+
+class _SshBanner extends ConsumerWidget {
+  const _SshBanner({required this.tab});
+
+  final TerminalTab tab;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = tab.server!;
+    final prod = s.isProd;
+    final fg = prod ? AppColors.prodText : AppColors.textSecondary;
+    return Container(
+      key: const Key('terminal.sshBanner'),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: prod ? AppColors.prodBg : AppColors.surface,
+        border: Border(
+          bottom: BorderSide(color: prod ? AppColors.danger : AppColors.border, width: prod ? 2 : 1),
+        ),
+      ),
+      child: Semantics(
+        liveRegion: true,
+        child: Row(
+          children: [
+            Icon(prod ? Icons.warning_amber_rounded : Icons.dns_outlined, size: 18, color: fg),
+            const SizedBox(width: 10),
+            if (prod) ...[
+              Text(
+                'PRODUCTION',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1, color: fg),
+              ),
+              const SizedBox(width: 12),
+            ],
+            Text('${s.user}@${s.host}:${s.port}', style: AppText.mono.copyWith(fontSize: 13, color: fg)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                [
+                  s.authKind == SshAuthKind.key ? 'SSH key' : 'Password',
+                  if (s.hostKeyFingerprint != null) 'host key verified',
+                  if (tab.status == TabStatus.closed) 'disconnected',
+                ].join(' · '),
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: fg),
+              ),
+            ),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: fg,
+                side: BorderSide(color: prod ? AppColors.danger : AppColors.borderStrong),
+                minimumSize: const Size(0, 30),
+              ),
+              onPressed: () => ref.read(terminalTabsProvider.notifier).close(tab.id),
+              child: const Text('Disconnect'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyState extends ConsumerWidget {
+  const _EmptyState();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final projects = ref.watch(projectsProvider).value ?? const <Project>[];
+    final selected = projects.where((p) => p.id == ref.watch(selectedProjectProvider)).firstOrNull;
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.terminal, size: 40, color: AppColors.textFaint),
+          const SizedBox(height: 12),
+          const Text('No sessions open', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          const Text(
+            'Open a host shell, a container shell, or connect to a server.',
+            style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 16),
+          if (selected != null)
+            FilledButton.icon(
+              onPressed: () => ref.read(terminalTabsProvider.notifier).openHost(selected),
+              icon: const Icon(Icons.terminal, size: 16),
+              label: Text('Host shell in ${selected.name}'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SidePanel extends ConsumerWidget {
+  const _SidePanel();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final projectId = ref.watch(selectedProjectProvider);
+    final servers = (ref.watch(serversProvider).value ?? const <ServerProfile>[])
+        .where((s) => s.projectId == projectId)
+        .toList();
+    final tabs = ref.watch(terminalTabsProvider);
+    final controller = ref.read(terminalTabsProvider.notifier);
+    final state = ref.watch(switchStateProvider).value;
+    final running = state is SwitchActive ? state.project : null;
+    final containers = running == null
+        ? const <ContainerInfo>[]
+        : ref.watch(containersProvider(running.id)).value ?? const <ContainerInfo>[];
+
+    Widget title(String t) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+      child: Text(t.toUpperCase(), style: AppText.overline),
+    );
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.sidebar,
+        border: Border(left: BorderSide(color: AppColors.border)),
+      ),
+      child: ListView(
+        children: [
+          title('$projectId servers'),
+          if (servers.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                'No servers for this project yet.',
+                style: TextStyle(fontSize: 13, color: AppColors.textFaint),
+              ),
+            ),
+          for (final s in servers)
+            Padding(
+              key: Key('server.${s.id}'),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Row(
+                children: [
+                  StatusDot(s.isProd ? AppColors.danger : AppColors.warning),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${s.isProd ? 'Prod' : s.env.name[0].toUpperCase() + s.env.name.substring(1)} · ${s.name}',
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                        ),
+                        Text(
+                          '${s.authKind == SshAuthKind.key ? 'SSH key' : 'Password'}${controller.isConnected(s) ? ' · connected' : ''}',
+                          style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!tabs.tabs.any((t) => t.server?.id == s.id && t.status != TabStatus.closed))
+                    TextButton(onPressed: () => controller.openSsh(s), child: const Text('Connect')),
+                ],
+              ),
+            ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 8),
+            child: Tooltip(
+              message: 'The Add server form arrives in task 05',
+              child: TextButton(onPressed: null, child: Text('+ Add server')),
+            ),
+          ),
+          title('Local containers'),
+          if (containers.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                'No project is running.',
+                style: TextStyle(fontSize: 13, color: AppColors.textFaint),
+              ),
+            ),
+          for (final c in containers)
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 8),
+              child: Row(
+                children: [
+                  Icon(containerRoleIcon(ContainerRole.of(c)), size: 15, color: AppColors.accentSoft),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '${c.service}-1',
+                      style: AppText.mono.copyWith(fontSize: 13, color: AppColors.text),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Open shell in ${c.service}-1',
+                    iconSize: 16,
+                    color: AppColors.textSecondary,
+                    onPressed: c.isRunning ? () => controller.openContainer(c) : null,
+                    icon: const Icon(Icons.terminal),
+                  ),
+                  IconButton(
+                    tooltip: 'Restart ${c.service}-1',
+                    iconSize: 16,
+                    color: AppColors.textSecondary,
+                    onPressed: () => ref.read(dockerEngineProvider).restart(c.id),
+                    icon: const Icon(Icons.restart_alt),
+                  ),
+                ],
+              ),
+            ),
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text(
+              'Before a prod session opens, WorkPulse asks you to confirm. The prod tab stays red.',
+              style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.textFaint),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
