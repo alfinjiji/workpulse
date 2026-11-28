@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/auth/presentation/login_page.dart';
 import '../../features/board/presentation/board_page.dart';
+import '../../features/docker/presentation/local_projects_page.dart';
 import '../../features/pulls/presentation/pulls_page.dart';
+import '../../features/terminal/presentation/terminal_page.dart';
 import '../providers.dart';
 import '../shell/app_shell.dart';
 import '../widgets/placeholder_page.dart';
@@ -42,8 +44,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         routes: [
           _route(AppRoute.board, BoardPage.new),
           _route(AppRoute.pulls, PullsPage.new),
-          _placeholder(AppRoute.local, '04 · #4'),
-          _placeholder(AppRoute.terminal, '04 · #4'),
+          _route(AppRoute.local, LocalProjectsPage.new),
+          _route(AppRoute.terminal, TerminalPage.new),
           _placeholder(AppRoute.vault, '05 · #5'),
           _placeholder(AppRoute.notes, '06 · #6'),
           _placeholder(AppRoute.settings, '06 · #6'),

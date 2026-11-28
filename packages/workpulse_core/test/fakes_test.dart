@@ -101,8 +101,8 @@ void main() {
     });
 
     test('a failed start ends in SwitchFailed', () async {
-      compose.failingUp.add('amip');
-      final r = await switcher.activate(Seed.amip);
+      compose.failingUp.add('expense-tracker');
+      final r = await switcher.activate(Seed.expenseTracker);
       expect(r.errorOrNull, isA<DockerFailure>());
       expect(switcher.current, isA<SwitchFailed>());
     });
@@ -114,13 +114,13 @@ void main() {
         active: Seed.nestofar,
       );
       final first = slow.activate(Seed.coreBe);
-      final second = await slow.activate(Seed.amip);
+      final second = await slow.activate(Seed.expenseTracker);
       expect(second.errorOrNull, isA<ConflictFailure>());
       expect((await first).isOk, isTrue);
     });
 
     test('restart and prune', () async {
-      expect((await engine.restart('nestofar-web')).isOk, isTrue);
+      expect((await engine.restart('nestofar-nginx')).isOk, isTrue);
       expect((await engine.restart('nope')).isErr, isTrue);
       expect((await engine.pruneSafe()).valueOrNull, greaterThan(0));
     });

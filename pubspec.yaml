@@ -23,6 +23,7 @@ dependencies:
   window_manager: ^0.7.1
   workpulse_core:
     path: packages/workpulse_core
+  xterm: ^4.0.0
 
 dev_dependencies:
   flutter_test:

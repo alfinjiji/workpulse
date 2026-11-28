@@ -87,6 +87,10 @@ final containersProvider = StreamProvider.family<List<ContainerInfo>, String>(
   (ref, project) => ref.watch(dockerEngineProvider).watchProject(project),
 );
 
+final serversProvider = StreamProvider<List<ServerProfile>>(
+  (ref) => ref.watch(serverRepoProvider).watchServers(),
+);
+
 final pullsProvider = StreamProvider<List<PullRequest>>((ref) => ref.watch(pullRepoProvider).watch());
 
 final notificationsProvider = StreamProvider<List<AppNotification>>(

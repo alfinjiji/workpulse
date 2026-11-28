@@ -7,6 +7,7 @@ export 'src/fakes/fakes.dart';
 export 'src/fakes/seed.dart';
 export 'src/fakes/value_stream.dart';
 export 'src/logging/secret_mask.dart';
+export 'src/models/container_role.dart';
 export 'src/models/docker.dart';
 export 'src/models/github.dart';
 export 'src/models/notes.dart';

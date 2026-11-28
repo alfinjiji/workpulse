@@ -54,6 +54,9 @@ abstract interface class DockerEngine {
   Stream<DockerEvent> events();
   Future<DiskUsage> systemDf();
   Future<AppResult<void>> restart(String containerId);
+
+  /// The last [tail] log lines, then new lines as they arrive.
+  Stream<String> logs(String containerId, {int tail = 200});
   Future<AppResult<void>> stop(String containerId);
 
   /// Prunes unused images, build cache and stopped containers. Returns bytes freed.

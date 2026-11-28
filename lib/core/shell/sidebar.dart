@@ -7,6 +7,7 @@ import '../providers.dart';
 import '../router/routes.dart';
 import '../theme/app_theme.dart';
 import '../widgets/status_dot.dart';
+import '../../features/terminal/presentation/terminal_controller.dart';
 
 /// Left navigation: brand, screens, projects, update card, resource meter
 /// and the signed-in account.
@@ -20,6 +21,7 @@ class Sidebar extends ConsumerWidget {
     final caps = ref.watch(capabilitiesProvider);
     final active = AppRoute.fromLocation(location);
     final openPrs = ref.watch(pullsProvider).value?.where((p) => PrStatusFilter.open.matches(p.state)).length;
+    final openTabs = ref.watch(terminalTabsProvider).tabs.length;
     final release = ref.watch(latestReleaseProvider).value;
     final dismissed = ref.watch(dismissedUpdateProvider);
     final showUpdate = release != null && dismissed != release.version;
@@ -48,6 +50,10 @@ class Sidebar extends ConsumerWidget {
                     trailing: switch (r) {
                       AppRoute.pulls when openPrs != null => Text(
                         '$openPrs',
+                        style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                      ),
+                      AppRoute.terminal when openTabs > 0 => Text(
+                        '$openTabs',
                         style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                       ),
                       AppRoute.settings when release != null => Container(

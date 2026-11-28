@@ -1,0 +1,541 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:workpulse_core/workpulse_core.dart';
+
+import '../../../core/link_opener.dart';
+import '../../../core/providers.dart';
+import '../../../core/router/routes.dart';
+import '../../../core/shell/title_bar.dart' show formatUptime;
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/atoms.dart';
+import '../../../core/widgets/status_dot.dart';
+import '../../terminal/presentation/terminal_controller.dart';
+import 'container_role_icon.dart';
+import 'local_projects_controller.dart';
+import 'logs_dialog.dart';
+
+/// Local Docker Compose projects. One runs at a time.
+class LocalProjectsPage extends ConsumerWidget {
+  const LocalProjectsPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final projects = (ref.watch(projectsProvider).value ?? const <Project>[])
+        .where((p) => p.localPath != null)
+        .toList();
+    final state = ref.watch(switchStateProvider).value ?? const SwitchIdle();
+    final focus = switch (state) {
+      SwitchActive(:final project) ||
+      SwitchStarting(:final project) ||
+      SwitchFailed(:final project) => project,
+      SwitchStopping(:final to) => to,
+      SwitchIdle() => null,
+    };
+    final busy = state is SwitchStopping || state is SwitchStarting;
+    final others = projects.where((p) => p != focus).toList();
+    final composeCount = projects.where((p) => p.hasLocalStack).length;
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 24),
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: AppColors.border)),
+          ),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            runSpacing: 12,
+            children: [
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Local projects', style: AppText.pageTitle),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Workspace roots: ~/projects, ~/work · $composeCount compose projects found',
+                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+              const Wrap(
+                spacing: 10,
+                children: [
+                  Tooltip(
+                    message: 'Workspace scanning arrives with the Docker adapter (task 09)',
+                    child: OutlinedButton(onPressed: null, child: Text('Rescan')),
+                  ),
+                  Tooltip(
+                    message: 'Workspace roots are set up with the Docker adapter (task 09)',
+                    child: OutlinedButton(onPressed: null, child: Text('Add workspace root')),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFF121A2B),
+              border: Border.all(color: const Color(0xFF2B3D66)),
+              borderRadius: BorderRadius.circular(AppRadii.lg),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.info_outline, size: 16, color: AppColors.accentSoft),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Only one project runs at a time. Starting another one stops and downs the current stack first. Named volumes are kept.',
+                    style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (focus != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+            child: _ActiveProject(project: focus, state: state),
+          )
+        else
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 16, 24, 0),
+            child: Text(
+              'No project is running. Start one below.',
+              style: TextStyle(fontSize: 14, color: AppColors.textMuted),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 10),
+          child: Text(focus == null ? 'PROJECTS' : 'OTHER PROJECTS', style: AppText.overline),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Wrap(
+            spacing: 16,
+            runSpacing: 16,
+            children: [for (final p in others) _ProjectCard(project: p, disabled: busy)],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ActiveProject extends ConsumerWidget {
+  const _ActiveProject({required this.project, required this.state});
+
+  final Project project;
+  final SwitchState state;
+
+  Future<void> _run(BuildContext context, Future<AppFailure?> Function() action) async {
+    final f = await action();
+    if (f != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(f.message)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final containers = ref.watch(containersProvider(project.id)).value ?? const <ContainerInfo>[];
+    final running = containers.where((c) => c.isRunning).length;
+    final appUrl = project.appUrl ?? _appUrl(containers);
+    final active = state is SwitchActive;
+
+    final (badge, badgeFg, badgeBg) = switch (state) {
+      SwitchActive() => ('ACTIVE', AppColors.successText, AppColors.successBg),
+      SwitchStarting(:final running, :final total) => (
+        'STARTING $running/$total',
+        AppColors.warning,
+        const Color(0xFF2A2212),
+      ),
+      SwitchStopping(:final from) => (
+        'STOPPING ${from.name.toUpperCase()}',
+        AppColors.warning,
+        const Color(0xFF2A2212),
+      ),
+      SwitchFailed() => ('FAILED', AppColors.dangerText, const Color(0xFF2A1619)),
+      SwitchIdle() => ('', AppColors.textMuted, Colors.transparent),
+    };
+
+    return Container(
+      key: const Key('local.active'),
+      decoration: BoxDecoration(
+        color: AppColors.column,
+        border: Border.all(color: state is SwitchFailed ? AppColors.dangerBorder : AppColors.successBorder),
+        borderRadius: BorderRadius.circular(AppRadii.xl),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(18),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: 12,
+              spacing: 16,
+              children: [
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(project.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                        StatusPill(label: badge, fg: badgeFg, bg: badgeBg),
+                        const StatusPill(
+                          label: 'Starts on login',
+                          fg: AppColors.textSecondary,
+                          bg: AppColors.navActive,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      [
+                        project.localPath,
+                        project.composeFile,
+                        project.repo?.fullName,
+                      ].whereType<String>().join(' · '),
+                      style: AppText.mono.copyWith(color: AppColors.textMuted),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (appUrl != null)
+                      FilledButton(
+                        onPressed: active ? () => ref.read(linkOpenerProvider).open(appUrl) : null,
+                        child: Text('Open app · :${appUrl.port} ↗'),
+                      ),
+                    OutlinedButton(
+                      onPressed: active ? () => _run(context, () => restartAll(ref, containers)) : null,
+                      child: const Text('Restart all'),
+                    ),
+                    OutlinedButton(
+                      onPressed: active ? () => _run(context, () => stopAll(ref, containers)) : null,
+                      child: const Text('Stop'),
+                    ),
+                    OutlinedButton(
+                      key: const Key('local.down'),
+                      onPressed: active || state is SwitchFailed
+                          ? () => _run(
+                              context,
+                              () async => (await ref.read(projectSwitcherProvider).stopActive()).errorOrNull,
+                            )
+                          : null,
+                      child: const Text('Down'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        ref.read(terminalTabsProvider.notifier).openHost(project);
+                        context.go(AppRoute.terminal.path);
+                      },
+                      icon: const Icon(Icons.terminal, size: 15),
+                      label: const Text('Host shell'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (state case SwitchFailed(:final failure))
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              color: const Color(0xFF2A1619),
+              child: Text(
+                '${project.name} did not start: ${failure.message}',
+                style: const TextStyle(fontSize: 13, color: AppColors.dangerText),
+              ),
+            ),
+          if (state is SwitchStarting || state is SwitchStopping)
+            const LinearProgressIndicator(minHeight: 2, backgroundColor: AppColors.border),
+          const Divider(),
+          _ContainerTable(containers: containers),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+            child: Text(
+              '$running/${containers.length} containers running',
+              style: const TextStyle(fontSize: 12, color: AppColors.textFaint),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static Uri? _appUrl(List<ContainerInfo> containers) {
+    for (final c in containers) {
+      if (ContainerRole.of(c) == ContainerRole.web || ContainerRole.of(c) == ContainerRole.app) {
+        for (final p in c.ports) {
+          return Uri.parse('http://localhost:${p.split('→').first}');
+        }
+      }
+    }
+    return null;
+  }
+}
+
+class _ContainerTable extends ConsumerWidget {
+  const _ContainerTable({required this.containers});
+
+  final List<ContainerInfo> containers;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    const flex = [4, 3, 1, 1, 3];
+    Widget head(String t, int f) => Expanded(
+      flex: f,
+      child: Text(
+        t.toUpperCase(),
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          letterSpacing: .6,
+          color: AppColors.textFaint,
+        ),
+      ),
+    );
+    final now = DateTime.now();
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              children: [
+                head('Container', flex[0]),
+                head('Status', flex[1]),
+                head('CPU', flex[2]),
+                head('Memory', flex[3]),
+                head('Actions', flex[4]),
+              ],
+            ),
+          ),
+          for (final c in containers)
+            Padding(
+              key: Key('container.${c.id}'),
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: flex[0],
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 30,
+                          height: 30,
+                          decoration: BoxDecoration(
+                            color: AppColors.navActive,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(
+                            containerRoleIcon(ContainerRole.of(c)),
+                            size: 16,
+                            color: AppColors.accentSoft,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                c.name,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppText.mono.copyWith(fontSize: 13, color: AppColors.text),
+                              ),
+                              Text(
+                                '${c.image.split(':').first.split('/').last} · ${ContainerRole.of(c).label}',
+                                style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    flex: flex[1],
+                    child: Row(
+                      children: [
+                        StatusDot(_stateColor(c)),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            _statusText(c, now),
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    flex: flex[2],
+                    child: Text(
+                      c.isRunning ? '${c.cpuPercent.toStringAsFixed(1)}%' : '–',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
+                  Expanded(
+                    flex: flex[3],
+                    child: Text(
+                      c.isRunning ? formatBytes(c.memoryBytes, decimals: 0) : '–',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
+                  Expanded(
+                    flex: flex[4],
+                    child: Wrap(
+                      spacing: 6,
+                      children: [
+                        _SmallButton(
+                          icon: Icons.terminal,
+                          label: 'Shell',
+                          onPressed: c.isRunning
+                              ? () {
+                                  ref.read(terminalTabsProvider.notifier).openContainer(c);
+                                  context.go(AppRoute.terminal.path);
+                                }
+                              : null,
+                        ),
+                        _SmallButton(
+                          icon: Icons.restart_alt,
+                          label: 'Restart',
+                          onPressed: () => ref.read(dockerEngineProvider).restart(c.id),
+                        ),
+                        _SmallButton(
+                          icon: Icons.notes,
+                          label: 'Logs',
+                          onPressed: () => showDialog<void>(
+                            context: context,
+                            builder: (_) => LogsDialog(container: c),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  static Color _stateColor(ContainerInfo c) => switch (c.state) {
+    ContainerState.running => c.health == ContainerHealth.unhealthy ? AppColors.danger : AppColors.success,
+    ContainerState.restarting || ContainerState.created || ContainerState.paused => AppColors.warning,
+    ContainerState.exited || ContainerState.dead => AppColors.idle,
+  };
+
+  static String _statusText(ContainerInfo c, DateTime now) {
+    if (!c.isRunning) return c.state.name;
+    if (c.health == ContainerHealth.healthy) return 'running · healthy';
+    if (c.health == ContainerHealth.unhealthy) return 'running · unhealthy';
+    if (c.health == ContainerHealth.starting) return 'running · starting';
+    return c.startedAt == null ? 'running' : 'running · ${formatUptime(now.difference(c.startedAt!))}';
+  }
+}
+
+class _ProjectCard extends ConsumerWidget {
+  const _ProjectCard({required this.project, required this.disabled});
+
+  final Project project;
+  final bool disabled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final services = ref.watch(containersProvider(project.id)).value?.length ?? 0;
+    final ready = project.hasLocalStack;
+    return Container(
+      key: Key('local.card.${project.id}'),
+      width: 300,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.column,
+        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(AppRadii.xl),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(project.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+              ),
+              StatusPill(
+                label: ready ? 'stopped' : 'needs setup',
+                fg: ready ? AppColors.textMuted : AppColors.warning,
+                bg: ready ? AppColors.navActive : const Color(0xFF2A2212),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            ready
+                ? '${project.localPath} · $services service${services == 1 ? '' : 's'}'
+                : 'No compose file found in ${project.localPath}',
+            style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 14),
+          if (ready)
+            FilledButton(
+              key: Key('local.start.${project.id}'),
+              onPressed: disabled
+                  ? null
+                  : () async {
+                      final f = await startProject(context, ref, project);
+                      if (f != null && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(f.message)));
+                      }
+                    },
+              child: const Text('Start'),
+            )
+          else
+            const Tooltip(
+              message: 'Linking a compose file arrives with the Docker adapter (task 09)',
+              child: OutlinedButton(onPressed: null, child: Text('Choose compose file')),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SmallButton extends StatelessWidget {
+  const _SmallButton({required this.icon, required this.label, required this.onPressed});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+    style: OutlinedButton.styleFrom(
+      minimumSize: const Size(0, 30),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+    ),
+    onPressed: onPressed,
+    icon: Icon(icon, size: 14),
+    label: Text(label),
+  );
+}
