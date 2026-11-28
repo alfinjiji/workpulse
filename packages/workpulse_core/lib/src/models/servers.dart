@@ -1,0 +1,62 @@
+import 'package:meta/meta.dart';
+
+import 'vault.dart';
+
+enum SshAuthKind { key, password }
+
+@immutable
+class ServerProfile {
+  const ServerProfile({
+    required this.id,
+    required this.projectId,
+    required this.name,
+    required this.env,
+    required this.host,
+    required this.user,
+    required this.authKind,
+    required this.vaultRef,
+    this.port = 22,
+    this.hostKeyFingerprint,
+  });
+  final String id;
+  final String projectId;
+  final String name;
+  final VaultEnv env;
+  final String host;
+  final int port;
+  final String user;
+  final SshAuthKind authKind;
+
+  /// Id of the vault entry holding the key or password. Never the secret.
+  final String vaultRef;
+
+  /// Pinned SHA256 fingerprint; null until first saved.
+  final String? hostKeyFingerprint;
+
+  bool get isProd => env == VaultEnv.prod;
+  String get address => port == 22 ? '$user@$host' : '$user@$host:$port';
+}
+
+@immutable
+class HostKey {
+  const HostKey({required this.type, required this.fingerprint});
+  final String type;
+
+  /// `SHA256:…`
+  final String fingerprint;
+}
+
+/// A private key file found in ~/.ssh.
+@immutable
+class LocalSshKey {
+  const LocalSshKey({
+    required this.path,
+    required this.type,
+    required this.fingerprint,
+    required this.hasPassphrase,
+  });
+  final String path;
+  final String type;
+  final String fingerprint;
+  final bool hasPassphrase;
+}

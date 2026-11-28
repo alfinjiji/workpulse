@@ -1,0 +1,139 @@
+import 'package:meta/meta.dart';
+
+import '../failures.dart';
+import 'project.dart';
+
+enum ContainerState { running, restarting, paused, created, exited, dead }
+
+enum ContainerHealth { none, starting, healthy, unhealthy }
+
+@immutable
+class ContainerInfo {
+  const ContainerInfo({
+    required this.id,
+    required this.name,
+    required this.service,
+    required this.image,
+    required this.project,
+    required this.state,
+    this.health = ContainerHealth.none,
+    this.cpuPercent = 0,
+    this.memoryBytes = 0,
+    this.ports = const [],
+    this.startedAt,
+  });
+  final String id;
+  final String name;
+  final String service;
+  final String image;
+
+  /// The `com.docker.compose.project` label.
+  final String project;
+  final ContainerState state;
+  final ContainerHealth health;
+  final double cpuPercent;
+  final int memoryBytes;
+
+  /// e.g. `8080→80`
+  final List<String> ports;
+  final DateTime? startedAt;
+
+  bool get isRunning => state == ContainerState.running;
+
+  ContainerInfo copyWith({ContainerState? state, ContainerHealth? health, DateTime? startedAt}) =>
+      ContainerInfo(
+        id: id,
+        name: name,
+        service: service,
+        image: image,
+        project: project,
+        state: state ?? this.state,
+        health: health ?? this.health,
+        cpuPercent: cpuPercent,
+        memoryBytes: memoryBytes,
+        ports: ports,
+        startedAt: startedAt ?? this.startedAt,
+      );
+}
+
+enum DockerEventKind { start, stop, die, oom, restart, healthUnhealthy }
+
+@immutable
+class DockerEvent {
+  const DockerEvent({
+    required this.kind,
+    required this.containerId,
+    required this.containerName,
+    required this.project,
+    required this.at,
+    this.exitCode,
+  });
+  final DockerEventKind kind;
+  final String containerId;
+  final String containerName;
+  final String project;
+  final DateTime at;
+  final int? exitCode;
+}
+
+/// `GET /system/df`, in bytes.
+@immutable
+class DiskUsage {
+  const DiskUsage({
+    required this.images,
+    required this.imagesReclaimable,
+    required this.containers,
+    required this.containersReclaimable,
+    required this.volumes,
+    required this.volumesReclaimable,
+    required this.buildCache,
+    required this.buildCacheReclaimable,
+  });
+  final int images;
+  final int imagesReclaimable;
+  final int containers;
+  final int containersReclaimable;
+  final int volumes;
+  final int volumesReclaimable;
+  final int buildCache;
+  final int buildCacheReclaimable;
+
+  int get total => images + containers + volumes + buildCache;
+
+  /// What "Clean up safe items" can free. Volumes are never included.
+  int get safeReclaimable => imagesReclaimable + containersReclaimable + buildCacheReclaimable;
+}
+
+/// The state of the one-active-project switcher.
+sealed class SwitchState {
+  const SwitchState();
+}
+
+final class SwitchIdle extends SwitchState {
+  const SwitchIdle();
+}
+
+final class SwitchStopping extends SwitchState {
+  const SwitchStopping({required this.from, required this.to});
+  final Project from;
+  final Project to;
+}
+
+final class SwitchStarting extends SwitchState {
+  const SwitchStarting({required this.project, required this.running, required this.total});
+  final Project project;
+  final int running;
+  final int total;
+}
+
+final class SwitchActive extends SwitchState {
+  const SwitchActive({required this.project, required this.since});
+  final Project project;
+  final DateTime since;
+}
+
+final class SwitchFailed extends SwitchState {
+  const SwitchFailed({required this.project, required this.failure});
+  final Project project;
+  final AppFailure failure;
+}
