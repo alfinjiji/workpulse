@@ -17,8 +17,10 @@ final resourceIntervalProvider = Provider<Duration>((_) => const Duration(second
 
 final capabilitiesProvider = Provider<Capabilities>((_) => Capabilities.current());
 
+/// Starts signed out, as a first launch does. The fake approves the device
+/// code by itself after a few seconds.
 final githubAuthProvider = Provider<GitHubAuth>(
-  (ref) => FakeGitHubAuth(latency: ref.watch(demoLatencyProvider), signedIn: FakeGitHubAuth.account),
+  (ref) => FakeGitHubAuth(latency: ref.watch(demoLatencyProvider)),
 );
 
 final projectRegistryProvider = Provider<ProjectRegistry>((_) => FakeProjectRegistry());

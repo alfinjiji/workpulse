@@ -260,6 +260,76 @@ class PullRequest {
   final DateTime updatedAt;
 
   int get checksPassed => checkRuns.where((c) => c.state == ChecksState.success).length;
+  int get checksFailed => checkRuns.where((c) => c.state == ChecksState.failure).length;
+
+  /// e.g. `8/12 running`, `12/12 passed`, `1 failing`, `not run`.
+  String get checksSummary => switch (checks) {
+    ChecksState.none => 'not run',
+    ChecksState.pending => '$checksPassed/${checkRuns.length} running',
+    ChecksState.success => '${checkRuns.length}/${checkRuns.length} passed',
+    ChecksState.failure => '$checksFailed failing',
+  };
+
+  /// e.g. `#71 · feat/58-multipart → main`.
+  String get branchSummary => switch (state) {
+    PrState.merged => '#$number · merged into $baseRef',
+    PrState.closed => '#$number · closed without merging',
+    _ => '#$number · $headRef → $baseRef',
+  };
+
+  Uri get htmlUrl => Uri.parse('https://github.com/${repo.fullName}/pull/$number');
+}
+
+/// The single-choice Status chips on the Pull requests screen.
+enum PrStatusFilter {
+  open('Open'),
+  draft('Draft'),
+  merged('Merged'),
+  closed('Closed'),
+  all('All');
+
+  const PrStatusFilter(this.label);
+  final String label;
+
+  /// "Open" includes drafts, as on GitHub.
+  bool matches(PrState s) => switch (this) {
+    PrStatusFilter.open => s == PrState.open || s == PrState.draft,
+    PrStatusFilter.draft => s == PrState.draft,
+    PrStatusFilter.merged => s == PrState.merged,
+    PrStatusFilter.closed => s == PrState.closed,
+    PrStatusFilter.all => true,
+  };
+
+  Set<PrState> get states => PrState.values.where(matches).toSet();
+}
+
+/// Which cards the board shows.
+@immutable
+class BoardFilter {
+  const BoardFilter({this.query = '', this.mineOnly = false, this.labels = const {}});
+  final String query;
+  final bool mineOnly;
+  final Set<String> labels;
+
+  bool get isActive => query.trim().isNotEmpty || mineOnly || labels.isNotEmpty;
+
+  /// [query] matches the title, `#number` / number, or a label.
+  bool matches(BoardItem item, {String? me}) {
+    if (mineOnly && (me == null || !item.assignees.contains(me))) return false;
+    if (labels.isNotEmpty && !item.labels.any(labels.contains)) return false;
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    final number = q.startsWith('#') ? q.substring(1) : q;
+    return item.title.toLowerCase().contains(q) ||
+        (item.number != null && '${item.number}' == number) ||
+        item.labels.any((l) => l.toLowerCase().contains(q));
+  }
+
+  BoardFilter copyWith({String? query, bool? mineOnly, Set<String>? labels}) => BoardFilter(
+    query: query ?? this.query,
+    mineOnly: mineOnly ?? this.mineOnly,
+    labels: labels ?? this.labels,
+  );
 }
 
 /// What the Pull requests screen shows. Empty [projectIds] means all projects.

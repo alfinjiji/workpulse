@@ -19,7 +19,7 @@ class Sidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final caps = ref.watch(capabilitiesProvider);
     final active = AppRoute.fromLocation(location);
-    final openPrs = ref.watch(pullsProvider).value?.where((p) => p.state == PrState.open).length;
+    final openPrs = ref.watch(pullsProvider).value?.where((p) => PrStatusFilter.open.matches(p.state)).length;
     final release = ref.watch(latestReleaseProvider).value;
     final dismissed = ref.watch(dismissedUpdateProvider);
     final showUpdate = release != null && dismissed != release.version;

@@ -1,0 +1,130 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:workpulse/core/providers.dart';
+import 'package:workpulse_core/workpulse_core.dart';
+
+import '../helpers/pump_app.dart';
+
+void main() {
+  Finder inColumn(String column, Finder f) =>
+      find.descendant(of: find.byKey(Key('column.$column')), matching: f);
+
+  testWidgets('renders columns from Status options with cards, PR chips and drafts', (tester) async {
+    await pumpApp(tester);
+    for (final name in ['Todo', 'In progress', 'In review', 'Done']) {
+      expect(find.text(name), findsWidgets);
+    }
+    expect(inColumn('todo', find.text('Guest upload size limit per tenant')), findsOneWidget);
+    expect(inColumn('in-review', find.text('PR #69 · approved · 12/12 ✓')), findsOneWidget);
+    expect(inColumn('todo', find.text('Draft')), findsOneWidget);
+    expect(inColumn('todo', find.text('Convert to issue')), findsOneWidget);
+    expect(find.text("Move didn't sync to GitHub"), findsOneWidget); // #67 from the seed
+    expect(find.text('Local stack running'), findsOneWidget);
+  });
+
+  testWidgets('dragging a card to another column moves it', (tester) async {
+    final repo = FakeGitHubBoardRepo();
+    await pumpApp(tester, overrides: [boardRepoProvider.overrideWithValue(repo)]);
+    const title = 'QR code for album invite';
+    expect(inColumn('todo', find.text(title)), findsOneWidget);
+
+    await dragOnto(tester, find.text(title), find.byKey(const Key('column.in-review')));
+
+    expect(inColumn('in-review', find.text(title)), findsOneWidget);
+    expect(inColumn('todo', find.text(title)), findsNothing);
+    final moved = (await repo.watchBoard('nestofar').first).items.firstWhere((i) => i.title == title);
+    expect(moved.statusOptionId, 'in-review');
+  });
+
+  testWidgets('a failed move shows Retry, and Retry re-sends it', (tester) async {
+    final repo = FakeGitHubBoardRepo()..failWrites = true;
+    await pumpApp(tester, overrides: [boardRepoProvider.overrideWithValue(repo)]);
+    const title = 'Email digest of new photos';
+
+    await dragOnto(tester, find.text(title), find.byKey(const Key('column.in-progress')));
+    expect(find.text("Move didn't sync to GitHub"), findsNWidgets(2));
+
+    repo.failWrites = false;
+    final retry = find.descendant(
+      of: find.ancestor(of: find.text(title), matching: find.byType(Column)).first,
+      matching: find.text('Retry'),
+    );
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(find.text("Move didn't sync to GitHub"), findsOneWidget); // only the seeded #67 remains
+  });
+
+  testWidgets('filter by text and #number narrows the cards', (tester) async {
+    await pumpApp(tester);
+    await tester.enterText(find.byType(EditableText).first, '#58');
+    await tester.pumpAndSettle();
+    expect(find.text('S3 multipart uploads for videos'), findsOneWidget);
+    expect(find.text('Guest upload size limit per tenant'), findsNothing);
+  });
+
+  testWidgets('Done shows two cards and "Show N more"', (tester) async {
+    await pumpApp(tester);
+    expect(find.text('Show 10 more'), findsOneWidget);
+    await tester.ensureVisible(find.text('Show 10 more'));
+    await tester.tap(find.text('Show 10 more'));
+    await tester.pumpAndSettle();
+    expect(find.text('Show 10 more'), findsNothing);
+    expect(find.text('Earlier task 45'), findsOneWidget);
+  });
+
+  testWidgets('New task creates an issue in the chosen column', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.text('New task'));
+    await tester.pumpAndSettle();
+    expect(find.text("Creates an issue in the repo and adds it to the board's Todo column."), findsOneWidget);
+
+    final create = find.byKey(const Key('newTask.create'));
+    expect(tester.widget<ButtonStyleButton>(create).onPressed, isNull); // title required
+
+    await tester.enterText(find.byKey(const Key('newTask.title')), 'Add retry with backoff');
+    await tester.enterText(find.byKey(const Key('newTask.body')), '- [ ] Retry 5 times');
+    await tester.tap(find.text('Preview'));
+    await tester.pumpAndSettle();
+    expect(find.text('Retry 5 times'), findsOneWidget);
+
+    await tester.tap(create);
+    await tester.pumpAndSettle();
+    expect(find.text('Created #80 in Todo'), findsOneWidget);
+    expect(inColumn('todo', find.text('Add retry with backoff')), findsOneWidget);
+  });
+
+  testWidgets('New task can add a draft from a column + button', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.byTooltip('Add task to In progress'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Draft on board'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text("Adds a draft to the board's In progress column. You can convert it to an issue later."),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byKey(const Key('newTask.title')), 'Spike: video thumbnails');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('newTask.create')));
+    await tester.pumpAndSettle();
+    expect(find.text('Draft added to In progress'), findsOneWidget);
+    expect(inColumn('in-progress', find.text('Spike: video thumbnails')), findsOneWidget);
+  });
+
+  testWidgets('Convert to issue turns a draft into a numbered issue', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.text('Convert to issue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Convert to issue'), findsNothing);
+    expect(find.text('#80'), findsOneWidget);
+  });
+
+  testWidgets('switching project from the sidebar shows its board', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.byKey(const Key('project.core-be')));
+    await tester.pumpAndSettle();
+    expect(find.text('github.com/alfinjiji/core-be'), findsOneWidget);
+    expect(find.text('Health endpoint'), findsOneWidget);
+    expect(find.text('Local stack running'), findsNothing); // nestofar is the one running
+  });
+}
