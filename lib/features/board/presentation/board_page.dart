@@ -12,6 +12,7 @@ import '../../../core/shell/title_bar.dart' show formatUptime;
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import '../../../core/widgets/status_dot.dart';
+import '../../projects/presentation/link_repo_dialog.dart';
 import 'board_card.dart';
 import 'board_controller.dart';
 import 'new_task_dialog.dart';
@@ -36,12 +37,25 @@ class BoardPage extends ConsumerWidget {
     final projectId = ref.watch(selectedProjectProvider);
     final projects = ref.watch(projectsProvider).value ?? const <Project>[];
     final project = projects.where((p) => p.id == projectId).firstOrNull;
+    final canLink = ref.watch(githubRegistryProvider) != null;
+    if (ref.watch(projectsProvider).hasValue && projects.isEmpty) {
+      return _Empty(
+        icon: Icons.view_week_outlined,
+        title: 'Link your first repository',
+        text: 'Pick a repo and its Projects (v2) board. Its Status field becomes the columns.',
+        action: canLink ? 'Link a repository' : null,
+      );
+    }
     final board = ref.watch(boardProvider(projectId));
 
     return switch (board) {
       AsyncData(:final value) => _BoardView(board: value, project: project),
-      AsyncError(:final error) => Center(
-        child: Text("Couldn't load the board: $error", style: const TextStyle(color: AppColors.dangerText)),
+      AsyncError(:final error) => _Empty(
+        icon: Icons.cloud_off_outlined,
+        title: "Couldn't load the board",
+        text: error is AppFailure ? error.message : '$error',
+        action: canLink && error is NotFoundFailure ? 'Link a board' : null,
+        retry: () => ref.read(boardActionsProvider).refresh(projectId),
       ),
       _ => const Center(child: CircularProgressIndicator()),
     };
@@ -527,6 +541,49 @@ class _IconBox extends StatelessWidget {
           data: const IconThemeData(color: AppColors.textSecondary),
           child: Center(child: child),
         ),
+      ),
+    ),
+  );
+}
+
+class _Empty extends StatelessWidget {
+  const _Empty({required this.icon, required this.title, required this.text, this.action, this.retry});
+
+  final IconData icon;
+  final String title;
+  final String text;
+  final String? action;
+  final VoidCallback? retry;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 420),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 40, color: AppColors.textFaint),
+          const SizedBox(height: 12),
+          Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 10,
+            children: [
+              if (retry != null) OutlinedButton(onPressed: retry, child: const Text('Retry')),
+              if (action != null)
+                FilledButton(
+                  onPressed: () => showDialog<bool>(context: context, builder: (_) => const LinkRepoDialog()),
+                  child: Text(action!),
+                ),
+            ],
+          ),
+        ],
       ),
     ),
   );

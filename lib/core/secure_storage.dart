@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:logging/logging.dart';
 
 /// Keys for everything WorkPulse keeps in the system keyring.
 abstract final class SecureKeys {
@@ -43,4 +46,15 @@ class MemorySecureStore implements SecureStore {
 
   @override
   Future<void> delete(String key) async => _values.remove(key);
+}
+
+/// The keyring when one can be reached. On Linux without a D-Bus session
+/// (headless, some minimal WMs) libsecret aborts the process, so fall back to
+/// memory: tokens then last only for this run.
+SecureStore defaultSecureStore() {
+  if (Platform.isLinux && (Platform.environment['DBUS_SESSION_BUS_ADDRESS'] ?? '').isEmpty) {
+    Logger('secure_storage').warning('No D-Bus session: keyring unavailable, tokens kept in memory only');
+    return MemorySecureStore();
+  }
+  return KeyringSecureStore();
 }

@@ -1,0 +1,185 @@
+import 'dart:async';
+
+import 'package:workpulse_core/workpulse_core.dart';
+
+import '../../../core/github/api_cache.dart';
+import '../../../core/github/github_client.dart';
+import '../../../core/github/poller.dart';
+
+const pullsQuery = r'''
+query($q: String!, $after: String) {
+  rateLimit { remaining resetAt }
+  search(query: $q, type: ISSUE, first: 50, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      ... on PullRequest {
+        id number title isDraft state updatedAt additions deletions reviewDecision
+        headRefName baseRefName
+        author { login }
+        repository { name owner { login } }
+        closingIssuesReferences(first: 5) { nodes { number } }
+        commits(last: 1) {
+          nodes { commit { statusCheckRollup {
+            state
+            contexts(first: 40) { nodes {
+              __typename
+              ... on CheckRun { name status conclusion startedAt completedAt }
+              ... on StatusContext { context state }
+            } }
+          } } }
+        }
+      }
+    }
+  }
+}''';
+
+/// `is:pr repo:a/b repo:c/d sort:updated-desc`: one search across linked repos.
+String pullsSearch(Iterable<RepoRef> repos) =>
+    ['is:pr', for (final r in repos) 'repo:${r.fullName}', 'sort:updated-desc'].join(' ');
+
+ChecksState _rollup(String? s) => switch (s) {
+  'SUCCESS' => ChecksState.success,
+  'FAILURE' || 'ERROR' => ChecksState.failure,
+  'PENDING' || 'EXPECTED' => ChecksState.pending,
+  _ => ChecksState.none,
+};
+
+CheckRun? _check(Map<String, Object?> c) {
+  if (c.str('__typename') == 'StatusContext') {
+    return CheckRun(name: c.str('context') ?? 'status', state: _rollup(c.str('state')));
+  }
+  final name = c.str('name');
+  if (name == null) return null;
+  final state = c.str('status') != 'COMPLETED'
+      ? ChecksState.pending
+      : switch (c.str('conclusion')) {
+          'SUCCESS' || 'NEUTRAL' || 'SKIPPED' => ChecksState.success,
+          _ => ChecksState.failure,
+        };
+  final start = DateTime.tryParse(c.str('startedAt') ?? '');
+  final end = DateTime.tryParse(c.str('completedAt') ?? '');
+  return CheckRun(
+    name: name,
+    state: state,
+    duration: start != null && end != null ? end.difference(start) : null,
+  );
+}
+
+/// Maps a [pullsQuery] response. [projectFor] turns `owner/name` into the
+/// WorkPulse project id; PRs from unknown repos are dropped.
+List<PullRequest> pullsFromGraphQL(Map<String, Object?> data, String? Function(RepoRef repo) projectFor) {
+  final out = <PullRequest>[];
+  for (final n in data.obj('search')?.list('nodes') ?? const <Map<String, Object?>>[]) {
+    final repoNode = n.obj('repository');
+    if (repoNode == null || n.integer('number') == null) continue;
+    final repo = RepoRef(repoNode.obj('owner')?.str('login') ?? '', repoNode.str('name') ?? '');
+    final projectId = projectFor(repo);
+    if (projectId == null) continue;
+    final rollup = n.nodes('commits').firstOrNull?.obj('commit')?.obj('statusCheckRollup');
+    out.add(
+      PullRequest(
+        id: n.str('id') ?? '${repo.fullName}#${n.integer('number')}',
+        projectId: projectId,
+        repo: repo,
+        number: n.integer('number')!,
+        title: n.str('title') ?? '',
+        author: n.obj('author')?.str('login') ?? 'ghost',
+        state: switch (n.str('state')) {
+          'MERGED' => PrState.merged,
+          'CLOSED' => PrState.closed,
+          _ => n.flag('isDraft') ? PrState.draft : PrState.open,
+        },
+        reviewDecision: switch (n.str('reviewDecision')) {
+          'APPROVED' => ReviewDecision.approved,
+          'CHANGES_REQUESTED' => ReviewDecision.changesRequested,
+          'REVIEW_REQUIRED' => ReviewDecision.reviewRequired,
+          _ => ReviewDecision.none,
+        },
+        checks: _rollup(rollup?.str('state')),
+        checkRuns: [for (final c in rollup?.nodes('contexts') ?? const <Map<String, Object?>>[]) ?_check(c)],
+        headRef: n.str('headRefName') ?? '',
+        baseRef: n.str('baseRefName') ?? 'main',
+        linkedIssues: [for (final i in n.nodes('closingIssuesReferences')) ?i.integer('number')],
+        additions: n.integer('additions') ?? 0,
+        deletions: n.integer('deletions') ?? 0,
+        updatedAt: DateTime.tryParse(n.str('updatedAt') ?? '') ?? DateTime(2000),
+      ),
+    );
+  }
+  return out;
+}
+
+/// Open and recent PRs across every linked repo, cached and polled.
+class GitHubPullRepoImpl implements PullRepo {
+  GitHubPullRepoImpl({required this.client, required this.cache, required this.projects});
+
+  final GitHubClient client;
+  final ApiCache cache;
+  final ProjectRegistry projects;
+  static const pages = 2; // up to 100 PRs
+
+  /// Re-subscribes whenever the linked repos change (a switch-map).
+  @override
+  Stream<List<PullRequest>> watch() {
+    late StreamController<List<PullRequest>> out;
+    StreamSubscription<List<Project>>? projectsSub;
+    StreamSubscription<List<PullRequest>>? pullsSub;
+    PolledResource<List<PullRequest>>? res;
+
+    Future<void> switchTo(List<Project> list) async {
+      await pullsSub?.cancel();
+      await res?.dispose();
+      final repos = {
+        for (final p in list)
+          if (p.repo != null) p.repo!.fullName: p.id,
+      };
+      if (repos.isEmpty) {
+        res = null;
+        out.add(const []);
+        return;
+      }
+      final q = pullsSearch(list.map((p) => p.repo).whereType<RepoRef>());
+      res = PolledResource(
+        cacheKey: 'pulls:$q',
+        cache: cache,
+        client: client,
+        fetch: () => _fetch(q),
+        map: (data, _) => pullsFromGraphQL(data, (r) => repos[r.fullName]),
+      );
+      _active = res;
+      pullsSub = res!.stream.listen(out.add, onError: out.addError);
+    }
+
+    out = StreamController<List<PullRequest>>(
+      onListen: () => projectsSub = projects.watchProjects().listen(switchTo, onError: out.addError),
+      onCancel: () async {
+        await projectsSub?.cancel();
+        await pullsSub?.cancel();
+        await res?.dispose();
+      },
+    );
+    return out.stream;
+  }
+
+  PolledResource<List<PullRequest>>? _active;
+
+  /// Fetches the current list now (window focus, Refresh).
+  Future<void> refresh() async => _active?.refresh();
+
+  Future<AppResult<Map<String, Object?>>> _fetch(String q) async {
+    final nodes = <Map<String, Object?>>[];
+    String? after;
+    for (var i = 0; i < pages; i++) {
+      final r = await client.graphql(pullsQuery, variables: {'q': q, 'after': after});
+      if (r case Err(:final error)) return Err(error);
+      final search = r.valueOrNull!.obj('search');
+      nodes.addAll(search?.list('nodes') ?? const []);
+      final info = search?.obj('pageInfo');
+      if (info == null || !info.flag('hasNextPage')) break;
+      after = info.str('endCursor');
+    }
+    return Ok({
+      'search': {'nodes': nodes},
+    });
+  }
+}
