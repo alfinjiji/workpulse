@@ -122,7 +122,11 @@ void main() {
     test('restart and prune', () async {
       expect((await engine.restart('nestofar-nginx')).isOk, isTrue);
       expect((await engine.restart('nope')).isErr, isTrue);
-      expect((await engine.pruneSafe()).valueOrNull, greaterThan(0));
+      final before = await engine.systemDf();
+      expect((await engine.pruneSafe()).valueOrNull, before.safeReclaimable);
+      final after = await engine.systemDf();
+      expect(after.safeReclaimable, 0);
+      expect(after.volumesReclaimable, before.volumesReclaimable); // volumes are never bulk-pruned
     });
   });
 

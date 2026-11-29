@@ -8,18 +8,19 @@ import '../../features/docker/presentation/local_projects_page.dart';
 import '../../features/pulls/presentation/pulls_page.dart';
 import '../../features/terminal/presentation/terminal_page.dart';
 import '../../features/vault/presentation/vault_page.dart';
+import '../../features/notes/presentation/notes_page.dart';
+import '../../features/settings/presentation/settings_page.dart';
+import '../../features/usage/presentation/usage_page.dart';
+import '../../features/notifications/presentation/notifications_page.dart';
+import '../../features/update/presentation/update_page.dart';
 import '../providers.dart';
 import '../shell/app_shell.dart';
-import '../widgets/placeholder_page.dart';
 import 'routes.dart';
 
 GoRoute _route(AppRoute route, Widget Function() page) => GoRoute(
   path: route.path,
   pageBuilder: (context, state) => NoTransitionPage(key: state.pageKey, child: page()),
 );
-
-GoRoute _placeholder(AppRoute route, String task) =>
-    _route(route, () => PlaceholderPage(route: route, task: task));
 
 final routerProvider = Provider<GoRouter>((ref) {
   // Re-run the redirect whenever the signed-in account changes.
@@ -48,11 +49,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           _route(AppRoute.local, LocalProjectsPage.new),
           _route(AppRoute.terminal, TerminalPage.new),
           _route(AppRoute.vault, VaultPage.new),
-          _placeholder(AppRoute.notes, '06 · #6'),
-          _placeholder(AppRoute.settings, '06 · #6'),
-          _placeholder(AppRoute.usage, '06 · #6'),
-          _placeholder(AppRoute.notifications, '06 · #6'),
-          _placeholder(AppRoute.update, '06 · #6'),
+          _route(AppRoute.notes, NotesPage.new),
+          _route(AppRoute.settings, SettingsPage.new),
+          _route(AppRoute.usage, UsagePage.new),
+          _route(AppRoute.notifications, NotificationsPage.new),
+          _route(AppRoute.update, UpdatePage.new),
         ],
       ),
     ],
