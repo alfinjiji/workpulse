@@ -15,6 +15,19 @@ final demoLatencyProvider = Provider<Duration>((_) => const Duration(millisecond
 /// How often the sidebar meter refreshes.
 final resourceIntervalProvider = Provider<Duration>((_) => const Duration(seconds: 5));
 
+/// True while the ports are backed by the in-memory fakes. Screens use it to
+/// show demo hints (e.g. the sample vault passphrase).
+final demoModeProvider = Provider<bool>((_) => true);
+
+/// The vault locks itself after this much idle time; null turns it off.
+final vaultAutoLockProvider = Provider<Duration?>((_) => const Duration(minutes: 15));
+
+/// Ask before opening a production shell (Settings → Servers can turn it off).
+final confirmProdProvider = Provider<bool>((_) => true);
+
+/// Copied secrets are cleared from the clipboard after this delay.
+final clipboardClearDelayProvider = Provider<Duration>((_) => const Duration(seconds: 30));
+
 final capabilitiesProvider = Provider<Capabilities>((_) => Capabilities.current());
 
 /// Starts signed out, as a first launch does. The fake approves the device

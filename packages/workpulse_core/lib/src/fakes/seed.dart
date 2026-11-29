@@ -389,32 +389,57 @@ abstract final class Seed {
   }
 
   static List<VaultEntry> vault(String projectId) {
-    VaultEntry e(String id, VaultEnv env, String label, SecretKind kind, {String? user, String? notes}) =>
-        VaultEntry(
-          id: '$projectId-$id',
-          projectId: projectId,
-          env: env,
-          label: label,
-          kind: kind,
-          username: user,
-          notes: notes,
-          updatedAt: now.subtract(const Duration(days: 3)),
-        );
+    VaultEntry e(
+      String id,
+      VaultEnv env,
+      String label,
+      SecretKind kind,
+      int daysAgo, {
+      String? user,
+      String? notes,
+      String? hint,
+    }) => VaultEntry(
+      id: '$projectId-$id',
+      projectId: projectId,
+      env: env,
+      label: label,
+      kind: kind,
+      username: user,
+      notes: notes,
+      hint: hint,
+      updatedAt: now.subtract(Duration(days: daysAgo)),
+    );
+    if (projectId != 'nestofar') {
+      return [
+        e('db-dev', VaultEnv.dev, 'Postgres', SecretKind.password, 10, user: 'postgres'),
+        e('api-staging', VaultEnv.staging, 'Staging API token', SecretKind.apiKey, 30),
+        e('db-prod', VaultEnv.prod, 'Postgres primary', SecretKind.password, 60, user: 'app'),
+      ];
+    }
     return [
-      e('db-dev', VaultEnv.dev, 'MySQL root', SecretKind.password, user: 'root'),
-      e('stripe-dev', VaultEnv.dev, 'Stripe test key', SecretKind.apiKey),
-      e('admin-staging', VaultEnv.staging, 'Admin panel', SecretKind.url, user: 'admin'),
-      e('db-prod', VaultEnv.prod, 'MySQL app user', SecretKind.password, user: 'app'),
+      e('mysql-prod', VaultEnv.prod, 'MySQL primary', SecretKind.password, 16, user: 'nest_app'),
       e(
-        'redis-prod',
+        'ssh-prod',
         VaultEnv.prod,
-        'Redis password',
-        SecretKind.password,
-        user: 'default',
-        notes: 'Used by queue workers on api-1 and worker-1',
+        'api-1 SSH key',
+        SecretKind.sshKey,
+        56,
+        user: 'deploy',
+        hint: 'ed25519 · SHA256:k3…Q9',
       ),
-      e('ssh-prod', VaultEnv.prod, 'api-1 SSH key', SecretKind.sshKey, user: 'deploy'),
-      e('stripe-prod', VaultEnv.prod, 'Stripe live key', SecretKind.apiKey),
+      e('stripe-prod', VaultEnv.prod, 'Stripe secret key', SecretKind.apiKey, 61, hint: 'sk_live_'),
+      e('server-staging', VaultEnv.staging, 'Staging server', SecretKind.password, 69, user: 'deploy'),
+      e('stripe-dev', VaultEnv.dev, 'Stripe test key', SecretKind.apiKey, 87, hint: 'sk_test_'),
+      e('minio-dev', VaultEnv.dev, 'S3 bucket (MinIO)', SecretKind.apiKey, 87, user: 'minio'),
+      e(
+        'admin-dev',
+        VaultEnv.dev,
+        'Admin login',
+        SecretKind.url,
+        90,
+        user: 'admin@local',
+        hint: 'localhost:8080/admin',
+      ),
     ];
   }
 
@@ -449,7 +474,7 @@ abstract final class Seed {
       host: 'staging.core-be.dev',
       user: 'ubuntu',
       authKind: SshAuthKind.password,
-      vaultRef: 'core-be-admin-staging',
+      vaultRef: 'core-be-api-staging',
     ),
   ];
 
