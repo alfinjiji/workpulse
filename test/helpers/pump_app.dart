@@ -7,6 +7,7 @@ import 'package:workpulse/core/platform/capabilities.dart';
 import 'package:workpulse/core/providers.dart';
 import 'package:workpulse/core/settings_store.dart';
 import 'package:workpulse/core/shell/window_controls.dart';
+import 'package:workpulse/features/notes/presentation/notes_controller.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 /// Pumps the full app at desktop size with fakes and no artificial latency.
@@ -32,6 +33,7 @@ Future<ProviderContainer> pumpApp(
       resourceIntervalProvider.overrideWithValue(Duration.zero),
       vaultAutoLockProvider.overrideWithValue(null),
       clipboardClearDelayProvider.overrideWithValue(Duration.zero),
+      autosaveDelayProvider.overrideWithValue(Duration.zero),
       capabilitiesProvider.overrideWithValue(capabilities),
       windowControlsProvider.overrideWithValue(window ?? NoopWindowControls()),
       linkOpenerProvider.overrideWithValue(links ?? RecordingLinkOpener()),

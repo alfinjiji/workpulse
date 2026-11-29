@@ -59,6 +59,9 @@ abstract interface class DockerEngine {
   Stream<String> logs(String containerId, {int tail = 200});
   Future<AppResult<void>> stop(String containerId);
 
+  /// Removes one kind of unused data. Returns bytes freed.
+  Future<AppResult<int>> prune(PruneTarget target);
+
   /// Prunes unused images, build cache and stopped containers. Returns bytes freed.
   Future<AppResult<int>> pruneSafe();
 }

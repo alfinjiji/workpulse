@@ -88,6 +88,10 @@ class DiskUsage {
     required this.volumesReclaimable,
     required this.buildCache,
     required this.buildCacheReclaimable,
+    this.unusedImages = 0,
+    this.orphanedVolumes = 0,
+    this.stoppedContainers = 0,
+    this.byProject = const {},
   });
   final int images;
   final int imagesReclaimable;
@@ -97,12 +101,30 @@ class DiskUsage {
   final int volumesReclaimable;
   final int buildCache;
   final int buildCacheReclaimable;
+  final int unusedImages;
+  final int orphanedVolumes;
+  final int stoppedContainers;
+
+  /// Images and volumes per compose project (from labels). The key `''`
+  /// holds what no project claims.
+  final Map<String, ProjectDiskUsage> byProject;
 
   int get total => images + containers + volumes + buildCache;
 
   /// What "Clean up safe items" can free. Volumes are never included.
   int get safeReclaimable => imagesReclaimable + containersReclaimable + buildCacheReclaimable;
 }
+
+@immutable
+class ProjectDiskUsage {
+  const ProjectDiskUsage({required this.images, required this.volumes});
+  final int images;
+  final int volumes;
+  int get total => images + volumes;
+}
+
+/// What a single cleanup action removes. Volumes are never pruned in bulk.
+enum PruneTarget { unusedImages, buildCache, stoppedContainers }
 
 /// The state of the one-active-project switcher.
 sealed class SwitchState {

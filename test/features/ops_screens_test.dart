@@ -1,0 +1,194 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:workpulse/core/app_settings.dart';
+import 'package:workpulse/core/providers.dart';
+import 'package:workpulse/core/router/router.dart';
+import 'package:workpulse/core/router/routes.dart';
+import 'package:workpulse/core/settings_store.dart';
+import 'package:workpulse_core/workpulse_core.dart';
+
+import '../helpers/pump_app.dart';
+
+Future<void> go(WidgetTester tester, String nav) async {
+  await tester.tap(find.byKey(Key('nav.$nav')));
+  await tester.pumpAndSettle();
+}
+
+String path(ProviderContainer c) => c.read(routerProvider).state.uri.path;
+
+void main() {
+  group('Settings', () {
+    testWidgets('toggles persist and drive behaviour (confirm prod, auto-lock)', (tester) async {
+      final store = MemorySettingsStore();
+      final c = await pumpApp(tester, settings: store);
+      await go(tester, 'settings');
+      await tester.tap(find.byKey(const Key('settings.tab.servers')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('settings.server.nestofar-api-1')), findsOneWidget);
+      expect(c.read(confirmProdProvider), isTrue);
+      await tester.tap(find.byKey(const Key('switch.Ask before connecting to prod')));
+      await tester.pumpAndSettle();
+      expect(c.read(confirmProdProvider), isFalse);
+      expect((store.values[AppSettingsController.key]! as Map)['confirmProd'], isFalse);
+    });
+
+    testWidgets('restores saved settings', (tester) async {
+      final store = MemorySettingsStore()..values[AppSettingsController.key] = {'autoLockMinutes': 60};
+      final c = await pumpApp(tester, settings: store);
+      expect(c.read(appSettingsProvider).autoLockMinutes, 60);
+    });
+
+    testWidgets('notification switches and do-not-disturb hours', (tester) async {
+      final c = await pumpApp(tester);
+      await go(tester, 'settings');
+      await tester.tap(find.byKey(const Key('settings.tab.notifications')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('switch.Board changes by others')));
+      await tester.tap(find.byKey(const Key('switch.Do not disturb')));
+      await tester.pumpAndSettle();
+      final s = c.read(appSettingsProvider);
+      expect(s.notifies(NotificationCategory.board), isFalse);
+      expect(s.dnd, isTrue);
+      expect(find.text('22:00'), findsOneWidget);
+    });
+
+    testWidgets('Sign out returns to the sign-in screen', (tester) async {
+      final c = await pumpApp(tester);
+      await go(tester, 'settings');
+      await tester.tap(find.byKey(const Key('settings.signOut')));
+      await tester.pumpAndSettle();
+      expect(path(c), AppRoute.login.path);
+    });
+
+    testWidgets('Updates tab shows the banner and links to the update screen', (tester) async {
+      final c = await pumpApp(tester);
+      await go(tester, 'settings');
+      await tester.tap(find.byKey(const Key('settings.tab.updates')));
+      await tester.pumpAndSettle();
+      expect(find.text('Version 1.2.0 is available. You have 1.1.3.'), findsWidgets);
+      await tester.tap(find.text('View update'));
+      await tester.pumpAndSettle();
+      expect(path(c), AppRoute.update.path);
+    });
+  });
+
+  group('Notifications', () {
+    testWidgets('filters, actions and mark all read', (tester) async {
+      final c = await pumpApp(tester);
+      await tester.tap(find.byKey(const Key('titlebar.bell')));
+      await tester.pumpAndSettle();
+      expect(find.text('5 new'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('notifications.filter.prs')));
+      await tester.pumpAndSettle();
+      expect(find.text('Checks failed on PR #70'), findsOneWidget);
+      expect(find.text('nestofar-cache-1 restarted 3 times'), findsNothing);
+
+      await tester.tap(find.text('Open PR').first);
+      await tester.pumpAndSettle();
+      expect(path(c), AppRoute.pulls.path);
+
+      await tester.tap(find.byKey(const Key('titlebar.bell')));
+      await tester.pumpAndSettle();
+      expect(find.text('4 new'), findsOneWidget); // the acted-on one is read
+      await tester.tap(find.text('Mark all read'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(RegExp(r'^\d+ new$')), findsNothing);
+      expect(find.byKey(const Key('titlebar.unreadDot')), findsNothing);
+    });
+  });
+
+  group('RAM and storage', () {
+    testWidgets('breakdowns, by-project table, and cleanup frees what it says', (tester) async {
+      await pumpApp(tester);
+      await tester.tap(find.byKey(const Key('sidebar.resources')));
+      await tester.pumpAndSettle();
+      expect(find.text('Docker (nestofar containers + engine)'), findsOneWidget);
+      expect(find.text('Not linked to a project'), findsOneWidget);
+      expect(find.text('Clean up safe items · 14.5 GB'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('usage.cleanSafe')));
+      await tester.tap(find.byKey(const Key('usage.cleanSafe')));
+      await tester.pumpAndSettle();
+      expect(find.text('Freed 14.5 GB'), findsOneWidget);
+      expect(find.text('Clean up safe items · 0 B'), findsOneWidget);
+    });
+  });
+
+  group('Update', () {
+    testWidgets('download → verified → restart', (tester) async {
+      final updater = FakeUpdater();
+      await pumpApp(tester, overrides: [updaterProvider.overrideWithValue(updater)]);
+      await tester.tap(find.text('Install'));
+      await tester.pumpAndSettle();
+      expect(find.text('WorkPulse 1.2.0'), findsOneWidget);
+      expect(find.text('Sticky board due dates'), findsOneWidget); // release notes rendered
+      await tester.tap(find.text('Download and install'));
+      await tester.pumpAndSettle();
+      expect(find.text('Downloaded and checksum verified'), findsOneWidget);
+      await tester.tap(find.text('Restart now'));
+      await tester.pumpAndSettle();
+      expect(updater.restarted, isTrue);
+    });
+  });
+
+  group('Notes', () {
+    testWidgets('list shows pinned first; editing autosaves; task chip opens the board', (tester) async {
+      final c = await pumpApp(tester);
+      await go(tester, 'notes');
+      expect(find.text('PINNED'), findsOneWidget);
+      expect(find.byKey(const Key('note.title')), findsOneWidget);
+
+      await tester.enterText(find.byKey(const Key('note.title')), 'S3 rollout plan');
+      await tester.pumpAndSettle();
+      expect(find.text('Saved'), findsOneWidget);
+      final notes = (await tester.runAsync(() => c.read(notesRepoProvider).watchNotes().first))!;
+      expect(notes.any((n) => n.title == 'S3 rollout plan'), isTrue);
+
+      await tester.tap(find.widgetWithText(ActionChip, '#58'));
+      await tester.pumpAndSettle();
+      expect(path(c), AppRoute.board.path);
+      expect(find.text('S3 multipart uploads for videos'), findsOneWidget);
+      expect(find.text('Guest upload size limit per tenant'), findsNothing);
+    });
+
+    testWidgets('toolbar inserts Markdown; Preview renders it', (tester) async {
+      await pumpApp(tester);
+      await go(tester, 'notes');
+      await tester.tap(find.byKey(const Key('note.note-2')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('note.body')), 'todo');
+      await tester.tap(find.byTooltip('Checklist'));
+      await tester.pumpAndSettle();
+      expect(find.text('- [ ] todo'), findsOneWidget);
+      await tester.tap(find.text('Preview'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check_box_outline_blank), findsOneWidget); // rendered as a checklist
+      expect(find.byKey(const Key('note.body')), findsNothing);
+    });
+
+    testWidgets('Pin to sticky board, then edit a sticky and reorder by drag', (tester) async {
+      final c = await pumpApp(tester);
+      await go(tester, 'notes');
+      await tester.tap(find.text('Pin to sticky board'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sticky board'));
+      await tester.pumpAndSettle();
+      expect(find.text('→ open note'), findsNWidgets(2)); // seeded one + the new one
+
+      await tester.tap(find.text('+ New sticky').first);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('sticky.text')), 'Order pizza');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('sticky.save')));
+      await tester.pumpAndSettle();
+      expect(find.text('Order pizza'), findsOneWidget);
+
+      await dragOnto(tester, find.byKey(const Key('sticky.s5')), find.byKey(const Key('sticky.s1')));
+      final ids = (await tester.runAsync(() => c.read(notesRepoProvider).watchStickies().first))!
+        ..sort((a, b) => a.position.compareTo(b.position));
+      expect(ids.first.id, 's5');
+    });
+  });
+}

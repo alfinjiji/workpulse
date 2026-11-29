@@ -244,20 +244,46 @@ class FakeDockerEngine implements DockerEngine {
   @override
   Stream<DockerEvent> events() => _events.stream;
 
+  static const _gb = 1024 * 1024 * 1024;
+  static const _mb = 1024 * 1024;
+  final _pruned = <PruneTarget>{};
+
   @override
   Future<DiskUsage> systemDf() async {
     await Future<void>.delayed(latency);
-    const gb = 1024 * 1024 * 1024;
-    return const DiskUsage(
-      images: 18 * gb,
-      imagesReclaimable: 9 * gb,
-      containers: 1 * gb,
-      containersReclaimable: gb ~/ 2,
-      volumes: 14 * gb,
-      volumesReclaimable: 3 * gb,
-      buildCache: 6 * gb,
-      buildCacheReclaimable: 6 * gb,
+    final images = _pruned.contains(PruneTarget.unusedImages);
+    final cache = _pruned.contains(PruneTarget.buildCache);
+    final stopped = _pruned.contains(PruneTarget.stoppedContainers);
+    return DiskUsage(
+      images: (images ? 13.2 * _gb : 21.4 * _gb).round(),
+      imagesReclaimable: images ? 0 : (8.2 * _gb).round(),
+      unusedImages: images ? 0 : 6,
+      buildCache: cache ? 0 : (6.1 * _gb).round(),
+      buildCacheReclaimable: cache ? 0 : (6.1 * _gb).round(),
+      volumes: (9.8 * _gb).round(),
+      volumesReclaimable: (2.3 * _gb).round(),
+      orphanedVolumes: 3,
+      containers: stopped ? 500 * _mb : 700 * _mb,
+      containersReclaimable: stopped ? 0 : 200 * _mb,
+      stoppedContainers: stopped ? 0 : 2,
+      byProject: {
+        'core-be': ProjectDiskUsage(images: (6.8 * _gb).round(), volumes: (4.9 * _gb).round()),
+        'nestofar': ProjectDiskUsage(images: (4.1 * _gb).round(), volumes: (3.2 * _gb).round()),
+        'expense-tracker': ProjectDiskUsage(images: (2.2 * _gb).round(), volumes: (1.1 * _gb).round()),
+        '': ProjectDiskUsage(images: (8.3 * _gb).round(), volumes: (0.6 * _gb).round()),
+      },
     );
+  }
+
+  @override
+  Future<AppResult<int>> prune(PruneTarget target) async {
+    final before = await systemDf();
+    _pruned.add(target);
+    return Ok(switch (target) {
+      PruneTarget.unusedImages => before.imagesReclaimable,
+      PruneTarget.buildCache => before.buildCacheReclaimable,
+      PruneTarget.stoppedContainers => before.containersReclaimable,
+    });
   }
 
   Future<AppResult<void>> _setState(String containerId, ContainerState state) async {
@@ -291,9 +317,11 @@ class FakeDockerEngine implements DockerEngine {
 
   @override
   Future<AppResult<int>> pruneSafe() async {
-    await Future<void>.delayed(latency);
-    final df = await systemDf();
-    return Ok(df.safeReclaimable);
+    var freed = 0;
+    for (final t in PruneTarget.values) {
+      freed += (await prune(t)).valueOrNull ?? 0;
+    }
+    return Ok(freed);
   }
 }
 

@@ -1,0 +1,513 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:workpulse_core/workpulse_core.dart';
+
+import '../../../core/app_settings.dart';
+import '../../../core/providers.dart';
+import '../../../core/router/routes.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/atoms.dart';
+import '../../../core/widgets/settings_row.dart';
+import '../../servers/presentation/add_server_dialog.dart';
+
+enum SettingsTab {
+  accounts('Accounts'),
+  servers('Servers'),
+  vault('Vault'),
+  docker('Docker & startup'),
+  notifications('Notifications'),
+  updates('Updates');
+
+  const SettingsTab(this.label);
+  final String label;
+}
+
+class SettingsTabController extends Notifier<SettingsTab> {
+  @override
+  SettingsTab build() => SettingsTab.accounts;
+
+  void select(SettingsTab t) => state = t;
+}
+
+final settingsTabProvider = NotifierProvider<SettingsTabController, SettingsTab>(SettingsTabController.new);
+
+/// Tabbed settings: Accounts, Servers, Vault, Docker & startup,
+/// Notifications, Updates. Everything here is saved as you change it.
+class SettingsPage extends ConsumerWidget {
+  const SettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tab = ref.watch(settingsTabProvider);
+    final caps = ref.watch(capabilitiesProvider);
+    final hasUpdate = ref.watch(latestReleaseProvider).value != null;
+    final tabs = SettingsTab.values.where((t) => t != SettingsTab.docker || caps.hasDocker);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: AppColors.border)),
+          ),
+          child: const Text('Settings', style: AppText.pageTitle),
+        ),
+        Expanded(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 220,
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    for (final t in tabs)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: Semantics(
+                          selected: t == tab,
+                          child: Material(
+                            color: t == tab ? AppColors.navActive : Colors.transparent,
+                            borderRadius: BorderRadius.circular(AppRadii.md),
+                            child: InkWell(
+                              key: Key('settings.tab.${t.name}'),
+                              borderRadius: BorderRadius.circular(AppRadii.md),
+                              onTap: () => ref.read(settingsTabProvider.notifier).select(t),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        t.label,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w500,
+                                          color: t == tab ? AppColors.textStrong : AppColors.textNav,
+                                        ),
+                                      ),
+                                    ),
+                                    if (t == SettingsTab.updates && hasUpdate)
+                                      const StatusPill(
+                                        label: '1',
+                                        fg: AppColors.onAccent,
+                                        bg: AppColors.accent,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const VerticalDivider(width: 1),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(28, 20, 28, 28),
+                  children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 760),
+                      child: switch (tab) {
+                        SettingsTab.accounts => const _Accounts(),
+                        SettingsTab.servers => const _Servers(),
+                        SettingsTab.vault => const _Vault(),
+                        SettingsTab.docker => const _Docker(),
+                        SettingsTab.notifications => const _Notifications(),
+                        SettingsTab.updates => const _Updates(),
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Section extends StatelessWidget {
+  const _Section({required this.title, this.subtitle, this.action, required this.children});
+
+  final String title;
+  final String? subtitle;
+  final Widget? action;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 4),
+                  Text(subtitle!, style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
+                ],
+              ],
+            ),
+          ),
+          ?action,
+        ],
+      ),
+      const SizedBox(height: 12),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+        decoration: BoxDecoration(
+          color: AppColors.column,
+          border: Border.all(color: AppColors.border),
+          borderRadius: BorderRadius.circular(AppRadii.xl),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (i, c) in children.indexed) ...[if (i > 0) const Divider(), c],
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+/// A disabled button whose tooltip says which task brings it to life.
+class _Later extends StatelessWidget {
+  const _Later(this.label, this.why);
+  final String label;
+  final String why;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: why,
+    child: OutlinedButton(onPressed: null, child: Text(label)),
+  );
+}
+
+class _Accounts extends ConsumerWidget {
+  const _Accounts();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(accountProvider).value;
+    return _Section(
+      title: 'Accounts',
+      children: [
+        SettingsRow(
+          title: 'GitHub · ${account?.login ?? 'not signed in'}',
+          subtitle: 'Your WorkPulse login. Access: repos, projects, org membership',
+          trailing: OutlinedButton(
+            key: const Key('settings.signOut'),
+            onPressed: account == null ? null : () => ref.read(githubAuthProvider).signOut(),
+            child: const Text('Sign out'),
+          ),
+        ),
+        const SettingsRow(
+          title: 'Google · Sheets for the vault',
+          subtitle: 'Demo vault in use. Google sign-in (drive.file scope) arrives with task 11.',
+          trailing: _Later('Connect', 'Google sign-in arrives with the vault adapter (task 11)'),
+        ),
+      ],
+    );
+  }
+}
+
+class _Servers extends ConsumerWidget {
+  const _Servers();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final servers = ref.watch(serversProvider).value ?? const <ServerProfile>[];
+    final settings = ref.watch(appSettingsProvider);
+    final controller = ref.read(appSettingsProvider.notifier);
+    return _Section(
+      title: 'Servers',
+      subtitle: 'The details used to open prod and staging shells',
+      action: FilledButton(
+        onPressed: () => showDialog<ServerProfile>(
+          context: context,
+          builder: (_) => AddServerDialog(projectId: ref.read(selectedProjectProvider)),
+        ),
+        child: const Text('+ Add server'),
+      ),
+      children: [
+        for (final s in servers)
+          SettingsRow(
+            key: Key('settings.server.${s.id}'),
+            title: '${s.projectId} · ${s.name}${s.isProd ? '  PROD' : ''}',
+            subtitle: [
+              '${s.user}@${s.host}:${s.port}',
+              s.authKind == SshAuthKind.key ? 'SSH key' : 'password',
+              if (s.hostKeyFingerprint != null) 'host key pinned',
+            ].join(' · '),
+            trailing: const _Later('Edit', 'Editing servers arrives with the SSH adapter (task 12)'),
+          ),
+        SettingsRow(
+          title: 'Ask before connecting to prod',
+          subtitle: 'Shows the red confirmation before any prod shell opens',
+          trailing: SettingsSwitch(
+            label: 'Ask before connecting to prod',
+            value: settings.confirmProd,
+            onChanged: (v) => controller.update((s) => s.copyWith(confirmProd: v)),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Vault extends ConsumerWidget {
+  const _Vault();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(appSettingsProvider);
+    final controller = ref.read(appSettingsProvider.notifier);
+    final projects = ref.watch(projectsProvider).value?.length ?? 0;
+    return _Section(
+      title: 'Vault',
+      children: [
+        SettingsRow(
+          title: 'Google Sheet',
+          subtitle: 'WorkPulse Vault · $projects tabs',
+          trailing: const _Later('Open in Sheets ↗', 'Available once Google is connected (task 11)'),
+        ),
+        SettingsRow(
+          title: 'Lock after inactivity',
+          subtitle: 'Clears the decryption key from memory',
+          trailing: SettingsSelect<int>(
+            label: 'Auto-lock',
+            value: settings.autoLockMinutes,
+            options: const {5: '5 min', 15: '15 min', 60: '1 hour'},
+            onChanged: (v) => controller.update((s) => s.copyWith(autoLockMinutes: v)),
+          ),
+        ),
+        SettingsRow(
+          title: 'Remember on this device',
+          subtitle: 'Keeps the key in the system keyring so you skip the passphrase',
+          trailing: SettingsSwitch(
+            label: 'Remember on this device',
+            value: settings.rememberVault,
+            onChanged: (v) => controller.update((s) => s.copyWith(rememberVault: v)),
+          ),
+        ),
+        const SettingsRow(
+          title: 'Master passphrase',
+          subtitle: 'Changing it re-encrypts every row in the Sheet',
+          trailing: Wrap(
+            spacing: 8,
+            children: [
+              _Later('Change', 'Arrives with the vault adapter (task 11)'),
+              _Later('Download recovery key', 'Arrives with the vault adapter (task 11)'),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Docker extends ConsumerWidget {
+  const _Docker();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(appSettingsProvider);
+    final controller = ref.read(appSettingsProvider.notifier);
+    final state = ref.watch(switchStateProvider).value;
+    final last = state is SwitchActive ? state.project.name : null;
+    return _Section(
+      title: 'Docker & startup',
+      children: [
+        SettingsRow(
+          title: 'Workspace roots',
+          subtitle: settings.workspaceRoots.join(' · '),
+          trailing: const _Later('Edit', 'Workspace scanning arrives with the Docker adapter (task 09)'),
+        ),
+        SettingsRow(
+          title: 'Start WorkPulse on login',
+          subtitle: last == null
+              ? 'Also starts the last active project'
+              : 'Also starts the last active project ($last)',
+          trailing: SettingsSwitch(
+            label: 'Start WorkPulse on login',
+            value: settings.startOnLogin,
+            onChanged: (v) => controller.update((s) => s.copyWith(startOnLogin: v)),
+          ),
+        ),
+        SettingsRow(
+          title: 'Start timeout',
+          subtitle: 'How long to wait for every container to be running',
+          trailing: SettingsSelect<int>(
+            label: 'Start timeout',
+            value: settings.startTimeoutSeconds,
+            options: const {60: '60 s', 90: '90 s', 180: '180 s'},
+            onChanged: (v) => controller.update((s) => s.copyWith(startTimeoutSeconds: v)),
+          ),
+        ),
+        SettingsRow(
+          title: 'Warn when disk is low',
+          subtitle: 'Notify when free space drops below this',
+          trailing: SettingsSelect<int>(
+            label: 'Disk warning',
+            value: settings.diskWarnPercent,
+            options: const {10: '10%', 15: '15%', 25: '25%'},
+            onChanged: (v) => controller.update((s) => s.copyWith(diskWarnPercent: v)),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+String notificationCategoryLabel(NotificationCategory c) => switch (c) {
+  NotificationCategory.pullRequests => 'PR checks and reviews',
+  NotificationCategory.containers => 'Container problems',
+  NotificationCategory.board => 'Board changes by others',
+  NotificationCategory.syncVault => 'Sync and vault issues',
+};
+
+class _Notifications extends ConsumerWidget {
+  const _Notifications();
+
+  static const _help = {
+    NotificationCategory.pullRequests: 'Checks fail or pass, review requested, changes requested, approved',
+    NotificationCategory.containers: 'A container exits, crashes or keeps restarting',
+    NotificationCategory.board: 'A task is assigned to you or moved by someone else',
+    NotificationCategory.syncVault: 'GitHub sync fails, a token expires, a vault save fails',
+  };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(appSettingsProvider);
+    final controller = ref.read(appSettingsProvider.notifier);
+    final caps = ref.watch(capabilitiesProvider);
+    String hour(int h) => '${h.toString().padLeft(2, '0')}:00';
+    final hours = {for (var h = 0; h < 24; h++) h: hour(h)};
+    return _Section(
+      title: 'Notifications',
+      subtitle: 'Shown as Linux desktop notifications and in the bell',
+      children: [
+        for (final c in NotificationCategory.values)
+          if (c != NotificationCategory.containers || caps.hasDocker)
+            SettingsRow(
+              title: notificationCategoryLabel(c),
+              subtitle: _help[c],
+              trailing: SettingsSwitch(
+                label: notificationCategoryLabel(c),
+                value: settings.notifies(c),
+                onChanged: (v) => controller.setNotify(c, v),
+              ),
+            ),
+        SettingsRow(
+          title: 'Do not disturb',
+          subtitle: 'Notifications still reach the bell, but no desktop pop-ups',
+          trailing: Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (settings.dnd) ...[
+                SettingsSelect<int>(
+                  label: 'Do not disturb from',
+                  value: settings.dndFromHour,
+                  options: hours,
+                  onChanged: (v) => controller.update((s) => s.copyWith(dndFromHour: v)),
+                ),
+                const Text('to', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
+                SettingsSelect<int>(
+                  label: 'Do not disturb until',
+                  value: settings.dndToHour,
+                  options: hours,
+                  onChanged: (v) => controller.update((s) => s.copyWith(dndToHour: v)),
+                ),
+              ],
+              SettingsSwitch(
+                label: 'Do not disturb',
+                value: settings.dnd,
+                onChanged: (v) => controller.update((s) => s.copyWith(dnd: v)),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Updates extends ConsumerWidget {
+  const _Updates();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(appSettingsProvider);
+    final controller = ref.read(appSettingsProvider.notifier);
+    final release = ref.watch(latestReleaseProvider);
+    final current = ref.watch(updaterProvider).currentVersion;
+    final latest = release.value;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (latest != null) ...[
+          Container(
+            key: const Key('settings.updateBanner'),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFF121A2B),
+              border: Border.all(color: const Color(0xFF2B3D66)),
+              borderRadius: BorderRadius.circular(AppRadii.xl),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.system_update_alt, color: AppColors.accentSoft),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Version ${latest.version} is available. You have $current.',
+                    style: const TextStyle(fontSize: 14),
+                  ),
+                ),
+                FilledButton(
+                  onPressed: () => context.go(AppRoute.update.path),
+                  child: const Text('View update'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+        ],
+        _Section(
+          title: 'Updates',
+          subtitle: 'From GitHub Releases of alfinjiji/workpulse',
+          children: [
+            SettingsRow(
+              title: 'Current version',
+              subtitle: latest == null ? '$current · up to date' : current,
+              trailing: OutlinedButton(
+                onPressed: release.isLoading ? null : () => ref.invalidate(latestReleaseProvider),
+                child: Text(release.isLoading ? 'Checking…' : 'Check now'),
+              ),
+            ),
+            SettingsRow(
+              title: 'Include pre-releases',
+              subtitle: 'Nightly builds from main. Less tested.',
+              trailing: SettingsSwitch(
+                label: 'Include pre-releases',
+                value: settings.includePrereleases,
+                onChanged: (v) => controller.update((s) => s.copyWith(includePrereleases: v)),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}

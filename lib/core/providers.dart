@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import 'app_settings.dart';
 import 'platform/capabilities.dart';
 
 /// Wiring for every port. Until each real adapter lands (tasks 07–16) the
@@ -20,10 +21,12 @@ final resourceIntervalProvider = Provider<Duration>((_) => const Duration(second
 final demoModeProvider = Provider<bool>((_) => true);
 
 /// The vault locks itself after this much idle time; null turns it off.
-final vaultAutoLockProvider = Provider<Duration?>((_) => const Duration(minutes: 15));
+final vaultAutoLockProvider = Provider<Duration?>(
+  (ref) => Duration(minutes: ref.watch(appSettingsProvider).autoLockMinutes),
+);
 
 /// Ask before opening a production shell (Settings → Servers can turn it off).
-final confirmProdProvider = Provider<bool>((_) => true);
+final confirmProdProvider = Provider<bool>((ref) => ref.watch(appSettingsProvider).confirmProd);
 
 /// Copied secrets are cleared from the clipboard after this delay.
 final clipboardClearDelayProvider = Provider<Duration>((_) => const Duration(seconds: 30));
@@ -118,7 +121,9 @@ final resourcesProvider = StreamProvider<ResourceSnapshot>(
   (ref) => ref.watch(systemMonitorProvider).watch(ref.watch(resourceIntervalProvider)),
 );
 
-final latestReleaseProvider = FutureProvider<Release?>((ref) => ref.watch(updaterProvider).latest());
+final latestReleaseProvider = FutureProvider<Release?>(
+  (ref) => ref.watch(updaterProvider).latest(prerelease: ref.watch(appSettingsProvider).includePrereleases),
+);
 
 /// The project whose board (and vault tab, terminal, …) is in focus.
 class SelectedProject extends Notifier<String> {
