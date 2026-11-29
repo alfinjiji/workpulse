@@ -90,15 +90,6 @@ void main() {
       expect(cached.items, hasLength(2));
       expect((await offline.refresh('nestofar')).errorOrNull, isA<NetworkFailure>());
     });
-
-    test('writes are not available yet (task 08)', () async {
-      final repo = GitHubBoardRepoImpl(
-        client: GitHubClient(http: MockClient((_) async => json({})), token: () async => 't'),
-        cache: MemoryApiCache(),
-        projects: (_) async => project,
-      );
-      expect((await repo.moveItem('nestofar', 'i1', 'o2')).isErr, isTrue);
-    });
   });
 
   group('pulls', () {

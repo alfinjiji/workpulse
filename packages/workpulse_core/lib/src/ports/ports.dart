@@ -10,6 +10,7 @@ import '../models/release.dart';
 import '../models/servers.dart';
 import '../models/system.dart';
 import '../models/vault.dart';
+import '../sync/board_sync.dart';
 
 /// Sign in with GitHub (OAuth device flow, or a personal access token).
 abstract interface class GitHubAuth {
@@ -30,15 +31,32 @@ abstract interface class ProjectRegistry {
   Stream<List<Project>> watchProjects();
 }
 
+/// A Projects (v2) board, read by polling and written through an outbox:
+/// writes show at once (optimistic), are queued while offline, and are sent
+/// in order with back-off. A card whose change keeps failing shows
+/// [SyncState.failed] until [retrySync].
 abstract interface class GitHubBoardRepo {
-  /// Cached board, refreshed by polling.
+  /// Cached board with queued local changes applied, refreshed by polling.
   Stream<Board> watchBoard(String projectId);
   Future<AppResult<void>> refresh(String projectId);
   Future<AppResult<void>> moveItem(String projectId, String itemId, String toStatusOptionId);
+
+  /// Returns the created item once GitHub confirms it, or the queued local
+  /// item (`number` null, [BoardItem.isLocal]) if GitHub can't be reached yet.
   Future<AppResult<BoardItem>> createIssue(String projectId, NewTask task);
   Future<AppResult<BoardItem>> createDraft(String projectId, NewTask task);
   Future<AppResult<BoardItem>> convertDraft(String projectId, String itemId);
   Future<AppResult<void>> updateItem(String projectId, String itemId, TaskPatch patch);
+
+  /// Sends the card's failed changes again (the card's Retry).
+  Future<AppResult<void>> retrySync(String projectId, String itemId);
+
+  /// What changed on GitHub between polls (not our own writes). Task 14
+  /// turns these into notifications.
+  Stream<BoardChange> changes();
+
+  /// A queued change was dropped because GitHub's copy was newer.
+  Stream<SyncConflict> conflicts();
 }
 
 abstract interface class PullRepo {

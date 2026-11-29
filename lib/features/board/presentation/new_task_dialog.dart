@@ -86,12 +86,8 @@ class _NewTaskDialogState extends ConsumerState<NewTaskDialog> {
   }
 
   Future<void> _addTo(List<String> list, String what) async {
-    final value = await showDialog<String>(
-      context: context,
-      builder: (_) => _AddValueDialog(what: what),
-    );
-    final v = value?.trim();
-    if (v != null && v.isNotEmpty && !list.contains(v)) setState(() => list.add(v));
+    final v = await askValue(context, what);
+    if (v != null && !list.contains(v)) setState(() => list.add(v));
   }
 
   @override
@@ -187,7 +183,7 @@ class _NewTaskDialogState extends ConsumerState<NewTaskDialog> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const FieldLabel('Assignees'),
-                    _ChipList(
+                    TaskChipList(
                       values: _assignees,
                       onRemove: (v) => setState(() => _assignees.remove(v)),
                       addLabel: '+ Add',
@@ -200,7 +196,7 @@ class _NewTaskDialogState extends ConsumerState<NewTaskDialog> {
           ),
           const SizedBox(height: 16),
           const FieldLabel('Labels'),
-          _ChipList(
+          TaskChipList(
             values: _labels,
             onRemove: (v) => setState(() => _labels.remove(v)),
             addLabel: '+ Add label',
@@ -236,8 +232,19 @@ class _NewTaskDialogState extends ConsumerState<NewTaskDialog> {
   }
 }
 
-class _ChipList extends StatelessWidget {
-  const _ChipList({
+/// Asks for one label / assignee; null if cancelled or empty.
+Future<String?> askValue(BuildContext context, String what) async {
+  final v = (await showDialog<String>(
+    context: context,
+    builder: (_) => AddValueDialog(what: what),
+  ))?.trim();
+  return v == null || v.isEmpty ? null : v;
+}
+
+/// Removable chips plus an "add" button (labels, assignees).
+class TaskChipList extends StatelessWidget {
+  const TaskChipList({
+    super.key,
     required this.values,
     required this.onRemove,
     required this.addLabel,
@@ -273,15 +280,16 @@ class _ChipList extends StatelessWidget {
   );
 }
 
-class _AddValueDialog extends StatefulWidget {
-  const _AddValueDialog({required this.what});
+/// One-field prompt used by [askValue].
+class AddValueDialog extends StatefulWidget {
+  const AddValueDialog({super.key, required this.what});
   final String what;
 
   @override
-  State<_AddValueDialog> createState() => _AddValueDialogState();
+  State<AddValueDialog> createState() => _AddValueDialogState();
 }
 
-class _AddValueDialogState extends State<_AddValueDialog> {
+class _AddValueDialogState extends State<AddValueDialog> {
   final _c = TextEditingController();
 
   @override

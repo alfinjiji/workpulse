@@ -5,7 +5,8 @@ Plan: https://claude.ai/artifact/F4LgpydFjas7okdkxRJaPT (Build plan tab = phases
 Work = GitHub issues `01`–`16` on Project 10 (one PR per issue, branch `feat/<issue>-slug`, PR body `Closes #n`, stacked PRs → base `main`). 01–06 built the UI on fakes; 07–16 replace fakes with real adapters.
 
 ## Layout
-- `packages/workpulse_core`: `Result`/`AppFailure`, models, `ports/ports.dart` (all ports), `fakes/` (fake per port + `Seed`). No Flutter imports.
+- `packages/workpulse_core`: `Result`/`AppFailure`, models, `ports/ports.dart` (all ports), `fakes/` (fake per port + `Seed`), `sync/` (outbox worker, board op overlay, conflict rule, poll diff). No Flutter imports.
+- Board writes: `GitHubBoardRepoImpl` = last polled board + queued `OutboxOp`s (drift `outbox` table); mutations in `board/data/board_mutations.dart`.
 - `lib/core/providers.dart`: every port → provider (currently fakes). Swap an adapter here.
 - `lib/core/`: router (`router.dart`, `routes.dart`), shell (title bar, sidebar), theme tokens (`AppColors`, `AppText`), `app_settings.dart`, `settings_store.dart`, `link_opener.dart`, widgets (`atoms.dart`, `markdown_view.dart`).
 - `lib/features/<f>/presentation` (+ `data/` for adapters). `presentation/` must never import `data/` (test/architecture_test.dart).

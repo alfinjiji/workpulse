@@ -15,6 +15,7 @@ import '../../../core/widgets/status_dot.dart';
 import '../../projects/presentation/link_repo_dialog.dart';
 import 'board_card.dart';
 import 'board_controller.dart';
+import 'edit_task_dialog.dart';
 import 'new_task_dialog.dart';
 
 Color columnColor(ColumnColor c) => switch (c) {
@@ -47,6 +48,12 @@ class BoardPage extends ConsumerWidget {
       );
     }
     final board = ref.watch(boardProvider(projectId));
+    // GitHub won a conflict: say what changed there.
+    ref.listen(syncConflictsProvider, (_, next) {
+      if (next case AsyncData(:final value)) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value.message)));
+      }
+    });
 
     return switch (board) {
       AsyncData(:final value) => _BoardView(board: value, project: project),
@@ -101,11 +108,19 @@ class _BoardViewState extends ConsumerState<_BoardView> {
       ),
     );
     if (created == null || !mounted) return;
-    final col = board.columns.firstWhere((c) => c.id == created.statusOptionId).name;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(created.isDraft ? 'Draft added to $col' : 'Created #${created.number} in $col')),
-    );
+    final col = board.columns.where((c) => c.id == created.statusOptionId).firstOrNull?.name ?? 'the board';
+    final text = created.isLocal
+        ? 'Saved in $col. It will sync to GitHub when it can be reached.'
+        : created.isDraft
+        ? 'Draft added to $col'
+        : 'Created #${created.number} in $col';
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
+
+  Future<void> _edit(BoardItem item) => showDialog<bool>(
+    context: context,
+    builder: (_) => EditTaskDialog(projectId: board.projectId, repo: board.repo, item: item),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -413,6 +428,7 @@ class _BoardViewState extends ConsumerState<_BoardView> {
       dimmed: dimmed && !dragging,
       initialsFor: _initials,
       onRetry: () => actions.retry(board.projectId, item),
+      onOpen: dragging ? null : () => _edit(item),
       onConvert: () async => _report((await actions.convert(board.projectId, item)).errorOrNull),
     );
 

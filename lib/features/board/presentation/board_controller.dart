@@ -37,9 +37,13 @@ class BoardActions {
     return (await _repo.moveItem(projectId, item.id, toColumn)).errorOrNull;
   }
 
-  /// Re-sends a failed move to the column the card is shown in.
+  /// Re-sends the card's changes that didn't sync.
   Future<AppFailure?> retry(String projectId, BoardItem item) async =>
-      (await _repo.moveItem(projectId, item.id, item.statusOptionId)).errorOrNull;
+      (await _repo.retrySync(projectId, item.id)).errorOrNull;
+
+  /// Title, description, labels and assignees; unchanged fields are left out.
+  Future<AppFailure?> edit(String projectId, BoardItem item, TaskPatch patch) async =>
+      (await _repo.updateItem(projectId, item.id, patch)).errorOrNull;
 
   Future<AppResult<BoardItem>> create(String projectId, NewTask task) =>
       task.asDraft ? _repo.createDraft(projectId, task) : _repo.createIssue(projectId, task);
