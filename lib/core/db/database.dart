@@ -33,7 +33,26 @@ class ApiCacheEntries extends Table {
   Set<Column<Object>> get primaryKey => {key};
 }
 
-@DriftDatabase(tables: [Settings, RuntimeState, ApiCacheEntries])
+/// Board changes waiting to reach GitHub (see `OutboxWorker`). Rows leave
+/// once GitHub confirms them; failed rows stay until Retry.
+class OutboxEntries extends Table {
+  @override
+  String get tableName => 'outbox';
+
+  TextColumn get id => text()();
+  TextColumn get opType => text()();
+  TextColumn get payloadJson => text()();
+  IntColumn get attempts => integer().withDefault(const Constant(0))();
+  DateTimeColumn get nextTryAt => dateTime()();
+  TextColumn get lastError => text().nullable()();
+  TextColumn get lastErrorKind => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+@DriftDatabase(tables: [Settings, RuntimeState, ApiCacheEntries, OutboxEntries])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
@@ -47,7 +66,7 @@ class AppDatabase extends _$AppDatabase {
   );
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -55,6 +74,7 @@ class AppDatabase extends _$AppDatabase {
     onUpgrade: (m, from, to) async {
       // One step per schema version; never drop user data.
       if (from < 2) await m.createTable(apiCacheEntries);
+      if (from < 3) await m.createTable(outboxEntries);
     },
   );
 

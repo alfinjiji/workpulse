@@ -10,6 +10,7 @@ import '../features/pulls/data/github_pull_repo.dart';
 import 'app_settings.dart';
 import 'github/api_cache.dart';
 import 'github/github_client.dart';
+import 'sync/db_outbox_store.dart';
 import 'secure_storage.dart';
 import 'settings_store.dart';
 import 'platform/capabilities.dart';
@@ -96,15 +97,26 @@ Future<Project?> _projectById(Ref ref, String id) async {
   return list.where((p) => p.id == id).firstOrNull;
 }
 
-final boardRepoProvider = Provider<GitHubBoardRepo>(
-  (ref) => ref.watch(githubDemoProvider)
-      ? FakeGitHubBoardRepo(latency: ref.watch(demoLatencyProvider))
-      : GitHubBoardRepoImpl(
-          client: ref.watch(githubClientProvider),
-          cache: ref.watch(apiCacheProvider),
-          projects: (id) => _projectById(ref, id),
-        ),
-);
+/// Queued board writes, kept across restarts.
+final outboxStoreProvider = Provider<OutboxStore>((ref) => DbOutboxStore(ref.watch(databaseProvider)));
+
+final boardRepoProvider = Provider<GitHubBoardRepo>((ref) {
+  if (ref.watch(githubDemoProvider)) return FakeGitHubBoardRepo(latency: ref.watch(demoLatencyProvider));
+  final repo = GitHubBoardRepoImpl(
+    client: ref.watch(githubClientProvider),
+    cache: ref.watch(apiCacheProvider),
+    projects: (id) => _projectById(ref, id),
+    outbox: ref.watch(outboxStoreProvider),
+  );
+  ref.onDispose(repo.dispose);
+  return repo;
+});
+
+/// Changes other people made on boards, from poll diffs (task 14 notifies).
+final boardChangesProvider = StreamProvider<BoardChange>((ref) => ref.watch(boardRepoProvider).changes());
+
+/// A queued change lost to a newer GitHub copy (shown as a toast).
+final syncConflictsProvider = StreamProvider<SyncConflict>((ref) => ref.watch(boardRepoProvider).conflicts());
 
 final pullRepoProvider = Provider<PullRepo>(
   (ref) => ref.watch(githubDemoProvider)

@@ -1,6 +1,8 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:workpulse/core/db/database.dart';
+import 'package:workpulse/core/sync/db_outbox_store.dart';
+import 'package:workpulse_core/workpulse_core.dart';
 
 void main() {
   late AppDatabase db;
@@ -30,5 +32,32 @@ void main() {
     expect(await db.getRuntime('switch_in_progress'), 'nestofar->core-be');
     await db.clearRuntime('switch_in_progress');
     expect(await db.getRuntime('switch_in_progress'), isNull);
+  });
+
+  test('outbox rows round-trip, oldest first, and leave on remove', () async {
+    final store = DbOutboxStore(db);
+    final t = DateTime.utc(2026, 11, 29, 10);
+    OutboxOp op(String id, DateTime at) => OutboxOp(
+      id: id,
+      type: OutboxOpType.moveItem,
+      payload: const {'projectId': 'p', 'itemId': 'i', 'statusOptionId': 'done'},
+      createdAt: at,
+      nextTryAt: at,
+    );
+    await store.put(op('b', t.add(const Duration(seconds: 1))));
+    await store.put(op('a', t));
+    await store.put(
+      op(
+        'b',
+        t.add(const Duration(seconds: 1)),
+      ).copyWith(attempts: 3, lastError: 'offline', lastErrorKind: OutboxErrorKind.offline),
+    );
+    final all = await store.all();
+    expect(all.map((o) => o.id), ['a', 'b']);
+    expect(all[1].attempts, 3);
+    expect(all[1].lastErrorKind, OutboxErrorKind.offline);
+    expect(all[1].payload['statusOptionId'], 'done');
+    await store.remove('a');
+    expect((await store.all()).map((o) => o.id), ['b']);
   });
 }

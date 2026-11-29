@@ -64,6 +64,7 @@ Map<String, Object?> issueItem(
   'fieldValueByName': option == null ? null : {'optionId': option},
   'content': {
     '__typename': 'Issue',
+    'id': 'I_$number',
     'number': number,
     'title': title,
     'body': 'b',
@@ -89,6 +90,7 @@ Map<String, Object?> draftItem(String id, String title, String option) => {
   'fieldValueByName': {'optionId': option},
   'content': {
     '__typename': 'DraftIssue',
+    'id': 'DI_$id',
     'title': title,
     'body': '',
     'assignees': {'nodes': <Object>[]},

@@ -20,6 +20,7 @@ class BoardCard extends StatelessWidget {
     required this.initialsFor,
     required this.onRetry,
     required this.onConvert,
+    this.onOpen,
     this.dragging = false,
     this.dimmed = false,
   });
@@ -28,6 +29,9 @@ class BoardCard extends StatelessWidget {
   final String Function(String login) initialsFor;
   final VoidCallback onRetry;
   final VoidCallback onConvert;
+
+  /// Opens the Edit task dialog.
+  final VoidCallback? onOpen;
   final bool dragging;
   final bool dimmed;
 
@@ -41,7 +45,7 @@ class BoardCard extends StatelessWidget {
         ? AppColors.dangerBorder
         : AppColors.borderStrong;
 
-    return Opacity(
+    final card = Opacity(
       opacity: dimmed ? .7 : 1,
       child: Container(
         padding: const EdgeInsets.all(12),
@@ -73,6 +77,8 @@ class BoardCard extends StatelessWidget {
                       ),
                     ],
                   )
+                else if (item.number == null)
+                  Text('New issue', style: AppText.mono.copyWith(color: AppColors.textMuted))
                 else
                   Text('#${item.number}', style: AppText.mono.copyWith(color: AppColors.textMuted)),
                 const Spacer(),
@@ -151,10 +157,10 @@ class BoardCard extends StatelessWidget {
                 children: [
                   const Icon(Icons.error_outline, size: 13, color: AppColors.dangerText),
                   const SizedBox(width: 8),
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      "Move didn't sync to GitHub",
-                      style: TextStyle(fontSize: 12, color: AppColors.dangerText),
+                      item.syncError ?? "Move didn't sync to GitHub",
+                      style: const TextStyle(fontSize: 12, color: AppColors.dangerText),
                     ),
                   ),
                   InkWell(
@@ -176,6 +182,12 @@ class BoardCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+    if (onOpen == null) return card;
+    return Semantics(
+      button: true,
+      label: 'Edit ${item.number == null ? item.title : '#${item.number}'}',
+      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onOpen, child: card),
     );
   }
 }

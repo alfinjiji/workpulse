@@ -12,6 +12,7 @@ import '../models/release.dart';
 import '../models/servers.dart';
 import '../models/system.dart';
 import '../models/vault.dart';
+import '../sync/board_sync.dart';
 import '../ports/ports.dart';
 import '../result.dart';
 import 'seed.dart';
@@ -88,6 +89,17 @@ class FakeGitHubBoardRepo implements GitHubBoardRepo {
   /// When true, writes fail with [NetworkFailure] (to exercise error states).
   bool failWrites = false;
   final _boards = <String, ValueStream<Board>>{};
+  final _changes = StreamController<BoardChange>.broadcast();
+  final _conflicts = StreamController<SyncConflict>.broadcast();
+
+  /// Last failed move per card, so Retry can re-send it.
+  final _failedMoves = <String, String>{};
+
+  /// Simulates a change made on GitHub by someone else.
+  void emitChange(BoardChange change) => _changes.add(change);
+
+  /// Simulates GitHub winning a conflict.
+  void emitConflict(SyncConflict conflict) => _conflicts.add(conflict);
   var _nextNumber = 80;
 
   ValueStream<Board> _board(String projectId) => _boards.putIfAbsent(
@@ -129,12 +141,27 @@ class FakeGitHubBoardRepo implements GitHubBoardRepo {
     );
     await Future<void>.delayed(latency);
     if (failWrites) {
+      _failedMoves['$projectId/$itemId'] = toStatusOptionId;
       _replace(projectId, itemId, (i) => i.copyWith(syncState: SyncState.failed));
       return const Err(NetworkFailure("Move didn't sync to GitHub"));
     }
+    _failedMoves.remove('$projectId/$itemId');
     _replace(projectId, itemId, (i) => i.copyWith(syncState: SyncState.synced, updatedAt: DateTime.now()));
     return const Ok(null);
   }
+
+  @override
+  Future<AppResult<void>> retrySync(String projectId, String itemId) async {
+    final item = _find(projectId, itemId);
+    if (item == null) return const Err(NotFoundFailure('Card not found'));
+    return moveItem(projectId, itemId, _failedMoves['$projectId/$itemId'] ?? item.statusOptionId);
+  }
+
+  @override
+  Stream<BoardChange> changes() => _changes.stream;
+
+  @override
+  Stream<SyncConflict> conflicts() => _conflicts.stream;
 
   Future<AppResult<BoardItem>> _create(String projectId, NewTask task, {required bool draft}) async {
     if (task.title.trim().isEmpty) return const Err(UnknownFailure('A title is required'));
@@ -178,7 +205,11 @@ class FakeGitHubBoardRepo implements GitHubBoardRepo {
   @override
   Future<AppResult<void>> updateItem(String projectId, String itemId, TaskPatch patch) async {
     if (_find(projectId, itemId) == null) return const Err(NotFoundFailure());
+    if (patch.title != null && patch.title!.trim().isEmpty) {
+      return const Err(UnknownFailure('A title is required'));
+    }
     await Future<void>.delayed(latency);
+    if (failWrites) return const Err(NetworkFailure());
     _replace(
       projectId,
       itemId,

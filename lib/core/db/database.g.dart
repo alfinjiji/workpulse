@@ -586,17 +586,475 @@ class ApiCacheEntriesCompanion extends UpdateCompanion<ApiCacheEntry> {
   }
 }
 
+class $OutboxEntriesTable extends OutboxEntries with TableInfo<$OutboxEntriesTable, OutboxEntry> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $OutboxEntriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _opTypeMeta = const VerificationMeta('opType');
+  @override
+  late final GeneratedColumn<String> opType = GeneratedColumn<String>(
+    'op_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadJsonMeta = const VerificationMeta('payloadJson');
+  @override
+  late final GeneratedColumn<String> payloadJson = GeneratedColumn<String>(
+    'payload_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _attemptsMeta = const VerificationMeta('attempts');
+  @override
+  late final GeneratedColumn<int> attempts = GeneratedColumn<int>(
+    'attempts',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _nextTryAtMeta = const VerificationMeta('nextTryAt');
+  @override
+  late final GeneratedColumn<DateTime> nextTryAt = GeneratedColumn<DateTime>(
+    'next_try_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastErrorMeta = const VerificationMeta('lastError');
+  @override
+  late final GeneratedColumn<String> lastError = GeneratedColumn<String>(
+    'last_error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastErrorKindMeta = const VerificationMeta('lastErrorKind');
+  @override
+  late final GeneratedColumn<String> lastErrorKind = GeneratedColumn<String>(
+    'last_error_kind',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta('createdAt');
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    opType,
+    payloadJson,
+    attempts,
+    nextTryAt,
+    lastError,
+    lastErrorKind,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'outbox';
+  @override
+  VerificationContext validateIntegrity(Insertable<OutboxEntry> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('op_type')) {
+      context.handle(_opTypeMeta, opType.isAcceptableOrUnknown(data['op_type']!, _opTypeMeta));
+    } else if (isInserting) {
+      context.missing(_opTypeMeta);
+    }
+    if (data.containsKey('payload_json')) {
+      context.handle(
+        _payloadJsonMeta,
+        payloadJson.isAcceptableOrUnknown(data['payload_json']!, _payloadJsonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadJsonMeta);
+    }
+    if (data.containsKey('attempts')) {
+      context.handle(_attemptsMeta, attempts.isAcceptableOrUnknown(data['attempts']!, _attemptsMeta));
+    }
+    if (data.containsKey('next_try_at')) {
+      context.handle(_nextTryAtMeta, nextTryAt.isAcceptableOrUnknown(data['next_try_at']!, _nextTryAtMeta));
+    } else if (isInserting) {
+      context.missing(_nextTryAtMeta);
+    }
+    if (data.containsKey('last_error')) {
+      context.handle(_lastErrorMeta, lastError.isAcceptableOrUnknown(data['last_error']!, _lastErrorMeta));
+    }
+    if (data.containsKey('last_error_kind')) {
+      context.handle(
+        _lastErrorKindMeta,
+        lastErrorKind.isAcceptableOrUnknown(data['last_error_kind']!, _lastErrorKindMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(_createdAtMeta, createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  OutboxEntry map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return OutboxEntry(
+      id: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      opType: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}op_type'])!,
+      payloadJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_json'],
+      )!,
+      attempts: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}attempts'])!,
+      nextTryAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}next_try_at'],
+      )!,
+      lastError: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}last_error']),
+      lastErrorKind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_error_kind'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $OutboxEntriesTable createAlias(String alias) {
+    return $OutboxEntriesTable(attachedDatabase, alias);
+  }
+}
+
+class OutboxEntry extends DataClass implements Insertable<OutboxEntry> {
+  final String id;
+  final String opType;
+  final String payloadJson;
+  final int attempts;
+  final DateTime nextTryAt;
+  final String? lastError;
+  final String? lastErrorKind;
+  final DateTime createdAt;
+  const OutboxEntry({
+    required this.id,
+    required this.opType,
+    required this.payloadJson,
+    required this.attempts,
+    required this.nextTryAt,
+    this.lastError,
+    this.lastErrorKind,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['op_type'] = Variable<String>(opType);
+    map['payload_json'] = Variable<String>(payloadJson);
+    map['attempts'] = Variable<int>(attempts);
+    map['next_try_at'] = Variable<DateTime>(nextTryAt);
+    if (!nullToAbsent || lastError != null) {
+      map['last_error'] = Variable<String>(lastError);
+    }
+    if (!nullToAbsent || lastErrorKind != null) {
+      map['last_error_kind'] = Variable<String>(lastErrorKind);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  OutboxEntriesCompanion toCompanion(bool nullToAbsent) {
+    return OutboxEntriesCompanion(
+      id: Value(id),
+      opType: Value(opType),
+      payloadJson: Value(payloadJson),
+      attempts: Value(attempts),
+      nextTryAt: Value(nextTryAt),
+      lastError: lastError == null && nullToAbsent ? const Value.absent() : Value(lastError),
+      lastErrorKind: lastErrorKind == null && nullToAbsent ? const Value.absent() : Value(lastErrorKind),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory OutboxEntry.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return OutboxEntry(
+      id: serializer.fromJson<String>(json['id']),
+      opType: serializer.fromJson<String>(json['opType']),
+      payloadJson: serializer.fromJson<String>(json['payloadJson']),
+      attempts: serializer.fromJson<int>(json['attempts']),
+      nextTryAt: serializer.fromJson<DateTime>(json['nextTryAt']),
+      lastError: serializer.fromJson<String?>(json['lastError']),
+      lastErrorKind: serializer.fromJson<String?>(json['lastErrorKind']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'opType': serializer.toJson<String>(opType),
+      'payloadJson': serializer.toJson<String>(payloadJson),
+      'attempts': serializer.toJson<int>(attempts),
+      'nextTryAt': serializer.toJson<DateTime>(nextTryAt),
+      'lastError': serializer.toJson<String?>(lastError),
+      'lastErrorKind': serializer.toJson<String?>(lastErrorKind),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  OutboxEntry copyWith({
+    String? id,
+    String? opType,
+    String? payloadJson,
+    int? attempts,
+    DateTime? nextTryAt,
+    Value<String?> lastError = const Value.absent(),
+    Value<String?> lastErrorKind = const Value.absent(),
+    DateTime? createdAt,
+  }) => OutboxEntry(
+    id: id ?? this.id,
+    opType: opType ?? this.opType,
+    payloadJson: payloadJson ?? this.payloadJson,
+    attempts: attempts ?? this.attempts,
+    nextTryAt: nextTryAt ?? this.nextTryAt,
+    lastError: lastError.present ? lastError.value : this.lastError,
+    lastErrorKind: lastErrorKind.present ? lastErrorKind.value : this.lastErrorKind,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  OutboxEntry copyWithCompanion(OutboxEntriesCompanion data) {
+    return OutboxEntry(
+      id: data.id.present ? data.id.value : this.id,
+      opType: data.opType.present ? data.opType.value : this.opType,
+      payloadJson: data.payloadJson.present ? data.payloadJson.value : this.payloadJson,
+      attempts: data.attempts.present ? data.attempts.value : this.attempts,
+      nextTryAt: data.nextTryAt.present ? data.nextTryAt.value : this.nextTryAt,
+      lastError: data.lastError.present ? data.lastError.value : this.lastError,
+      lastErrorKind: data.lastErrorKind.present ? data.lastErrorKind.value : this.lastErrorKind,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OutboxEntry(')
+          ..write('id: $id, ')
+          ..write('opType: $opType, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('attempts: $attempts, ')
+          ..write('nextTryAt: $nextTryAt, ')
+          ..write('lastError: $lastError, ')
+          ..write('lastErrorKind: $lastErrorKind, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, opType, payloadJson, attempts, nextTryAt, lastError, lastErrorKind, createdAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is OutboxEntry &&
+          other.id == this.id &&
+          other.opType == this.opType &&
+          other.payloadJson == this.payloadJson &&
+          other.attempts == this.attempts &&
+          other.nextTryAt == this.nextTryAt &&
+          other.lastError == this.lastError &&
+          other.lastErrorKind == this.lastErrorKind &&
+          other.createdAt == this.createdAt);
+}
+
+class OutboxEntriesCompanion extends UpdateCompanion<OutboxEntry> {
+  final Value<String> id;
+  final Value<String> opType;
+  final Value<String> payloadJson;
+  final Value<int> attempts;
+  final Value<DateTime> nextTryAt;
+  final Value<String?> lastError;
+  final Value<String?> lastErrorKind;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const OutboxEntriesCompanion({
+    this.id = const Value.absent(),
+    this.opType = const Value.absent(),
+    this.payloadJson = const Value.absent(),
+    this.attempts = const Value.absent(),
+    this.nextTryAt = const Value.absent(),
+    this.lastError = const Value.absent(),
+    this.lastErrorKind = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  OutboxEntriesCompanion.insert({
+    required String id,
+    required String opType,
+    required String payloadJson,
+    this.attempts = const Value.absent(),
+    required DateTime nextTryAt,
+    this.lastError = const Value.absent(),
+    this.lastErrorKind = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       opType = Value(opType),
+       payloadJson = Value(payloadJson),
+       nextTryAt = Value(nextTryAt),
+       createdAt = Value(createdAt);
+  static Insertable<OutboxEntry> custom({
+    Expression<String>? id,
+    Expression<String>? opType,
+    Expression<String>? payloadJson,
+    Expression<int>? attempts,
+    Expression<DateTime>? nextTryAt,
+    Expression<String>? lastError,
+    Expression<String>? lastErrorKind,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (opType != null) 'op_type': opType,
+      if (payloadJson != null) 'payload_json': payloadJson,
+      if (attempts != null) 'attempts': attempts,
+      if (nextTryAt != null) 'next_try_at': nextTryAt,
+      if (lastError != null) 'last_error': lastError,
+      if (lastErrorKind != null) 'last_error_kind': lastErrorKind,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  OutboxEntriesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? opType,
+    Value<String>? payloadJson,
+    Value<int>? attempts,
+    Value<DateTime>? nextTryAt,
+    Value<String?>? lastError,
+    Value<String?>? lastErrorKind,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return OutboxEntriesCompanion(
+      id: id ?? this.id,
+      opType: opType ?? this.opType,
+      payloadJson: payloadJson ?? this.payloadJson,
+      attempts: attempts ?? this.attempts,
+      nextTryAt: nextTryAt ?? this.nextTryAt,
+      lastError: lastError ?? this.lastError,
+      lastErrorKind: lastErrorKind ?? this.lastErrorKind,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (opType.present) {
+      map['op_type'] = Variable<String>(opType.value);
+    }
+    if (payloadJson.present) {
+      map['payload_json'] = Variable<String>(payloadJson.value);
+    }
+    if (attempts.present) {
+      map['attempts'] = Variable<int>(attempts.value);
+    }
+    if (nextTryAt.present) {
+      map['next_try_at'] = Variable<DateTime>(nextTryAt.value);
+    }
+    if (lastError.present) {
+      map['last_error'] = Variable<String>(lastError.value);
+    }
+    if (lastErrorKind.present) {
+      map['last_error_kind'] = Variable<String>(lastErrorKind.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OutboxEntriesCompanion(')
+          ..write('id: $id, ')
+          ..write('opType: $opType, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('attempts: $attempts, ')
+          ..write('nextTryAt: $nextTryAt, ')
+          ..write('lastError: $lastError, ')
+          ..write('lastErrorKind: $lastErrorKind, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
   late final $SettingsTable settings = $SettingsTable(this);
   late final $RuntimeStateTable runtimeState = $RuntimeStateTable(this);
   late final $ApiCacheEntriesTable apiCacheEntries = $ApiCacheEntriesTable(this);
+  late final $OutboxEntriesTable outboxEntries = $OutboxEntriesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
   @override
-  List<DatabaseSchemaEntity> get allSchemaEntities => [settings, runtimeState, apiCacheEntries];
+  List<DatabaseSchemaEntity> get allSchemaEntities => [
+    settings,
+    runtimeState,
+    apiCacheEntries,
+    outboxEntries,
+  ];
 }
 
 typedef $$SettingsTableCreateCompanionBuilder = SettingsCompanion Function({
@@ -954,6 +1412,221 @@ typedef $$ApiCacheEntriesTableProcessedTableManager =
       ApiCacheEntry,
       PrefetchHooks Function()
     >;
+typedef $$OutboxEntriesTableCreateCompanionBuilder = OutboxEntriesCompanion Function({
+  required String id,
+  required String opType,
+  required String payloadJson,
+  Value<int> attempts,
+  required DateTime nextTryAt,
+  Value<String?> lastError,
+  Value<String?> lastErrorKind,
+  required DateTime createdAt,
+  Value<int> rowid,
+});
+typedef $$OutboxEntriesTableUpdateCompanionBuilder = OutboxEntriesCompanion Function({
+  Value<String> id,
+  Value<String> opType,
+  Value<String> payloadJson,
+  Value<int> attempts,
+  Value<DateTime> nextTryAt,
+  Value<String?> lastError,
+  Value<String?> lastErrorKind,
+  Value<DateTime> createdAt,
+  Value<int> rowid,
+});
+
+class $$OutboxEntriesTableFilterComposer extends Composer<_$AppDatabase, $OutboxEntriesTable> {
+  $$OutboxEntriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get opType =>
+      $composableBuilder(column: $table.opType, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get payloadJson =>
+      $composableBuilder(column: $table.payloadJson, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get attempts =>
+      $composableBuilder(column: $table.attempts, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get nextTryAt =>
+      $composableBuilder(column: $table.nextTryAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get lastError =>
+      $composableBuilder(column: $table.lastError, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get lastErrorKind =>
+      $composableBuilder(column: $table.lastErrorKind, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => ColumnFilters(column));
+}
+
+class $$OutboxEntriesTableOrderingComposer extends Composer<_$AppDatabase, $OutboxEntriesTable> {
+  $$OutboxEntriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get opType =>
+      $composableBuilder(column: $table.opType, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get payloadJson =>
+      $composableBuilder(column: $table.payloadJson, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get attempts =>
+      $composableBuilder(column: $table.attempts, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get nextTryAt =>
+      $composableBuilder(column: $table.nextTryAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get lastError =>
+      $composableBuilder(column: $table.lastError, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get lastErrorKind =>
+      $composableBuilder(column: $table.lastErrorKind, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => ColumnOrderings(column));
+}
+
+class $$OutboxEntriesTableAnnotationComposer extends Composer<_$AppDatabase, $OutboxEntriesTable> {
+  $$OutboxEntriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id => $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get opType =>
+      $composableBuilder(column: $table.opType, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadJson =>
+      $composableBuilder(column: $table.payloadJson, builder: (column) => column);
+
+  GeneratedColumn<int> get attempts =>
+      $composableBuilder(column: $table.attempts, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get nextTryAt =>
+      $composableBuilder(column: $table.nextTryAt, builder: (column) => column);
+
+  GeneratedColumn<String> get lastError =>
+      $composableBuilder(column: $table.lastError, builder: (column) => column);
+
+  GeneratedColumn<String> get lastErrorKind =>
+      $composableBuilder(column: $table.lastErrorKind, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$OutboxEntriesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $OutboxEntriesTable,
+          OutboxEntry,
+          $$OutboxEntriesTableFilterComposer,
+          $$OutboxEntriesTableOrderingComposer,
+          $$OutboxEntriesTableAnnotationComposer,
+          $$OutboxEntriesTableCreateCompanionBuilder,
+          $$OutboxEntriesTableUpdateCompanionBuilder,
+          (OutboxEntry, BaseReferences<_$AppDatabase, $OutboxEntriesTable, OutboxEntry>),
+          OutboxEntry,
+          PrefetchHooks Function()
+        > {
+  $$OutboxEntriesTableTableManager(_$AppDatabase db, $OutboxEntriesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$OutboxEntriesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$OutboxEntriesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$OutboxEntriesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> opType = const Value.absent(),
+                Value<String> payloadJson = const Value.absent(),
+                Value<int> attempts = const Value.absent(),
+                Value<DateTime> nextTryAt = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                Value<String?> lastErrorKind = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => OutboxEntriesCompanion(
+                id: id,
+                opType: opType,
+                payloadJson: payloadJson,
+                attempts: attempts,
+                nextTryAt: nextTryAt,
+                lastError: lastError,
+                lastErrorKind: lastErrorKind,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String opType,
+                required String payloadJson,
+                Value<int> attempts = const Value.absent(),
+                required DateTime nextTryAt,
+                Value<String?> lastError = const Value.absent(),
+                Value<String?> lastErrorKind = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => OutboxEntriesCompanion.insert(
+                id: id,
+                opType: opType,
+                payloadJson: payloadJson,
+                attempts: attempts,
+                nextTryAt: nextTryAt,
+                lastError: lastError,
+                lastErrorKind: lastErrorKind,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$OutboxEntriesTable, OutboxEntry>(table),
+                  BaseReferences<_$AppDatabase, $OutboxEntriesTable, OutboxEntry>(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$OutboxEntriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $OutboxEntriesTable,
+      OutboxEntry,
+      $$OutboxEntriesTableFilterComposer,
+      $$OutboxEntriesTableOrderingComposer,
+      $$OutboxEntriesTableAnnotationComposer,
+      $$OutboxEntriesTableCreateCompanionBuilder,
+      $$OutboxEntriesTableUpdateCompanionBuilder,
+      (OutboxEntry, BaseReferences<_$AppDatabase, $OutboxEntriesTable, OutboxEntry>),
+      OutboxEntry,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -962,4 +1635,6 @@ class $AppDatabaseManager {
   $$RuntimeStateTableTableManager get runtimeState => $$RuntimeStateTableTableManager(_db, _db.runtimeState);
   $$ApiCacheEntriesTableTableManager get apiCacheEntries =>
       $$ApiCacheEntriesTableTableManager(_db, _db.apiCacheEntries);
+  $$OutboxEntriesTableTableManager get outboxEntries =>
+      $$OutboxEntriesTableTableManager(_db, _db.outboxEntries);
 }

@@ -103,12 +103,19 @@ class BoardItem {
     this.body = '',
     this.assignees = const [],
     this.labels = const [],
+    this.contentId,
     this.linkedPr,
     this.syncState = SyncState.synced,
+    this.syncError,
   });
 
+  /// The Projects (v2) item id (`PVTI_…`), or `local:<op id>` for a card
+  /// created offline that GitHub has not confirmed yet.
   final String id;
   final BoardItemKind kind;
+
+  /// The issue / pull request / draft node id behind the card.
+  final String? contentId;
 
   /// Null for drafts.
   final int? number;
@@ -121,7 +128,13 @@ class BoardItem {
   final DateTime updatedAt;
   final SyncState syncState;
 
+  /// Why the last local change did not reach GitHub (shown with Retry).
+  final String? syncError;
+
   bool get isDraft => kind == BoardItemKind.draft;
+
+  /// Created here and not on GitHub yet.
+  bool get isLocal => id.startsWith('local:');
 
   BoardItem copyWith({
     BoardItemKind? kind,
@@ -134,8 +147,12 @@ class BoardItem {
     LinkedPr? linkedPr,
     DateTime? updatedAt,
     SyncState? syncState,
+    String? syncError,
+    String? id,
+    String? contentId,
   }) => BoardItem(
-    id: id,
+    id: id ?? this.id,
+    contentId: contentId ?? this.contentId,
     kind: kind ?? this.kind,
     number: number ?? this.number,
     title: title ?? this.title,
@@ -146,6 +163,8 @@ class BoardItem {
     linkedPr: linkedPr ?? this.linkedPr,
     updatedAt: updatedAt ?? this.updatedAt,
     syncState: syncState ?? this.syncState,
+    // A change of sync state without a message clears the old message.
+    syncError: syncError ?? (syncState == null ? this.syncError : null),
   );
 }
 
@@ -159,6 +178,7 @@ class Board {
     required this.columns,
     required this.items,
     this.syncedAt,
+    this.statusFieldId,
   });
   final String projectId;
   final String title;
@@ -166,6 +186,11 @@ class Board {
   final List<BoardColumn> columns;
   final List<BoardItem> items;
   final DateTime? syncedAt;
+
+  /// The Status single-select field (`PVTSSF_…`) moves write to.
+  final String? statusFieldId;
+
+  BoardItem? item(String id) => items.where((i) => i.id == id).firstOrNull;
 
   List<BoardItem> itemsIn(String columnId) => items.where((i) => i.statusOptionId == columnId).toList();
 
@@ -176,6 +201,7 @@ class Board {
     columns: columns,
     items: items ?? this.items,
     syncedAt: syncedAt ?? this.syncedAt,
+    statusFieldId: statusFieldId,
   );
 }
 
@@ -206,6 +232,33 @@ class TaskPatch {
   final String? body;
   final List<String>? labels;
   final List<String>? assignees;
+
+  bool get isEmpty => title == null && body == null && labels == null && assignees == null;
+
+  /// [other]'s fields win where set.
+  TaskPatch merge(TaskPatch other) => TaskPatch(
+    title: other.title ?? title,
+    body: other.body ?? body,
+    labels: other.labels ?? labels,
+    assignees: other.assignees ?? assignees,
+  );
+
+  BoardItem applyTo(BoardItem item) =>
+      item.copyWith(title: title, body: body, labels: labels, assignees: assignees);
+
+  Map<String, Object?> toJson() => {
+    'title': ?title,
+    'body': ?body,
+    'labels': ?labels,
+    'assignees': ?assignees,
+  };
+
+  factory TaskPatch.fromJson(Map<String, Object?> j) => TaskPatch(
+    title: j['title'] as String?,
+    body: j['body'] as String?,
+    labels: (j['labels'] as List<Object?>?)?.cast<String>(),
+    assignees: (j['assignees'] as List<Object?>?)?.cast<String>(),
+  );
 }
 
 enum PrState { open, draft, merged, closed }

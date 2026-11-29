@@ -127,4 +127,44 @@ void main() {
     expect(find.text('Health endpoint'), findsOneWidget);
     expect(find.text('Local stack running'), findsNothing); // nestofar is the one running
   });
+
+  testWidgets('clicking a card opens Edit task; Save writes only what changed', (tester) async {
+    final repo = FakeGitHubBoardRepo();
+    await pumpApp(tester, overrides: [boardRepoProvider.overrideWithValue(repo)]);
+    const title = 'QR code for album invite';
+    await tester.tap(find.text(title));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit task'), findsOneWidget);
+    final save = find.byKey(const Key('editTask.save'));
+    expect(tester.widget<ButtonStyleButton>(save).onPressed, isNull); // nothing changed yet
+
+    await tester.enterText(find.byKey(const Key('editTask.title')), 'QR code for album invites');
+    await tester.pump();
+    await tester.tap(find.text('+ Add label'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('addValue.field')), 'frontend');
+    await tester.pump();
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit task'), findsNothing);
+    expect(inColumn('todo', find.text('QR code for album invites')), findsOneWidget);
+    final edited = (await repo.watchBoard('nestofar').first).items.firstWhere(
+      (i) => i.title == 'QR code for album invites',
+    );
+    expect(edited.labels, contains('frontend'));
+  });
+
+  testWidgets('a conflict GitHub won shows a toast saying what changed', (tester) async {
+    final repo = FakeGitHubBoardRepo();
+    await pumpApp(tester, overrides: [boardRepoProvider.overrideWithValue(repo)]);
+    final item = (await repo.watchBoard('nestofar').first).items.firstWhere((i) => i.number == 58);
+    repo.emitConflict(
+      SyncConflict(projectId: 'nestofar', item: item, type: OutboxOpType.editItem, changed: const ['title']),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('#58 changed on GitHub (title); your edit was discarded.'), findsOneWidget);
+  });
 }
