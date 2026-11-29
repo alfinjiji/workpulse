@@ -1,0 +1,147 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:logging/logging.dart';
+import 'package:workpulse_core/workpulse_core.dart';
+
+/// GitHub's hourly GraphQL budget as last reported.
+class RateBudget {
+  const RateBudget({required this.remaining, required this.resetAt});
+  final int remaining;
+  final DateTime resetAt;
+
+  /// Below this the pollers slow down.
+  static const low = 500;
+  bool get isLow => remaining < low;
+}
+
+/// Thin GraphQL v4 + REST client. Adds the token, maps errors to
+/// [AppFailure], tracks the rate budget, and reports 401s so the app can
+/// send the user back to sign-in.
+class GitHubClient {
+  GitHubClient({
+    required http.Client http,
+    required Future<String?> Function() token,
+    this.onUnauthorized,
+    Uri? api,
+  }) : _http = http,
+       _token = token,
+       _api = api ?? Uri.parse('https://api.github.com');
+
+  final http.Client _http;
+  final Future<String?> Function() _token;
+  final Uri _api;
+  final void Function()? onUnauthorized;
+  static final _log = Logger('github');
+
+  RateBudget? budget;
+
+  Future<Map<String, String>> _headers(String? token) async => {
+    'Accept': 'application/vnd.github+json',
+    'Content-Type': 'application/json',
+    'User-Agent': 'WorkPulse',
+    'X-GitHub-Api-Version': '2022-11-28',
+    if (token != null) 'Authorization': 'Bearer $token',
+  };
+
+  /// Runs a GraphQL query and returns its `data`. Reads `rateLimit` when the
+  /// query asks for it.
+  Future<AppResult<Map<String, Object?>>> graphql(
+    String query, {
+    Map<String, Object?> variables = const {},
+    String? token,
+  }) async {
+    final body = await _send(
+      () async => _http.post(
+        _api.resolve('/graphql'),
+        headers: await _headers(token ?? await _token()),
+        body: jsonEncode({'query': query, 'variables': variables}),
+      ),
+    );
+    if (body case Err(:final error)) return Err(error);
+    final json = (body as Ok<Object?, AppFailure>).value;
+    if (json is! Map<String, Object?>) return const Err(UnknownFailure('Unexpected GitHub response'));
+    final errors = json['errors'];
+    if (errors is List && errors.isNotEmpty) {
+      final first = errors.first as Map<String, Object?>;
+      final message = '${first['message'] ?? 'GitHub error'}';
+      _log.warning('GraphQL error: $message');
+      return Err(switch (first['type']) {
+        'NOT_FOUND' => NotFoundFailure(message),
+        'RATE_LIMITED' => RateLimitedFailure(
+          budget?.resetAt ?? DateTime.now().add(const Duration(hours: 1)),
+          message,
+        ),
+        'FORBIDDEN' || 'INSUFFICIENT_SCOPES' => AuthFailure(message),
+        _ => UnknownFailure(message),
+      });
+    }
+    final data = json['data'];
+    if (data is! Map<String, Object?>) return const Err(UnknownFailure('GitHub returned no data'));
+    final rate = data['rateLimit'];
+    if (rate is Map<String, Object?> && rate['remaining'] is int) {
+      budget = RateBudget(
+        remaining: rate['remaining']! as int,
+        resetAt: DateTime.tryParse('${rate['resetAt']}') ?? DateTime.now().add(const Duration(hours: 1)),
+      );
+    }
+    return Ok(data);
+  }
+
+  /// `GET` on the REST API, e.g. `/user`.
+  Future<AppResult<Object?>> get(String path, {String? token}) async =>
+      _send(() async => _http.get(_api.resolve(path), headers: await _headers(token ?? await _token())));
+
+  Future<AppResult<Object?>> _send(Future<http.Response> Function() request) async {
+    final http.Response res;
+    try {
+      res = await request().timeout(const Duration(seconds: 30));
+    } on SocketException catch (e) {
+      return Err(NetworkFailure("Can't reach GitHub (${e.message})"));
+    } on http.ClientException catch (e) {
+      return Err(NetworkFailure("Can't reach GitHub (${e.message})"));
+    } on TimeoutException {
+      return const Err(NetworkFailure('GitHub did not answer in time'));
+    }
+    final remaining = int.tryParse(res.headers['x-ratelimit-remaining'] ?? '');
+    final reset = int.tryParse(res.headers['x-ratelimit-reset'] ?? '');
+    final resetAt = reset == null ? null : DateTime.fromMillisecondsSinceEpoch(reset * 1000);
+    if (res.statusCode == 401) {
+      onUnauthorized?.call();
+      return const Err(AuthFailure('GitHub sign-in expired. Please sign in again.'));
+    }
+    if ((res.statusCode == 403 || res.statusCode == 429) && (remaining == 0 || res.statusCode == 429)) {
+      return Err(
+        RateLimitedFailure(
+          resetAt ?? DateTime.now().add(const Duration(minutes: 15)),
+          'GitHub rate limit reached',
+        ),
+      );
+    }
+    if (res.statusCode == 404) return const Err(NotFoundFailure('Not found on GitHub'));
+    if (res.statusCode >= 400) {
+      return Err(UnknownFailure('GitHub returned ${res.statusCode}'));
+    }
+    try {
+      return Ok(jsonDecode(utf8.decode(res.bodyBytes)));
+    } on FormatException {
+      return const Err(UnknownFailure('GitHub sent invalid JSON'));
+    }
+  }
+}
+
+/// Reads typed values out of decoded JSON without casts sprinkled around.
+extension JsonRead on Map<String, Object?> {
+  Map<String, Object?>? obj(String k) =>
+      this[k] is Map<String, Object?> ? this[k]! as Map<String, Object?> : null;
+  List<Map<String, Object?>> list(String k) =>
+      (this[k] is List ? this[k]! as List : const <Object?>[]).whereType<Map<String, Object?>>().toList();
+  String? str(String k) => this[k] is String ? this[k]! as String : null;
+  int? integer(String k) => this[k] is int ? this[k]! as int : null;
+  bool flag(String k) => this[k] == true;
+
+  /// `{nodes: [...]}` → the node list.
+  List<Map<String, Object?>> nodes(String k) => obj(k)?.list('nodes') ?? const [];
+}

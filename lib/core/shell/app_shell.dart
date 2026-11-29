@@ -1,15 +1,46 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../providers.dart';
 
 import '../theme/app_theme.dart';
 import 'sidebar.dart';
 import 'title_bar.dart';
 
 /// Title bar on top, sidebar on the left, the current screen on the right.
-class AppShell extends StatelessWidget {
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key, required this.location, required this.child});
 
   final String location;
   final Widget child;
+
+  @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // Refresh GitHub data when the window regains focus.
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        final id = ref.read(selectedProjectProvider);
+        if (id.isNotEmpty) ref.read(boardRepoProvider).refresh(id);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  String get location => widget.location;
+  Widget get child => widget.child;
 
   @override
   Widget build(BuildContext context) {

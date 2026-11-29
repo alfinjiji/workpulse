@@ -14,11 +14,12 @@ analyzer:
 
 linter:
   rules:
-    - prefer_single_quotes
-    - always_declare_return_types
-    - avoid_print
-    - unawaited_futures
-    - prefer_const_constructors
+    prefer_single_quotes: true
+    always_declare_return_types: true
+    avoid_print: true
+    unawaited_futures: true
+    prefer_const_constructors: true
+    prefer_initializing_formals: false # named params can't be private
 
 formatter:
   page_width: 110

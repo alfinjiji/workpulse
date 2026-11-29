@@ -9,6 +9,7 @@ import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import '../../../core/widgets/settings_row.dart';
+import '../../projects/presentation/link_repo_dialog.dart';
 import '../../servers/presentation/add_server_dialog.dart';
 
 enum SettingsTab {
@@ -211,6 +212,26 @@ class _Accounts extends ConsumerWidget {
             child: const Text('Sign out'),
           ),
         ),
+        if (ref.watch(githubRegistryProvider) != null) ...[
+          for (final p in ref.watch(projectsProvider).value ?? const <Project>[])
+            SettingsRow(
+              key: Key('settings.linked.${p.repo?.fullName}'),
+              title: p.repo?.fullName ?? p.name,
+              subtitle: 'Board: ${p.boardTitle ?? 'none'}',
+              trailing: OutlinedButton(
+                onPressed: () => ref.read(githubRegistryProvider)!.unlink(p.repo!.fullName),
+                child: const Text('Unlink'),
+              ),
+            ),
+          SettingsRow(
+            title: 'Linked repositories',
+            subtitle: 'Each repo maps to one Projects (v2) board',
+            trailing: FilledButton(
+              onPressed: () => showDialog<bool>(context: context, builder: (_) => const LinkRepoDialog()),
+              child: const Text('+ Link repository'),
+            ),
+          ),
+        ],
         const SettingsRow(
           title: 'Google · Sheets for the vault',
           subtitle: 'Demo vault in use. Google sign-in (drive.file scope) arrives with task 11.',

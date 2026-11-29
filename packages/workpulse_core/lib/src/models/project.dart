@@ -10,6 +10,7 @@ class Project {
     required this.name,
     this.repo,
     this.boardTitle,
+    this.boardId,
     this.localPath,
     this.composeFile,
     this.appUrl,
@@ -18,6 +19,9 @@ class Project {
   final String name;
   final RepoRef? repo;
   final String? boardTitle;
+
+  /// Projects (v2) node id of the linked board.
+  final String? boardId;
   final String? localPath;
   final String? composeFile;
   final Uri? appUrl;

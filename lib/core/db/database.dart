@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+import 'package:path_provider/path_provider.dart';
 
 part 'database.g.dart';
 
@@ -22,21 +23,38 @@ class RuntimeState extends Table {
   Set<Column<Object>> get primaryKey => {key};
 }
 
-@DriftDatabase(tables: [Settings, RuntimeState])
+/// Raw JSON of the last good GitHub response per key (board, pull list).
+class ApiCacheEntries extends Table {
+  TextColumn get key => text()();
+  TextColumn get json => text()();
+  DateTimeColumn get fetchedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {key};
+}
+
+@DriftDatabase(tables: [Settings, RuntimeState, ApiCacheEntries])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
-  /// The on-disk database in the app support directory.
-  factory AppDatabase.open() => AppDatabase(driftDatabase(name: 'workpulse'));
+  /// The on-disk database in the app support directory
+  /// (`~/.local/share/<app id>/workpulse.sqlite` on Linux).
+  factory AppDatabase.open() => AppDatabase(
+    driftDatabase(
+      name: 'workpulse',
+      native: const DriftNativeOptions(databaseDirectory: getApplicationSupportDirectory),
+    ),
+  );
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) => m.createAll(),
     onUpgrade: (m, from, to) async {
-      // Add a step per schema version here; never drop user data.
+      // One step per schema version; never drop user data.
+      if (from < 2) await m.createTable(apiCacheEntries);
     },
   );
 
@@ -58,4 +76,11 @@ class AppDatabase extends _$AppDatabase {
       into(runtimeState).insertOnConflictUpdate(RuntimeStateCompanion.insert(key: key, value: value));
 
   Future<void> clearRuntime(String key) => (delete(runtimeState)..where((s) => s.key.equals(key))).go();
+
+  Future<String?> getCache(String key) async =>
+      (await (select(apiCacheEntries)..where((c) => c.key.equals(key))).getSingleOrNull())?.json;
+
+  Future<void> setCache(String key, String json) => into(
+    apiCacheEntries,
+  ).insertOnConflictUpdate(ApiCacheEntriesCompanion.insert(key: key, json: json, fetchedAt: DateTime.now()));
 }

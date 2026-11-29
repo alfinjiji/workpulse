@@ -29,6 +29,7 @@ Future<ProviderContainer> pumpApp(
 
   final container = ProviderContainer(
     overrides: [
+      githubDemoProvider.overrideWithValue(true),
       demoLatencyProvider.overrideWithValue(Duration.zero),
       resourceIntervalProvider.overrideWithValue(Duration.zero),
       vaultAutoLockProvider.overrideWithValue(null),
