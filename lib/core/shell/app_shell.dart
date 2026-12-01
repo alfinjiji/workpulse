@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/docker/presentation/autostart_toast.dart';
 import '../providers.dart';
 
 import '../theme/app_theme.dart';
@@ -31,6 +32,11 @@ class _AppShellState extends ConsumerState<AppShell> {
         if (id.isNotEmpty) ref.read(boardRepoProvider).refresh(id);
       },
     );
+    ref.read(autostartSyncProvider);
+    ref.listenManual(autostartProjectProvider, (_, next) {
+      final project = next.value;
+      if (project != null && mounted) showAutostartToast(context, ref, project);
+    });
   }
 
   @override

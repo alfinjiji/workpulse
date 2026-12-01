@@ -236,9 +236,12 @@ class FakePullRepo implements PullRepo {
 class FakeDockerEngine implements DockerEngine {
   FakeDockerEngine({this.latency = Duration.zero, Set<String> running = const {'nestofar'}}) {
     for (final p in Seed.projects) {
-      _containers[p.id] = ValueStream(Seed.containers(p, running: running.contains(p.id)));
+      _containers[p.composeProject] = ValueStream(Seed.containers(p, running: running.contains(p.id)));
     }
-    _running = ValueStream(running);
+    _running = ValueStream({
+      for (final p in Seed.projects)
+        if (running.contains(p.id)) p.composeProject,
+    });
   }
 
   final Duration latency;
@@ -262,6 +265,9 @@ class FakeDockerEngine implements DockerEngine {
     ];
     _running.value = {..._running.value.where((p) => p != project), if (running) project};
   }
+
+  /// Replaces the containers of [project] (tests).
+  void seed(String project, List<ContainerInfo> containers) => _project(project).value = containers;
 
   /// Simulates a container event (tests and demo).
   void emit(DockerEvent event) => _events.add(event);
@@ -325,6 +331,8 @@ class FakeDockerEngine implements DockerEngine {
         entry.value.value = [
           for (final c in list) c.id == containerId ? c.copyWith(state: state, startedAt: DateTime.now()) : c,
         ];
+        final up = entry.value.value.any((c) => c.isRunning);
+        _running.value = {..._running.value.where((p) => p != entry.key), if (up) entry.key};
         return const Ok(null);
       }
     }
@@ -376,7 +384,7 @@ class FakeComposeRunner implements ComposeRunner {
       _out.add('Error: container ${project.id}-app-1 exited (1)');
       return const Err(DockerFailure('A container exited during start'));
     }
-    engine.setProjectRunning(project.id, true);
+    engine.setProjectRunning(project.composeProject, true);
     _out.add('[+] ${project.name} started');
     return const Ok(null);
   }
@@ -385,7 +393,7 @@ class FakeComposeRunner implements ComposeRunner {
   Future<AppResult<void>> down(Project project) async {
     _out.add('[+] Running ${project.name}: docker compose down');
     await Future<void>.delayed(latency);
-    engine.setProjectRunning(project.id, false);
+    engine.setProjectRunning(project.composeProject, false);
     _out.add('[+] ${project.name} stopped');
     return const Ok(null);
   }
@@ -439,6 +447,19 @@ class FakeProjectSwitcher implements ProjectSwitcher {
       return Err(error);
     }
     _state.value = SwitchActive(project: next, since: DateTime.now());
+    return const Ok(null);
+  }
+
+  @override
+  Future<AppResult<void>> stopOthers() async {
+    final active = switch (_state.value) {
+      SwitchActive(:final project) => project.composeProject,
+      _ => null,
+    };
+    final running = await compose.engine.watchRunningProjects().first;
+    for (final p in running.where((p) => p != active)) {
+      compose.engine.setProjectRunning(p, false);
+    }
     return const Ok(null);
   }
 
@@ -789,4 +810,17 @@ class FakeNotesRepo implements NotesRepo {
         if (byId[id] != null) byId[id]!.copyWith(position: i),
     ];
   }
+}
+
+class FakeRuntimeStore implements RuntimeStore {
+  final values = <String, String>{};
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String value) async => values[key] = value;
+
+  @override
+  Future<void> delete(String key) async => values.remove(key);
 }

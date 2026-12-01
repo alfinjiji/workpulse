@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../../core/app_settings.dart';
 import '../../../core/link_opener.dart';
 import '../../../core/providers.dart';
 import '../../../core/router/routes.dart';
@@ -10,10 +11,12 @@ import '../../../core/shell/title_bar.dart' show formatUptime;
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import '../../../core/widgets/status_dot.dart';
+import '../../projects/presentation/link_repo_dialog.dart';
 import '../../terminal/presentation/terminal_controller.dart';
 import 'container_role_icon.dart';
 import 'local_projects_controller.dart';
 import 'logs_dialog.dart';
+import 'workspace_roots_dialog.dart';
 
 /// Local Docker Compose projects. One runs at a time.
 class LocalProjectsPage extends ConsumerWidget {
@@ -35,6 +38,12 @@ class LocalProjectsPage extends ConsumerWidget {
     final busy = state is SwitchStopping || state is SwitchStarting;
     final others = projects.where((p) => p != focus).toList();
     final composeCount = projects.where((p) => p.hasLocalStack).length;
+    final roots = ref.watch(appSettingsProvider.select((s) => s.workspaceRoots));
+    final scanner = ref.watch(localRegistryProvider);
+    final strays = (ref.watch(runningStacksProvider).value ?? const <String>{})
+        .where((s) => s != focus?.composeProject)
+        .toList();
+    final unlinked = ref.watch(unlinkedWorkspacesProvider);
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 24),
@@ -56,21 +65,19 @@ class LocalProjectsPage extends ConsumerWidget {
                   const Text('Local projects', style: AppText.pageTitle),
                   const SizedBox(height: 4),
                   Text(
-                    'Workspace roots: ~/projects, ~/work · $composeCount compose projects found',
+                    'Workspace roots: ${roots.join(', ')} · $composeCount compose projects found',
                     style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                   ),
                 ],
               ),
-              const Wrap(
+              Wrap(
                 spacing: 10,
                 children: [
-                  Tooltip(
-                    message: 'Workspace scanning arrives with the Docker adapter (task 09)',
-                    child: OutlinedButton(onPressed: null, child: Text('Rescan')),
-                  ),
-                  Tooltip(
-                    message: 'Workspace roots are set up with the Docker adapter (task 09)',
-                    child: OutlinedButton(onPressed: null, child: Text('Add workspace root')),
+                  OutlinedButton(onPressed: scanner?.rescan, child: const Text('Rescan')),
+                  OutlinedButton(
+                    onPressed: () =>
+                        showDialog<void>(context: context, builder: (_) => const WorkspaceRootsDialog()),
+                    child: const Text('Add workspace root'),
                   ),
                 ],
               ),
@@ -100,6 +107,26 @@ class LocalProjectsPage extends ConsumerWidget {
             ),
           ),
         ),
+        const _DockerAccessBanner(),
+        if (strays.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+            child: _Notice(
+              icon: Icons.warning_amber_rounded,
+              text: 'Also running outside WorkPulse: ${strays.join(', ')}',
+              action: OutlinedButton(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        final r = await ref.read(projectSwitcherProvider).stopOthers();
+                        if (r case Err(:final error) when context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+                        }
+                      },
+                child: const Text('Stop others'),
+              ),
+            ),
+          ),
         if (focus != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
@@ -125,7 +152,129 @@ class LocalProjectsPage extends ConsumerWidget {
             children: [for (final p in others) _ProjectCard(project: p, disabled: busy)],
           ),
         ),
+        const _ComposeLogPanel(),
+        if (unlinked.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 24, 24, 10),
+            child: Text('UNLINKED COMPOSE FOLDERS', style: AppText.overline),
+          ),
+          for (final w in unlinked)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: _Notice(
+                icon: Icons.folder_outlined,
+                text:
+                    '${w.name}  ·  ${w.path}${w.repo == null ? '  ·  no GitHub remote' : '  ·  ${w.repo!.fullName}'}',
+                action: OutlinedButton(
+                  onPressed: () => showDialog<bool>(context: context, builder: (_) => const LinkRepoDialog()),
+                  child: const Text('Link repo'),
+                ),
+              ),
+            ),
+        ],
       ],
+    );
+  }
+}
+
+/// Explains why nothing works when the Docker socket is not usable.
+class _DockerAccessBanner extends ConsumerWidget {
+  const _DockerAccessBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = switch (ref.watch(dockerAccessProvider).value) {
+      DockerAccess.noPermission =>
+        'You are not in the docker group. Run: sudo usermod -aG docker \$USER, then log out and back in.',
+      DockerAccess.notRunning => 'Docker is not running (no answer on /var/run/docker.sock).',
+      _ => null,
+    };
+    if (text == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+      child: _Notice(
+        icon: Icons.error_outline,
+        text: text,
+        action: OutlinedButton(
+          onPressed: () => ref.invalidate(dockerAccessProvider),
+          child: const Text('Check again'),
+        ),
+      ),
+    );
+  }
+}
+
+class _Notice extends StatelessWidget {
+  const _Notice({required this.icon, required this.text, this.action});
+  final IconData icon;
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    decoration: BoxDecoration(
+      color: AppColors.surface,
+      border: Border.all(color: AppColors.border),
+      borderRadius: BorderRadius.circular(AppRadii.lg),
+    ),
+    child: Row(
+      children: [
+        Icon(icon, size: 16, color: AppColors.warning),
+        const SizedBox(width: 10),
+        Expanded(
+          child: SelectableText(text, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+        ),
+        if (action != null) ...[const SizedBox(width: 12), action!],
+      ],
+    ),
+  );
+}
+
+/// What `docker compose up` / `down` printed, newest last.
+class _ComposeLogPanel extends ConsumerWidget {
+  const _ComposeLogPanel();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lines = ref.watch(composeLogProvider);
+    if (lines.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: const Text('COMPOSE OUTPUT', style: AppText.overline),
+          trailing: TextButton(
+            onPressed: () => ref.read(composeLogProvider.notifier).clear(),
+            child: const Text('Clear'),
+          ),
+          children: [
+            Container(
+              constraints: const BoxConstraints(maxHeight: 220),
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.background,
+                border: Border.all(color: AppColors.border),
+                borderRadius: BorderRadius.circular(AppRadii.md),
+              ),
+              child: SingleChildScrollView(
+                reverse: true,
+                child: SelectableText(
+                  lines.join('\n'),
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -145,7 +294,7 @@ class _ActiveProject extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final containers = ref.watch(containersProvider(project.id)).value ?? const <ContainerInfo>[];
+    final containers = ref.watch(containersProvider(project.composeProject)).value ?? const <ContainerInfo>[];
     final running = containers.where((c) => c.isRunning).length;
     final appUrl = project.appUrl ?? _appUrl(containers);
     final active = state is SwitchActive;
@@ -462,7 +611,7 @@ class _ProjectCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final services = ref.watch(containersProvider(project.id)).value?.length ?? 0;
+    final services = ref.watch(containersProvider(project.composeProject)).value?.length ?? 0;
     final ready = project.hasLocalStack;
     return Container(
       key: Key('local.card.${project.id}'),

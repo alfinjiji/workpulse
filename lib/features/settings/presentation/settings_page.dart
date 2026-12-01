@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../docker/presentation/workspace_roots_dialog.dart';
+
 import '../../../core/app_settings.dart';
 import '../../../core/providers.dart';
 import '../../../core/router/routes.dart';
@@ -352,7 +354,10 @@ class _Docker extends ConsumerWidget {
         SettingsRow(
           title: 'Workspace roots',
           subtitle: settings.workspaceRoots.join(' · '),
-          trailing: const _Later('Edit', 'Workspace scanning arrives with the Docker adapter (task 09)'),
+          trailing: OutlinedButton(
+            onPressed: () => showDialog<void>(context: context, builder: (_) => const WorkspaceRootsDialog()),
+            child: const Text('Edit'),
+          ),
         ),
         SettingsRow(
           title: 'Start WorkPulse on login',

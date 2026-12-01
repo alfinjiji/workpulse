@@ -455,7 +455,8 @@ class _LocalStackBanner extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(switchStateProvider).value;
     if (state is! SwitchActive || state.project.id != projectId) return const SizedBox.shrink();
-    final containers = ref.watch(containersProvider(projectId)).value ?? const <ContainerInfo>[];
+    final containers =
+        ref.watch(containersProvider(state.project.composeProject)).value ?? const <ContainerInfo>[];
     final healthy = containers.where((c) => c.isRunning && c.health != ContainerHealth.unhealthy).length;
     final appUrl = state.project.appUrl ?? _urlFromPorts(containers);
 

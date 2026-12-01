@@ -4,12 +4,18 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
 import 'core/logging/app_logging.dart';
+import 'core/providers.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   setupLogging();
   Logger('main').info('WorkPulse starting');
   // The window is made frameless in linux/runner/my_application.cc; the
   // title bar uses window_manager for minimise / maximise / close / drag.
-  runApp(const ProviderScope(child: WorkPulseApp()));
+  runApp(
+    ProviderScope(
+      overrides: [launchedAtLoginProvider.overrideWithValue(args.contains('--autostart'))],
+      child: const WorkPulseApp(),
+    ),
+  );
 }

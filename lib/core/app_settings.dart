@@ -66,6 +66,7 @@ class AppSettings {
     int? dndFromHour,
     int? dndToHour,
     bool? includePrereleases,
+    List<String>? workspaceRoots,
   }) => AppSettings(
     confirmProd: confirmProd ?? this.confirmProd,
     autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
@@ -78,7 +79,7 @@ class AppSettings {
     dndFromHour: dndFromHour ?? this.dndFromHour,
     dndToHour: dndToHour ?? this.dndToHour,
     includePrereleases: includePrereleases ?? this.includePrereleases,
-    workspaceRoots: workspaceRoots,
+    workspaceRoots: workspaceRoots ?? this.workspaceRoots,
   );
 
   Map<String, Object?> toJson() => {
@@ -126,9 +127,12 @@ class AppSettings {
 class AppSettingsController extends Notifier<AppSettings> {
   static const key = 'app.settings';
 
+  /// Completes once the saved settings are loaded.
+  Future<void> restored = Future.value();
+
   @override
   AppSettings build() {
-    unawaited(_restore());
+    restored = _restore();
     return const AppSettings();
   }
 

@@ -51,3 +51,26 @@ jobs:
 
       - name: Build Linux (debug)
         run: flutter build linux --debug
+
+  docker-integration:
+    # Switches between two tiny compose projects on the runner's real Docker.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1 # keep in sync with .fvmrc
+          channel: stable
+          cache: true
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Pull test image
+        run: docker pull busybox:1.36
+
+      - name: Switch between two real stacks
+        env:
+          WORKPULSE_DOCKER_IT: '1'
+        run: flutter test test/integration/docker_switch_test.dart

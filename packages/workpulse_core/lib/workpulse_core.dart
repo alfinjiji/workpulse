@@ -19,6 +19,7 @@ export 'src/models/system.dart';
 export 'src/models/vault.dart';
 export 'src/ports/ports.dart';
 export 'src/result.dart';
+export 'src/switching/project_switch_service.dart';
 export 'src/sync/board_sync.dart';
 export 'src/sync/outbox.dart';
 export 'src/sync/outbox_worker.dart';

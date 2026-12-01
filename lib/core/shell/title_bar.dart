@@ -214,7 +214,7 @@ class RunningProjectPill extends ConsumerWidget {
     Project project,
     DateTime since,
   ) {
-    final containers = ref.watch(containersProvider(project.id)).value ?? const <ContainerInfo>[];
+    final containers = ref.watch(containersProvider(project.composeProject)).value ?? const <ContainerInfo>[];
     final running = containers.where((c) => c.isRunning).length;
     final all = running == containers.length;
     return (

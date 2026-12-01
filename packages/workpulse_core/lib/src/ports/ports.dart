@@ -95,6 +95,16 @@ abstract interface class ProjectSwitcher {
   SwitchState get current;
   Future<AppResult<void>> activate(Project next);
   Future<AppResult<void>> stopActive();
+
+  /// Stops the containers of every running compose project except the active one.
+  Future<AppResult<void>> stopOthers();
+}
+
+/// Small key → value store that survives restarts (the `runtime_state` table).
+abstract interface class RuntimeStore {
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+  Future<void> delete(String key);
 }
 
 abstract interface class TerminalSession {
