@@ -10,9 +10,10 @@ import '../../../core/secure_storage.dart';
 
 final _log = Logger('google');
 
-/// Google sign-in for the vault Sheet: the installed-app loopback flow,
-/// scope `drive.file` (only files WorkPulse created). The refresh token is
-/// kept in the system keyring.
+/// Google sign-in: the installed-app loopback flow with two narrow scopes,
+/// `drive.file` (the vault Sheet: only files WorkPulse created) and
+/// `drive.appdata` (the hidden notes sync file). The refresh token is kept in
+/// the system keyring.
 class GoogleAuth {
   GoogleAuth({
     required String clientId,
@@ -25,7 +26,9 @@ class GoogleAuth {
        _store = store,
        _open = openBrowser;
 
-  static const scopes = ['https://www.googleapis.com/auth/drive.file'];
+  static const driveFile = 'https://www.googleapis.com/auth/drive.file';
+  static const driveAppData = 'https://www.googleapis.com/auth/drive.appdata';
+  static const scopes = [driveFile, driveAppData];
 
   final ClientId _id;
   final http.Client _http;
@@ -84,6 +87,13 @@ class GoogleAuth {
         // Best effort: the token is already gone from this device.
       }
     }
+  }
+
+  /// Whether the current grant includes [scope]. A connection made before
+  /// notes sync existed lacks `drive.appdata` until the user reconnects.
+  Future<bool> hasScope(String scope) async {
+    await (_restoring ??= _restore());
+    return _client?.credentials.scopes.contains(scope) ?? false;
   }
 
   /// An authorised client, or an [AuthFailure] when not connected.

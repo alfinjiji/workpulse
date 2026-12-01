@@ -12,6 +12,8 @@ import '../features/board/data/github_board_repo.dart';
 import '../features/docker/data/autostart_file.dart';
 import '../features/docker/data/compose_runner.dart';
 import '../features/docker/data/engine_client.dart';
+import '../features/notes/data/drift_notes_repo.dart';
+import '../features/notes/data/drive_sync.dart';
 import '../features/projects/data/github_project_registry.dart';
 import '../features/projects/data/local_project_registry.dart';
 import '../features/projects/data/workspace_scanner.dart';
@@ -361,7 +363,49 @@ final notificationCenterProvider = Provider<NotificationCenter>((_) => FakeNotif
 
 final updaterProvider = Provider<Updater>((ref) => FakeUpdater(step: ref.watch(demoLatencyProvider) ~/ 3));
 
-final notesRepoProvider = Provider<NotesRepo>((_) => FakeNotesRepo());
+final _driftNotesProvider = Provider<DriftNotesRepo?>((ref) {
+  if (ref.watch(githubDemoProvider)) return null;
+  final repo = DriftNotesRepo(ref.watch(databaseProvider));
+  ref.onDispose(repo.dispose);
+  return repo;
+});
+
+final notesRepoProvider = Provider<NotesRepo>((ref) => ref.watch(_driftNotesProvider) ?? FakeNotesRepo());
+
+/// Syncs notes through Drive's appDataFolder while Google is connected with
+/// the `drive.appdata` scope; null otherwise.
+final notesSyncSchedulerProvider = FutureProvider<NotesSyncScheduler?>((ref) async {
+  final local = ref.watch(_driftNotesProvider);
+  final google = ref.watch(googleAuthProvider);
+  if (local == null || google == null) return null;
+  if (ref.watch(googleConnectedProvider).value != true) return null;
+  if (!await google.hasScope(GoogleAuth.driveAppData)) return null;
+  final scheduler = NotesSyncScheduler(
+    NotesSync(local, DriveNotesRemote(google.client)),
+    localChanges: local.changes,
+  );
+  ref.onDispose(scheduler.dispose);
+  unawaited(scheduler.syncNow());
+  return scheduler;
+});
+
+/// What the Notes screen says about sync.
+final notesSyncStatusProvider = StreamProvider<NotesSyncStatus>((ref) {
+  if (ref.watch(githubDemoProvider)) {
+    return Stream.value(const NotesSyncOff('Demo notes stay on this device'));
+  }
+  if (ref.watch(googleConnectedProvider).value != true) {
+    return Stream.value(const NotesSyncOff('Connect Google in Settings → Accounts to sync notes'));
+  }
+  return switch (ref.watch(notesSyncSchedulerProvider)) {
+    AsyncData(value: final s?) => s.status.stream,
+    AsyncData() => Stream.value(
+      const NotesSyncOff('Reconnect Google in Settings → Accounts to allow notes sync'),
+    ),
+    AsyncError(:final error) => Stream.value(NotesSyncError('$error')),
+    _ => Stream.value(const NotesSyncing()),
+  };
+});
 
 // ---------------------------------------------------------------------------
 // Shared state read by the shell (title bar + sidebar) and several screens.

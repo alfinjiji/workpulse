@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -85,6 +87,29 @@ class _BoardViewState extends ConsumerState<_BoardView> {
   String? _hoverColumn;
 
   Board get board => widget.board;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openPending());
+  }
+
+  @override
+  void didUpdateWidget(_BoardView old) {
+    super.didUpdateWidget(old);
+    if (old.board != widget.board) WidgetsBinding.instance.addPostFrameCallback((_) => _openPending());
+  }
+
+  /// Opens the card a note's `#58` chip asked for, once it is on the board.
+  void _openPending() {
+    if (!mounted) return;
+    final n = ref.read(pendingOpenTaskProvider);
+    if (n == null) return;
+    final item = board.items.where((i) => i.number == n).firstOrNull;
+    if (item == null) return;
+    ref.read(pendingOpenTaskProvider.notifier).clear();
+    unawaited(_edit(item));
+  }
 
   String _initials(String login) {
     final me = ref.read(accountProvider).value;

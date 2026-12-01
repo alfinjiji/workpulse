@@ -1556,6 +1556,949 @@ class ServersCompanion extends UpdateCompanion<Server> {
   }
 }
 
+class $NoteRowsTable extends NoteRows with TableInfo<$NoteRowsTable, NoteRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $NoteRowsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta('projectId');
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+    'project_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  @override
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _pinnedMeta = const VerificationMeta('pinned');
+  @override
+  late final GeneratedColumn<bool> pinned = GeneratedColumn<bool>(
+    'pinned',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("pinned" IN (0, 1))'),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta('updatedAt');
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedMeta = const VerificationMeta('deleted');
+  @override
+  late final GeneratedColumn<bool> deleted = GeneratedColumn<bool>(
+    'deleted',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("deleted" IN (0, 1))'),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _syncedHashMeta = const VerificationMeta('syncedHash');
+  @override
+  late final GeneratedColumn<String> syncedHash = GeneratedColumn<String>(
+    'synced_hash',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, projectId, title, body, pinned, updatedAt, deleted, syncedHash];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'notes';
+  @override
+  VerificationContext validateIntegrity(Insertable<NoteRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(_projectIdMeta, projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta));
+    }
+    if (data.containsKey('title')) {
+      context.handle(_titleMeta, title.isAcceptableOrUnknown(data['title']!, _titleMeta));
+    }
+    if (data.containsKey('body')) {
+      context.handle(_bodyMeta, body.isAcceptableOrUnknown(data['body']!, _bodyMeta));
+    }
+    if (data.containsKey('pinned')) {
+      context.handle(_pinnedMeta, pinned.isAcceptableOrUnknown(data['pinned']!, _pinnedMeta));
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(_updatedAtMeta, updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('deleted')) {
+      context.handle(_deletedMeta, deleted.isAcceptableOrUnknown(data['deleted']!, _deletedMeta));
+    }
+    if (data.containsKey('synced_hash')) {
+      context.handle(
+        _syncedHashMeta,
+        syncedHash.isAcceptableOrUnknown(data['synced_hash']!, _syncedHashMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  NoteRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return NoteRow(
+      id: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      projectId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}project_id']),
+      title: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}title'])!,
+      body: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}body'])!,
+      pinned: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}pinned'])!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      deleted: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}deleted'])!,
+      syncedHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}synced_hash'],
+      ),
+    );
+  }
+
+  @override
+  $NoteRowsTable createAlias(String alias) {
+    return $NoteRowsTable(attachedDatabase, alias);
+  }
+}
+
+class NoteRow extends DataClass implements Insertable<NoteRow> {
+  final String id;
+  final String? projectId;
+  final String title;
+  final String body;
+  final bool pinned;
+  final DateTime updatedAt;
+  final bool deleted;
+  final String? syncedHash;
+  const NoteRow({
+    required this.id,
+    this.projectId,
+    required this.title,
+    required this.body,
+    required this.pinned,
+    required this.updatedAt,
+    required this.deleted,
+    this.syncedHash,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    if (!nullToAbsent || projectId != null) {
+      map['project_id'] = Variable<String>(projectId);
+    }
+    map['title'] = Variable<String>(title);
+    map['body'] = Variable<String>(body);
+    map['pinned'] = Variable<bool>(pinned);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    map['deleted'] = Variable<bool>(deleted);
+    if (!nullToAbsent || syncedHash != null) {
+      map['synced_hash'] = Variable<String>(syncedHash);
+    }
+    return map;
+  }
+
+  NoteRowsCompanion toCompanion(bool nullToAbsent) {
+    return NoteRowsCompanion(
+      id: Value(id),
+      projectId: projectId == null && nullToAbsent ? const Value.absent() : Value(projectId),
+      title: Value(title),
+      body: Value(body),
+      pinned: Value(pinned),
+      updatedAt: Value(updatedAt),
+      deleted: Value(deleted),
+      syncedHash: syncedHash == null && nullToAbsent ? const Value.absent() : Value(syncedHash),
+    );
+  }
+
+  factory NoteRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return NoteRow(
+      id: serializer.fromJson<String>(json['id']),
+      projectId: serializer.fromJson<String?>(json['projectId']),
+      title: serializer.fromJson<String>(json['title']),
+      body: serializer.fromJson<String>(json['body']),
+      pinned: serializer.fromJson<bool>(json['pinned']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      deleted: serializer.fromJson<bool>(json['deleted']),
+      syncedHash: serializer.fromJson<String?>(json['syncedHash']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'projectId': serializer.toJson<String?>(projectId),
+      'title': serializer.toJson<String>(title),
+      'body': serializer.toJson<String>(body),
+      'pinned': serializer.toJson<bool>(pinned),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'deleted': serializer.toJson<bool>(deleted),
+      'syncedHash': serializer.toJson<String?>(syncedHash),
+    };
+  }
+
+  NoteRow copyWith({
+    String? id,
+    Value<String?> projectId = const Value.absent(),
+    String? title,
+    String? body,
+    bool? pinned,
+    DateTime? updatedAt,
+    bool? deleted,
+    Value<String?> syncedHash = const Value.absent(),
+  }) => NoteRow(
+    id: id ?? this.id,
+    projectId: projectId.present ? projectId.value : this.projectId,
+    title: title ?? this.title,
+    body: body ?? this.body,
+    pinned: pinned ?? this.pinned,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deleted: deleted ?? this.deleted,
+    syncedHash: syncedHash.present ? syncedHash.value : this.syncedHash,
+  );
+  NoteRow copyWithCompanion(NoteRowsCompanion data) {
+    return NoteRow(
+      id: data.id.present ? data.id.value : this.id,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      title: data.title.present ? data.title.value : this.title,
+      body: data.body.present ? data.body.value : this.body,
+      pinned: data.pinned.present ? data.pinned.value : this.pinned,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deleted: data.deleted.present ? data.deleted.value : this.deleted,
+      syncedHash: data.syncedHash.present ? data.syncedHash.value : this.syncedHash,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('NoteRow(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('title: $title, ')
+          ..write('body: $body, ')
+          ..write('pinned: $pinned, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deleted: $deleted, ')
+          ..write('syncedHash: $syncedHash')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, projectId, title, body, pinned, updatedAt, deleted, syncedHash);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is NoteRow &&
+          other.id == this.id &&
+          other.projectId == this.projectId &&
+          other.title == this.title &&
+          other.body == this.body &&
+          other.pinned == this.pinned &&
+          other.updatedAt == this.updatedAt &&
+          other.deleted == this.deleted &&
+          other.syncedHash == this.syncedHash);
+}
+
+class NoteRowsCompanion extends UpdateCompanion<NoteRow> {
+  final Value<String> id;
+  final Value<String?> projectId;
+  final Value<String> title;
+  final Value<String> body;
+  final Value<bool> pinned;
+  final Value<DateTime> updatedAt;
+  final Value<bool> deleted;
+  final Value<String?> syncedHash;
+  final Value<int> rowid;
+  const NoteRowsCompanion({
+    this.id = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.title = const Value.absent(),
+    this.body = const Value.absent(),
+    this.pinned = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deleted = const Value.absent(),
+    this.syncedHash = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  NoteRowsCompanion.insert({
+    required String id,
+    this.projectId = const Value.absent(),
+    this.title = const Value.absent(),
+    this.body = const Value.absent(),
+    this.pinned = const Value.absent(),
+    required DateTime updatedAt,
+    this.deleted = const Value.absent(),
+    this.syncedHash = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       updatedAt = Value(updatedAt);
+  static Insertable<NoteRow> custom({
+    Expression<String>? id,
+    Expression<String>? projectId,
+    Expression<String>? title,
+    Expression<String>? body,
+    Expression<bool>? pinned,
+    Expression<DateTime>? updatedAt,
+    Expression<bool>? deleted,
+    Expression<String>? syncedHash,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (projectId != null) 'project_id': projectId,
+      if (title != null) 'title': title,
+      if (body != null) 'body': body,
+      if (pinned != null) 'pinned': pinned,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deleted != null) 'deleted': deleted,
+      if (syncedHash != null) 'synced_hash': syncedHash,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  NoteRowsCompanion copyWith({
+    Value<String>? id,
+    Value<String?>? projectId,
+    Value<String>? title,
+    Value<String>? body,
+    Value<bool>? pinned,
+    Value<DateTime>? updatedAt,
+    Value<bool>? deleted,
+    Value<String?>? syncedHash,
+    Value<int>? rowid,
+  }) {
+    return NoteRowsCompanion(
+      id: id ?? this.id,
+      projectId: projectId ?? this.projectId,
+      title: title ?? this.title,
+      body: body ?? this.body,
+      pinned: pinned ?? this.pinned,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deleted: deleted ?? this.deleted,
+      syncedHash: syncedHash ?? this.syncedHash,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (body.present) {
+      map['body'] = Variable<String>(body.value);
+    }
+    if (pinned.present) {
+      map['pinned'] = Variable<bool>(pinned.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (deleted.present) {
+      map['deleted'] = Variable<bool>(deleted.value);
+    }
+    if (syncedHash.present) {
+      map['synced_hash'] = Variable<String>(syncedHash.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('NoteRowsCompanion(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('title: $title, ')
+          ..write('body: $body, ')
+          ..write('pinned: $pinned, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deleted: $deleted, ')
+          ..write('syncedHash: $syncedHash, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $StickyRowsTable extends StickyRows with TableInfo<$StickyRowsTable, StickyRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $StickyRowsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  @override
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _colorMeta = const VerificationMeta('color');
+  @override
+  late final GeneratedColumn<String> color = GeneratedColumn<String>(
+    'color',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('yellow'),
+  );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta('projectId');
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+    'project_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _dueMeta = const VerificationMeta('due');
+  @override
+  late final GeneratedColumn<DateTime> due = GeneratedColumn<DateTime>(
+    'due',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _positionMeta = const VerificationMeta('position');
+  @override
+  late final GeneratedColumn<int> position = GeneratedColumn<int>(
+    'position',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _noteIdMeta = const VerificationMeta('noteId');
+  @override
+  late final GeneratedColumn<String> noteId = GeneratedColumn<String>(
+    'note_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta('updatedAt');
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedMeta = const VerificationMeta('deleted');
+  @override
+  late final GeneratedColumn<bool> deleted = GeneratedColumn<bool>(
+    'deleted',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("deleted" IN (0, 1))'),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _syncedHashMeta = const VerificationMeta('syncedHash');
+  @override
+  late final GeneratedColumn<String> syncedHash = GeneratedColumn<String>(
+    'synced_hash',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    body,
+    color,
+    projectId,
+    due,
+    position,
+    noteId,
+    updatedAt,
+    deleted,
+    syncedHash,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'stickies';
+  @override
+  VerificationContext validateIntegrity(Insertable<StickyRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('body')) {
+      context.handle(_bodyMeta, body.isAcceptableOrUnknown(data['body']!, _bodyMeta));
+    }
+    if (data.containsKey('color')) {
+      context.handle(_colorMeta, color.isAcceptableOrUnknown(data['color']!, _colorMeta));
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(_projectIdMeta, projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta));
+    }
+    if (data.containsKey('due')) {
+      context.handle(_dueMeta, due.isAcceptableOrUnknown(data['due']!, _dueMeta));
+    }
+    if (data.containsKey('position')) {
+      context.handle(_positionMeta, position.isAcceptableOrUnknown(data['position']!, _positionMeta));
+    }
+    if (data.containsKey('note_id')) {
+      context.handle(_noteIdMeta, noteId.isAcceptableOrUnknown(data['note_id']!, _noteIdMeta));
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(_updatedAtMeta, updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('deleted')) {
+      context.handle(_deletedMeta, deleted.isAcceptableOrUnknown(data['deleted']!, _deletedMeta));
+    }
+    if (data.containsKey('synced_hash')) {
+      context.handle(
+        _syncedHashMeta,
+        syncedHash.isAcceptableOrUnknown(data['synced_hash']!, _syncedHashMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  StickyRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return StickyRow(
+      id: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      body: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}body'])!,
+      color: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}color'])!,
+      projectId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}project_id']),
+      due: attachedDatabase.typeMapping.read(DriftSqlType.dateTime, data['${effectivePrefix}due']),
+      position: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}position'])!,
+      noteId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}note_id']),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      deleted: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}deleted'])!,
+      syncedHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}synced_hash'],
+      ),
+    );
+  }
+
+  @override
+  $StickyRowsTable createAlias(String alias) {
+    return $StickyRowsTable(attachedDatabase, alias);
+  }
+}
+
+class StickyRow extends DataClass implements Insertable<StickyRow> {
+  final String id;
+  final String body;
+  final String color;
+  final String? projectId;
+  final DateTime? due;
+  final int position;
+  final String? noteId;
+  final DateTime updatedAt;
+  final bool deleted;
+  final String? syncedHash;
+  const StickyRow({
+    required this.id,
+    required this.body,
+    required this.color,
+    this.projectId,
+    this.due,
+    required this.position,
+    this.noteId,
+    required this.updatedAt,
+    required this.deleted,
+    this.syncedHash,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['body'] = Variable<String>(body);
+    map['color'] = Variable<String>(color);
+    if (!nullToAbsent || projectId != null) {
+      map['project_id'] = Variable<String>(projectId);
+    }
+    if (!nullToAbsent || due != null) {
+      map['due'] = Variable<DateTime>(due);
+    }
+    map['position'] = Variable<int>(position);
+    if (!nullToAbsent || noteId != null) {
+      map['note_id'] = Variable<String>(noteId);
+    }
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    map['deleted'] = Variable<bool>(deleted);
+    if (!nullToAbsent || syncedHash != null) {
+      map['synced_hash'] = Variable<String>(syncedHash);
+    }
+    return map;
+  }
+
+  StickyRowsCompanion toCompanion(bool nullToAbsent) {
+    return StickyRowsCompanion(
+      id: Value(id),
+      body: Value(body),
+      color: Value(color),
+      projectId: projectId == null && nullToAbsent ? const Value.absent() : Value(projectId),
+      due: due == null && nullToAbsent ? const Value.absent() : Value(due),
+      position: Value(position),
+      noteId: noteId == null && nullToAbsent ? const Value.absent() : Value(noteId),
+      updatedAt: Value(updatedAt),
+      deleted: Value(deleted),
+      syncedHash: syncedHash == null && nullToAbsent ? const Value.absent() : Value(syncedHash),
+    );
+  }
+
+  factory StickyRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return StickyRow(
+      id: serializer.fromJson<String>(json['id']),
+      body: serializer.fromJson<String>(json['body']),
+      color: serializer.fromJson<String>(json['color']),
+      projectId: serializer.fromJson<String?>(json['projectId']),
+      due: serializer.fromJson<DateTime?>(json['due']),
+      position: serializer.fromJson<int>(json['position']),
+      noteId: serializer.fromJson<String?>(json['noteId']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      deleted: serializer.fromJson<bool>(json['deleted']),
+      syncedHash: serializer.fromJson<String?>(json['syncedHash']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'body': serializer.toJson<String>(body),
+      'color': serializer.toJson<String>(color),
+      'projectId': serializer.toJson<String?>(projectId),
+      'due': serializer.toJson<DateTime?>(due),
+      'position': serializer.toJson<int>(position),
+      'noteId': serializer.toJson<String?>(noteId),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'deleted': serializer.toJson<bool>(deleted),
+      'syncedHash': serializer.toJson<String?>(syncedHash),
+    };
+  }
+
+  StickyRow copyWith({
+    String? id,
+    String? body,
+    String? color,
+    Value<String?> projectId = const Value.absent(),
+    Value<DateTime?> due = const Value.absent(),
+    int? position,
+    Value<String?> noteId = const Value.absent(),
+    DateTime? updatedAt,
+    bool? deleted,
+    Value<String?> syncedHash = const Value.absent(),
+  }) => StickyRow(
+    id: id ?? this.id,
+    body: body ?? this.body,
+    color: color ?? this.color,
+    projectId: projectId.present ? projectId.value : this.projectId,
+    due: due.present ? due.value : this.due,
+    position: position ?? this.position,
+    noteId: noteId.present ? noteId.value : this.noteId,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deleted: deleted ?? this.deleted,
+    syncedHash: syncedHash.present ? syncedHash.value : this.syncedHash,
+  );
+  StickyRow copyWithCompanion(StickyRowsCompanion data) {
+    return StickyRow(
+      id: data.id.present ? data.id.value : this.id,
+      body: data.body.present ? data.body.value : this.body,
+      color: data.color.present ? data.color.value : this.color,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      due: data.due.present ? data.due.value : this.due,
+      position: data.position.present ? data.position.value : this.position,
+      noteId: data.noteId.present ? data.noteId.value : this.noteId,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deleted: data.deleted.present ? data.deleted.value : this.deleted,
+      syncedHash: data.syncedHash.present ? data.syncedHash.value : this.syncedHash,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StickyRow(')
+          ..write('id: $id, ')
+          ..write('body: $body, ')
+          ..write('color: $color, ')
+          ..write('projectId: $projectId, ')
+          ..write('due: $due, ')
+          ..write('position: $position, ')
+          ..write('noteId: $noteId, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deleted: $deleted, ')
+          ..write('syncedHash: $syncedHash')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, body, color, projectId, due, position, noteId, updatedAt, deleted, syncedHash);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is StickyRow &&
+          other.id == this.id &&
+          other.body == this.body &&
+          other.color == this.color &&
+          other.projectId == this.projectId &&
+          other.due == this.due &&
+          other.position == this.position &&
+          other.noteId == this.noteId &&
+          other.updatedAt == this.updatedAt &&
+          other.deleted == this.deleted &&
+          other.syncedHash == this.syncedHash);
+}
+
+class StickyRowsCompanion extends UpdateCompanion<StickyRow> {
+  final Value<String> id;
+  final Value<String> body;
+  final Value<String> color;
+  final Value<String?> projectId;
+  final Value<DateTime?> due;
+  final Value<int> position;
+  final Value<String?> noteId;
+  final Value<DateTime> updatedAt;
+  final Value<bool> deleted;
+  final Value<String?> syncedHash;
+  final Value<int> rowid;
+  const StickyRowsCompanion({
+    this.id = const Value.absent(),
+    this.body = const Value.absent(),
+    this.color = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.due = const Value.absent(),
+    this.position = const Value.absent(),
+    this.noteId = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deleted = const Value.absent(),
+    this.syncedHash = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  StickyRowsCompanion.insert({
+    required String id,
+    this.body = const Value.absent(),
+    this.color = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.due = const Value.absent(),
+    this.position = const Value.absent(),
+    this.noteId = const Value.absent(),
+    required DateTime updatedAt,
+    this.deleted = const Value.absent(),
+    this.syncedHash = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       updatedAt = Value(updatedAt);
+  static Insertable<StickyRow> custom({
+    Expression<String>? id,
+    Expression<String>? body,
+    Expression<String>? color,
+    Expression<String>? projectId,
+    Expression<DateTime>? due,
+    Expression<int>? position,
+    Expression<String>? noteId,
+    Expression<DateTime>? updatedAt,
+    Expression<bool>? deleted,
+    Expression<String>? syncedHash,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (body != null) 'body': body,
+      if (color != null) 'color': color,
+      if (projectId != null) 'project_id': projectId,
+      if (due != null) 'due': due,
+      if (position != null) 'position': position,
+      if (noteId != null) 'note_id': noteId,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deleted != null) 'deleted': deleted,
+      if (syncedHash != null) 'synced_hash': syncedHash,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  StickyRowsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? body,
+    Value<String>? color,
+    Value<String?>? projectId,
+    Value<DateTime?>? due,
+    Value<int>? position,
+    Value<String?>? noteId,
+    Value<DateTime>? updatedAt,
+    Value<bool>? deleted,
+    Value<String?>? syncedHash,
+    Value<int>? rowid,
+  }) {
+    return StickyRowsCompanion(
+      id: id ?? this.id,
+      body: body ?? this.body,
+      color: color ?? this.color,
+      projectId: projectId ?? this.projectId,
+      due: due ?? this.due,
+      position: position ?? this.position,
+      noteId: noteId ?? this.noteId,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deleted: deleted ?? this.deleted,
+      syncedHash: syncedHash ?? this.syncedHash,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (body.present) {
+      map['body'] = Variable<String>(body.value);
+    }
+    if (color.present) {
+      map['color'] = Variable<String>(color.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
+    if (due.present) {
+      map['due'] = Variable<DateTime>(due.value);
+    }
+    if (position.present) {
+      map['position'] = Variable<int>(position.value);
+    }
+    if (noteId.present) {
+      map['note_id'] = Variable<String>(noteId.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (deleted.present) {
+      map['deleted'] = Variable<bool>(deleted.value);
+    }
+    if (syncedHash.present) {
+      map['synced_hash'] = Variable<String>(syncedHash.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StickyRowsCompanion(')
+          ..write('id: $id, ')
+          ..write('body: $body, ')
+          ..write('color: $color, ')
+          ..write('projectId: $projectId, ')
+          ..write('due: $due, ')
+          ..write('position: $position, ')
+          ..write('noteId: $noteId, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deleted: $deleted, ')
+          ..write('syncedHash: $syncedHash, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -1564,6 +2507,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $ApiCacheEntriesTable apiCacheEntries = $ApiCacheEntriesTable(this);
   late final $OutboxEntriesTable outboxEntries = $OutboxEntriesTable(this);
   late final $ServersTable servers = $ServersTable(this);
+  late final $NoteRowsTable noteRows = $NoteRowsTable(this);
+  late final $StickyRowsTable stickyRows = $StickyRowsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1574,6 +2519,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     apiCacheEntries,
     outboxEntries,
     servers,
+    noteRows,
+    stickyRows,
   ];
 }
 
@@ -2387,6 +3334,460 @@ typedef $$ServersTableProcessedTableManager =
       Server,
       PrefetchHooks Function()
     >;
+typedef $$NoteRowsTableCreateCompanionBuilder = NoteRowsCompanion Function({
+  required String id,
+  Value<String?> projectId,
+  Value<String> title,
+  Value<String> body,
+  Value<bool> pinned,
+  required DateTime updatedAt,
+  Value<bool> deleted,
+  Value<String?> syncedHash,
+  Value<int> rowid,
+});
+typedef $$NoteRowsTableUpdateCompanionBuilder = NoteRowsCompanion Function({
+  Value<String> id,
+  Value<String?> projectId,
+  Value<String> title,
+  Value<String> body,
+  Value<bool> pinned,
+  Value<DateTime> updatedAt,
+  Value<bool> deleted,
+  Value<String?> syncedHash,
+  Value<int> rowid,
+});
+
+class $$NoteRowsTableFilterComposer extends Composer<_$AppDatabase, $NoteRowsTable> {
+  $$NoteRowsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get pinned =>
+      $composableBuilder(column: $table.pinned, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get syncedHash =>
+      $composableBuilder(column: $table.syncedHash, builder: (column) => ColumnFilters(column));
+}
+
+class $$NoteRowsTableOrderingComposer extends Composer<_$AppDatabase, $NoteRowsTable> {
+  $$NoteRowsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get pinned =>
+      $composableBuilder(column: $table.pinned, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get syncedHash =>
+      $composableBuilder(column: $table.syncedHash, builder: (column) => ColumnOrderings(column));
+}
+
+class $$NoteRowsTableAnnotationComposer extends Composer<_$AppDatabase, $NoteRowsTable> {
+  $$NoteRowsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id => $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<String> get title => $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get body => $composableBuilder(column: $table.body, builder: (column) => column);
+
+  GeneratedColumn<bool> get pinned => $composableBuilder(column: $table.pinned, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => column);
+
+  GeneratedColumn<String> get syncedHash =>
+      $composableBuilder(column: $table.syncedHash, builder: (column) => column);
+}
+
+class $$NoteRowsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $NoteRowsTable,
+          NoteRow,
+          $$NoteRowsTableFilterComposer,
+          $$NoteRowsTableOrderingComposer,
+          $$NoteRowsTableAnnotationComposer,
+          $$NoteRowsTableCreateCompanionBuilder,
+          $$NoteRowsTableUpdateCompanionBuilder,
+          (NoteRow, BaseReferences<_$AppDatabase, $NoteRowsTable, NoteRow>),
+          NoteRow,
+          PrefetchHooks Function()
+        > {
+  $$NoteRowsTableTableManager(_$AppDatabase db, $NoteRowsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$NoteRowsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$NoteRowsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$NoteRowsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String?> projectId = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<bool> pinned = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<bool> deleted = const Value.absent(),
+                Value<String?> syncedHash = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => NoteRowsCompanion(
+                id: id,
+                projectId: projectId,
+                title: title,
+                body: body,
+                pinned: pinned,
+                updatedAt: updatedAt,
+                deleted: deleted,
+                syncedHash: syncedHash,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<String?> projectId = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<bool> pinned = const Value.absent(),
+                required DateTime updatedAt,
+                Value<bool> deleted = const Value.absent(),
+                Value<String?> syncedHash = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => NoteRowsCompanion.insert(
+                id: id,
+                projectId: projectId,
+                title: title,
+                body: body,
+                pinned: pinned,
+                updatedAt: updatedAt,
+                deleted: deleted,
+                syncedHash: syncedHash,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$NoteRowsTable, NoteRow>(table),
+                  BaseReferences<_$AppDatabase, $NoteRowsTable, NoteRow>(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$NoteRowsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $NoteRowsTable,
+      NoteRow,
+      $$NoteRowsTableFilterComposer,
+      $$NoteRowsTableOrderingComposer,
+      $$NoteRowsTableAnnotationComposer,
+      $$NoteRowsTableCreateCompanionBuilder,
+      $$NoteRowsTableUpdateCompanionBuilder,
+      (NoteRow, BaseReferences<_$AppDatabase, $NoteRowsTable, NoteRow>),
+      NoteRow,
+      PrefetchHooks Function()
+    >;
+typedef $$StickyRowsTableCreateCompanionBuilder = StickyRowsCompanion Function({
+  required String id,
+  Value<String> body,
+  Value<String> color,
+  Value<String?> projectId,
+  Value<DateTime?> due,
+  Value<int> position,
+  Value<String?> noteId,
+  required DateTime updatedAt,
+  Value<bool> deleted,
+  Value<String?> syncedHash,
+  Value<int> rowid,
+});
+typedef $$StickyRowsTableUpdateCompanionBuilder = StickyRowsCompanion Function({
+  Value<String> id,
+  Value<String> body,
+  Value<String> color,
+  Value<String?> projectId,
+  Value<DateTime?> due,
+  Value<int> position,
+  Value<String?> noteId,
+  Value<DateTime> updatedAt,
+  Value<bool> deleted,
+  Value<String?> syncedHash,
+  Value<int> rowid,
+});
+
+class $$StickyRowsTableFilterComposer extends Composer<_$AppDatabase, $StickyRowsTable> {
+  $$StickyRowsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get color =>
+      $composableBuilder(column: $table.color, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get due =>
+      $composableBuilder(column: $table.due, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get position =>
+      $composableBuilder(column: $table.position, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get noteId =>
+      $composableBuilder(column: $table.noteId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get syncedHash =>
+      $composableBuilder(column: $table.syncedHash, builder: (column) => ColumnFilters(column));
+}
+
+class $$StickyRowsTableOrderingComposer extends Composer<_$AppDatabase, $StickyRowsTable> {
+  $$StickyRowsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get color =>
+      $composableBuilder(column: $table.color, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get due =>
+      $composableBuilder(column: $table.due, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get position =>
+      $composableBuilder(column: $table.position, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get noteId =>
+      $composableBuilder(column: $table.noteId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get syncedHash =>
+      $composableBuilder(column: $table.syncedHash, builder: (column) => ColumnOrderings(column));
+}
+
+class $$StickyRowsTableAnnotationComposer extends Composer<_$AppDatabase, $StickyRowsTable> {
+  $$StickyRowsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id => $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get body => $composableBuilder(column: $table.body, builder: (column) => column);
+
+  GeneratedColumn<String> get color => $composableBuilder(column: $table.color, builder: (column) => column);
+
+  GeneratedColumn<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get due => $composableBuilder(column: $table.due, builder: (column) => column);
+
+  GeneratedColumn<int> get position =>
+      $composableBuilder(column: $table.position, builder: (column) => column);
+
+  GeneratedColumn<String> get noteId =>
+      $composableBuilder(column: $table.noteId, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => column);
+
+  GeneratedColumn<String> get syncedHash =>
+      $composableBuilder(column: $table.syncedHash, builder: (column) => column);
+}
+
+class $$StickyRowsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $StickyRowsTable,
+          StickyRow,
+          $$StickyRowsTableFilterComposer,
+          $$StickyRowsTableOrderingComposer,
+          $$StickyRowsTableAnnotationComposer,
+          $$StickyRowsTableCreateCompanionBuilder,
+          $$StickyRowsTableUpdateCompanionBuilder,
+          (StickyRow, BaseReferences<_$AppDatabase, $StickyRowsTable, StickyRow>),
+          StickyRow,
+          PrefetchHooks Function()
+        > {
+  $$StickyRowsTableTableManager(_$AppDatabase db, $StickyRowsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$StickyRowsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$StickyRowsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$StickyRowsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<String> color = const Value.absent(),
+                Value<String?> projectId = const Value.absent(),
+                Value<DateTime?> due = const Value.absent(),
+                Value<int> position = const Value.absent(),
+                Value<String?> noteId = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<bool> deleted = const Value.absent(),
+                Value<String?> syncedHash = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => StickyRowsCompanion(
+                id: id,
+                body: body,
+                color: color,
+                projectId: projectId,
+                due: due,
+                position: position,
+                noteId: noteId,
+                updatedAt: updatedAt,
+                deleted: deleted,
+                syncedHash: syncedHash,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<String> body = const Value.absent(),
+                Value<String> color = const Value.absent(),
+                Value<String?> projectId = const Value.absent(),
+                Value<DateTime?> due = const Value.absent(),
+                Value<int> position = const Value.absent(),
+                Value<String?> noteId = const Value.absent(),
+                required DateTime updatedAt,
+                Value<bool> deleted = const Value.absent(),
+                Value<String?> syncedHash = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => StickyRowsCompanion.insert(
+                id: id,
+                body: body,
+                color: color,
+                projectId: projectId,
+                due: due,
+                position: position,
+                noteId: noteId,
+                updatedAt: updatedAt,
+                deleted: deleted,
+                syncedHash: syncedHash,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$StickyRowsTable, StickyRow>(table),
+                  BaseReferences<_$AppDatabase, $StickyRowsTable, StickyRow>(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$StickyRowsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $StickyRowsTable,
+      StickyRow,
+      $$StickyRowsTableFilterComposer,
+      $$StickyRowsTableOrderingComposer,
+      $$StickyRowsTableAnnotationComposer,
+      $$StickyRowsTableCreateCompanionBuilder,
+      $$StickyRowsTableUpdateCompanionBuilder,
+      (StickyRow, BaseReferences<_$AppDatabase, $StickyRowsTable, StickyRow>),
+      StickyRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -2398,4 +3799,6 @@ class $AppDatabaseManager {
   $$OutboxEntriesTableTableManager get outboxEntries =>
       $$OutboxEntriesTableTableManager(_db, _db.outboxEntries);
   $$ServersTableTableManager get servers => $$ServersTableTableManager(_db, _db.servers);
+  $$NoteRowsTableTableManager get noteRows => $$NoteRowsTableTableManager(_db, _db.noteRows);
+  $$StickyRowsTableTableManager get stickyRows => $$StickyRowsTableTableManager(_db, _db.stickyRows);
 }

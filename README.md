@@ -18,8 +18,7 @@ flutter run -d linux --dart-define=GITHUB_CLIENT_ID=<oauth app client id> \
 
 - `GITHUB_CLIENT_ID`: a GitHub OAuth App with **Enable Device Flow** ticked (Settings → Developer settings → OAuth Apps). Without it, sign in with a fine-grained personal access token (issues, pull requests and projects read/write).
 - `--dart-define=WORKPULSE_DEMO=true` runs everything on sample data, with no GitHub account needed.
-- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`: a Google Cloud OAuth client of type **Desktop app**, with the Sheets and Drive APIs enabled and the `drive.file` scope on the consent screen. Google treats a desktop client's secret as public. The vault uses them to store its encrypted Sheet.
-- Notes still use sample data until their task lands.
+- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`: a Google Cloud OAuth client of type **Desktop app**, with the Sheets and Drive APIs enabled and the `drive.file` and `drive.appdata` scopes on the consent screen. Google treats a desktop client's secret as public. The vault keeps its encrypted Sheet there (`drive.file`), and notes sync through a hidden file in Drive's app-data folder (`drive.appdata`).
 
 Before pushing, run the same checks as CI:
 

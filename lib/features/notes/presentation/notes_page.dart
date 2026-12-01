@@ -81,10 +81,7 @@ class _NotesPageState extends ConsumerState<NotesPage> {
                 children: [
                   Text('Notes', style: AppText.pageTitle),
                   SizedBox(height: 4),
-                  Text(
-                    'Saved on this device · Drive sync arrives with task 13',
-                    style: TextStyle(fontSize: 12, color: AppColors.textMuted),
-                  ),
+                  _SyncStatusLine(),
                 ],
               ),
               Wrap(
@@ -342,6 +339,7 @@ class _NoteEditorState extends ConsumerState<_NoteEditor> {
     final String pid = _project ?? ref.read(selectedProjectProvider);
     ref.read(selectedProjectProvider.notifier).select(pid);
     ref.read(boardFilterProvider.notifier).setQuery('#$n');
+    ref.read(pendingOpenTaskProvider.notifier).open(n);
     context.go(AppRoute.board.path);
   }
 
@@ -677,6 +675,45 @@ class _StickyBoard extends ConsumerWidget {
             ),
           ],
         ),
+      ],
+    );
+  }
+}
+
+/// "Synced 2 min ago · Sync now", or why sync is off / failing.
+class _SyncStatusLine extends ConsumerWidget {
+  const _SyncStatusLine();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(notesSyncStatusProvider).value ?? const NotesSyncing();
+    final scheduler = ref.watch(notesSyncSchedulerProvider).value;
+    final (text, color) = switch (status) {
+      NotesSyncOff(:final reason) => ('Saved on this device · $reason', AppColors.textMuted),
+      NotesSyncing() => ('Syncing with Google Drive…', AppColors.textMuted),
+      NotesSynced(:final at, :final conflicts) => (
+        'Synced ${formatRelative(at)}'
+            '${conflicts == 0 ? '' : ' · $conflicts conflicting edit${conflicts == 1 ? '' : 's'} kept as a copy'}',
+        conflicts == 0 ? AppColors.textMuted : AppColors.warning,
+      ),
+      NotesSyncError(:final message) => ('Not synced: $message', AppColors.dangerText),
+    };
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          text,
+          key: const Key('notes.syncStatus'),
+          style: TextStyle(fontSize: 12, color: color),
+        ),
+        if (scheduler != null && status is! NotesSyncing) ...[
+          const SizedBox(width: 8),
+          InkWell(
+            key: const Key('notes.syncNow'),
+            onTap: scheduler.syncNow,
+            child: const Text('Sync now', style: TextStyle(fontSize: 12, color: AppColors.accentSoft)),
+          ),
+        ],
       ],
     );
   }
