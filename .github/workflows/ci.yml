@@ -77,3 +77,36 @@ jobs:
         env:
           WORKPULSE_DOCKER_IT: '1'
         run: flutter test test/integration/docker_switch_test.dart
+
+  ssh-integration:
+    # Key and password logins, host-key pinning and drops against a local sshd.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1 # keep in sync with .fvmrc
+          channel: stable
+          cache: true
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Local sshd on 127.0.0.1:2222 (user wptest)
+        run: |
+          sudo apt-get update && sudo apt-get install -y openssh-server
+          sudo useradd -m -s /bin/bash wptest
+          echo 'wptest:wp-test-pass-123' | sudo chpasswd
+          sudo install -d -m 700 -o wptest /home/wptest/.ssh
+          sudo install -m 600 -o wptest test/fixtures/ssh/id_ed25519.pub /home/wptest/.ssh/authorized_keys
+          chmod 600 test/fixtures/ssh/id_ed25519 test/fixtures/ssh/deploy_enc test/fixtures/ssh/legacy_rsa
+          sudo mkdir -p /run/sshd
+          printf 'Port 2222\nListenAddress 127.0.0.1\nPasswordAuthentication yes\nKbdInteractiveAuthentication no\nUsePAM yes\nHostKey /etc/ssh/ssh_host_ed25519_key\nPidFile /run/sshd-wp.pid\n' | sudo tee /etc/ssh/sshd_wp.conf
+          sudo /usr/sbin/sshd -f /etc/ssh/sshd_wp.conf
+          sudo chmod 644 /etc/ssh/ssh_host_ed25519_key.pub
+
+      - name: Connect for real
+        env:
+          WORKPULSE_SSH_IT: '1'
+        run: flutter test test/integration/ssh_connect_test.dart

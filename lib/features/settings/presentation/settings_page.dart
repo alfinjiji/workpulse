@@ -187,19 +187,6 @@ class _Section extends StatelessWidget {
   );
 }
 
-/// A disabled button whose tooltip says which task brings it to life.
-class _Later extends StatelessWidget {
-  const _Later(this.label, this.why);
-  final String label;
-  final String why;
-
-  @override
-  Widget build(BuildContext context) => Tooltip(
-    message: why,
-    child: OutlinedButton(onPressed: null, child: Text(label)),
-  );
-}
-
 class _Accounts extends ConsumerWidget {
   const _Accounts();
 
@@ -315,7 +302,7 @@ class _Servers extends ConsumerWidget {
               s.authKind == SshAuthKind.key ? 'SSH key' : 'password',
               if (s.hostKeyFingerprint != null) 'host key pinned',
             ].join(' · '),
-            trailing: const _Later('Edit', 'Editing servers arrives with the SSH adapter (task 12)'),
+            trailing: const SizedBox.shrink(),
           ),
         SettingsRow(
           title: 'Ask before connecting to prod',
@@ -324,6 +311,24 @@ class _Servers extends ConsumerWidget {
             label: 'Ask before connecting to prod',
             value: settings.confirmProd,
             onChanged: (v) => controller.update((s) => s.copyWith(confirmProd: v)),
+          ),
+        ),
+        SettingsRow(
+          title: 'Read-only reminder on prod',
+          subtitle: 'The prod banner and confirmation say "read-only by default"',
+          trailing: SettingsSwitch(
+            label: 'Read-only reminder on prod',
+            value: settings.prodReadOnlyReminder,
+            onChanged: (v) => controller.update((s) => s.copyWith(prodReadOnlyReminder: v)),
+          ),
+        ),
+        SettingsRow(
+          title: 'Log SSH sessions',
+          subtitle: 'Saves session output (not what you type) to ${sshLogDir()}, readable only by you',
+          trailing: SettingsSwitch(
+            label: 'Log SSH sessions',
+            value: settings.sshSessionLog,
+            onChanged: (v) => controller.update((s) => s.copyWith(sshSessionLog: v)),
           ),
         ),
       ],

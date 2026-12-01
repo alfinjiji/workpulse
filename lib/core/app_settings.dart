@@ -12,6 +12,8 @@ import 'settings_store.dart';
 class AppSettings {
   const AppSettings({
     this.confirmProd = true,
+    this.prodReadOnlyReminder = true,
+    this.sshSessionLog = false,
     this.autoLockMinutes = 15,
     this.rememberVault = false,
     this.startOnLogin = true,
@@ -31,6 +33,12 @@ class AppSettings {
   });
 
   final bool confirmProd;
+
+  /// Prod banner and confirm dialog say "read-only by default".
+  final bool prodReadOnlyReminder;
+
+  /// Write SSH session output to `ssh-logs/` (mode 600).
+  final bool sshSessionLog;
   final int autoLockMinutes;
   final bool rememberVault;
   final bool startOnLogin;
@@ -56,6 +64,8 @@ class AppSettings {
 
   AppSettings copyWith({
     bool? confirmProd,
+    bool? prodReadOnlyReminder,
+    bool? sshSessionLog,
     int? autoLockMinutes,
     bool? rememberVault,
     bool? startOnLogin,
@@ -69,6 +79,8 @@ class AppSettings {
     List<String>? workspaceRoots,
   }) => AppSettings(
     confirmProd: confirmProd ?? this.confirmProd,
+    prodReadOnlyReminder: prodReadOnlyReminder ?? this.prodReadOnlyReminder,
+    sshSessionLog: sshSessionLog ?? this.sshSessionLog,
     autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
     rememberVault: rememberVault ?? this.rememberVault,
     startOnLogin: startOnLogin ?? this.startOnLogin,
@@ -84,6 +96,8 @@ class AppSettings {
 
   Map<String, Object?> toJson() => {
     'confirmProd': confirmProd,
+    'prodReadOnlyReminder': prodReadOnlyReminder,
+    'sshSessionLog': sshSessionLog,
     'autoLockMinutes': autoLockMinutes,
     'rememberVault': rememberVault,
     'startOnLogin': startOnLogin,
@@ -104,6 +118,8 @@ class AppSettings {
     final rawNotify = json['notify'];
     return AppSettings(
       confirmProd: pick('confirmProd', d.confirmProd),
+      prodReadOnlyReminder: pick('prodReadOnlyReminder', d.prodReadOnlyReminder),
+      sshSessionLog: pick('sshSessionLog', d.sshSessionLog),
       autoLockMinutes: pick('autoLockMinutes', d.autoLockMinutes),
       rememberVault: pick('rememberVault', d.rememberVault),
       startOnLogin: pick('startOnLogin', d.startOnLogin),

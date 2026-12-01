@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 
 import '../features/auth/data/github_auth.dart';
 import '../features/board/data/github_board_repo.dart';
@@ -14,6 +16,9 @@ import '../features/projects/data/github_project_registry.dart';
 import '../features/projects/data/local_project_registry.dart';
 import '../features/projects/data/workspace_scanner.dart';
 import '../features/pulls/data/github_pull_repo.dart';
+import '../features/servers/data/dartssh2_connector.dart';
+import '../features/servers/data/db_server_repo.dart';
+import '../features/servers/data/ssh_key_scanner.dart';
 import '../features/terminal/data/pty_session.dart';
 import '../features/vault/data/google_auth.dart';
 import '../features/vault/data/sheets_vault_repo.dart';
@@ -327,10 +332,27 @@ final vaultSheetUrlProvider = FutureProvider<Uri?>((ref) async {
   return ref.watch(vaultStoreProvider)?.url();
 });
 
-final serverRepoProvider = Provider<ServerRepo>((_) => FakeServerRepo());
+final serverRepoProvider = Provider<ServerRepo>(
+  (ref) => ref.watch(githubDemoProvider)
+      ? FakeServerRepo()
+      : DbServerRepo(ref.watch(databaseProvider), SshKeyScanner()),
+);
+
+/// Where SSH session logs go when Settings → Servers → Log sessions is on.
+String sshLogDir() => p.join(
+  Platform.environment['XDG_DATA_HOME'] ?? p.join(Platform.environment['HOME'] ?? '', '.local', 'share'),
+  'workpulse',
+  'ssh-logs',
+);
 
 final sshConnectorProvider = Provider<SshConnector>(
-  (ref) => FakeSshConnector(latency: ref.watch(demoLatencyProvider)),
+  (ref) => ref.watch(githubDemoProvider)
+      ? FakeSshConnector(latency: ref.watch(demoLatencyProvider))
+      : DartSsh2Connector(
+          vault: ref.watch(vaultRepoProvider),
+          logSessions: () => ref.read(appSettingsProvider).sshSessionLog,
+          logDir: sshLogDir(),
+        ),
 );
 
 final systemMonitorProvider = Provider<SystemMonitor>((_) => FakeSystemMonitor());

@@ -707,6 +707,10 @@ class FakeServerRepo implements ServerRepo {
   }
 
   @override
+  Future<AppResult<String>> readPrivateKey(String path, {String? passphrase}) async =>
+      Ok('-----BEGIN OPENSSH PRIVATE KEY-----\nfake key for $path\n-----END OPENSSH PRIVATE KEY-----\n');
+
+  @override
   Future<List<LocalSshKey>> listLocalKeys() async => const [
     LocalSshKey(
       path: '~/.ssh/id_ed25519',

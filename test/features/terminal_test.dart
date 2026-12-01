@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -127,6 +130,7 @@ void main() {
     expect(find.byKey(const Key('terminal.sshBanner')), findsOneWidget);
     expect(find.text('PRODUCTION'), findsOneWidget);
     expect(find.text('deploy@api-1.nestofar.com:22'), findsOneWidget);
+    expect(find.textContaining('read-only by default'), findsOneWidget);
     expect(find.descendant(of: api, matching: find.textContaining('connected')), findsOneWidget);
 
     await tester.tap(find.text('Disconnect'));
@@ -135,4 +139,96 @@ void main() {
     expect(find.text('No sessions open'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1)); // let pending fake timers finish
   });
+
+  group('SSH reconnect', () {
+    late ProviderContainer c;
+    late _DroppingConnector ssh;
+    setUp(() {
+      ssh = _DroppingConnector();
+      c = ProviderContainer(
+        overrides: [
+          githubDemoProvider.overrideWithValue(true),
+          sshConnectorProvider.overrideWithValue(ssh),
+          sshRetryDelaysProvider.overrideWithValue(const [Duration.zero, Duration.zero]),
+        ],
+      );
+    });
+    tearDown(() => c.dispose());
+
+    ServerProfile server(VaultEnv env) =>
+        Seed.servers().firstWhere((s) => s.env == env, orElse: () => Seed.servers().first);
+
+    test('a dropped staging connection reconnects on its own', () async {
+      final s = server(VaultEnv.staging);
+      expect(s.isProd, isFalse);
+      final tab = await c.read(terminalTabsProvider.notifier).openSsh(s);
+      ssh.sessions.last.drop();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(ssh.opened, 2);
+      expect(tab.status, TabStatus.open);
+      expect(screen(tab), contains('[connection lost]'));
+    });
+
+    test('a dropped prod connection waits for Reconnect', () async {
+      final s = server(VaultEnv.prod);
+      expect(s.isProd, isTrue);
+      final ctl = c.read(terminalTabsProvider.notifier);
+      final tab = await ctl.openSsh(s);
+      ssh.sessions.last.drop();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(ssh.opened, 1);
+      expect(tab.connectionLost, isTrue);
+      expect(tab.status, TabStatus.closed);
+      expect(await ctl.reconnect(tab.id), isTrue);
+      expect(ssh.opened, 2);
+      expect(tab.status, TabStatus.open);
+      expect(tab.connectionLost, isFalse);
+    });
+
+    test('auto-reconnect gives up after the retries', () async {
+      final tab = await c.read(terminalTabsProvider.notifier).openSsh(server(VaultEnv.staging));
+      ssh.fail = true;
+      ssh.sessions.last.drop();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(ssh.opened, 3); // first open + 2 retries
+      expect(screen(tab), contains('gave up'));
+      expect(tab.connectionLost, isTrue);
+    });
+  });
+}
+
+class _DroppableSession implements TerminalSession {
+  final _out = StreamController<Uint8List>.broadcast();
+  final _exit = Completer<int>();
+  void drop() => _exit.complete(kConnectionLost);
+  @override
+  Stream<Uint8List> get output => _out.stream;
+  @override
+  Future<int> get exitCode => _exit.future;
+  @override
+  void write(Uint8List input) {}
+  @override
+  void resize(int cols, int rows) {}
+  @override
+  Future<void> close() async {
+    if (!_exit.isCompleted) _exit.complete(0);
+  }
+}
+
+class _DroppingConnector implements SshConnector {
+  final sessions = <_DroppableSession>[];
+  var opened = 0;
+  var fail = false;
+  @override
+  Future<AppResult<TerminalSession>> open(ServerProfile server) async {
+    opened++;
+    if (fail) return const Err(SshFailure('host unreachable'));
+    final s = _DroppableSession();
+    sessions.add(s);
+    return Ok(s);
+  }
+
+  @override
+  Future<AppResult<HostKey>> probe(String host, int port) async =>
+      const Ok(HostKey(type: 'ssh-ed25519', fingerprint: 'SHA256:x'));
 }

@@ -96,8 +96,25 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
       _saving = true;
       _error = null;
     });
-    // The real adapter (task 12) reads the key file here; it never touches disk again.
-    final secret = _auth == SshAuthKind.key ? 'ssh-key-file:${_key!.path}' : _password.text;
+    // The key is read (and decrypted with its passphrase) once, here; from
+    // then on only the vault holds it.
+    final String secret;
+    if (_auth == SshAuthKind.key) {
+      final read = await ref
+          .read(serverRepoProvider)
+          .readPrivateKey(_key!.path, passphrase: _key!.hasPassphrase ? _keyPass.text : null);
+      if (!mounted) return;
+      if (read case Err(:final error)) {
+        setState(() {
+          _saving = false;
+          _error = error.message;
+        });
+        return;
+      }
+      secret = read.valueOrNull!;
+    } else {
+      secret = _password.text;
+    }
     final stored = await ref
         .read(vaultRepoProvider)
         .add(

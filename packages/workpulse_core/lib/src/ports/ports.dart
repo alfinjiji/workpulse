@@ -107,6 +107,9 @@ abstract interface class RuntimeStore {
   Future<void> delete(String key);
 }
 
+/// Exit code of a session whose connection dropped (not a normal exit).
+const kConnectionLost = -255;
+
 abstract interface class TerminalSession {
   Stream<Uint8List> get output;
   Future<int> get exitCode;
@@ -151,6 +154,10 @@ abstract interface class ServerRepo {
   Stream<List<ServerProfile>> watchServers();
   Future<AppResult<ServerProfile>> save(ServerProfile profile);
   Future<List<LocalSshKey>> listLocalKeys();
+
+  /// The private key at [path] as unencrypted PEM ([passphrase] opens an
+  /// encrypted one). Only ever handed straight to the vault.
+  Future<AppResult<String>> readPrivateKey(String path, {String? passphrase});
 }
 
 abstract interface class SshConnector {
