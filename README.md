@@ -30,73 +30,74 @@ flutter test
 
 ## Install on Ubuntu
 
-Builds are on [Releases](https://github.com/alfinjiji/workpulse/releases)
-(x86_64, Ubuntu 22.04 or newer). Pick the AppImage to get automatic updates, or
-the `.deb` to install through apt. Replace `1.0.0` below with the version you
-download.
+WorkPulse is a `.deb` package installed with apt (x86_64, Ubuntu 22.04 or
+newer). Each [release](https://github.com/alfinjiji/workpulse/releases) has
+`workpulse_<version>_amd64.deb` and a `SHA256SUMS` file. Replace `1.0.0` below
+with the version you install.
 
-The repository is private, so downloads need your GitHub login: use the
-browser while signed in, or the GitHub CLI (`gh auth login` once). Plain
-`wget`/`curl` get 404.
+The repository is private, so downloads need your GitHub login: the GitHub CLI
+(`sudo apt install gh`, then `gh auth login` once), or the release page in a
+browser while signed in. Plain `wget`/`curl` get 404.
 
-### AppImage (updates itself)
-
-1. Install FUSE 2, which AppImages need. On Ubuntu 24.04:
-
-   ```bash
-   sudo apt install libfuse2t64
-   ```
-
-   On Ubuntu 22.04 the package is `libfuse2`.
-
-2. Download the AppImage and `SHA256SUMS` into a folder you own (the updater
-   replaces the file in place, so it must be writable):
-
-   ```bash
-   mkdir -p ~/Applications && cd ~/Applications
-   gh release download v1.0.0 -R alfinjiji/workpulse -p '*.AppImage' -p SHA256SUMS
-   ```
-
-3. Check the download, make it executable, and start it once from the
-   terminal:
-
-   ```bash
-   sha256sum --check --ignore-missing SHA256SUMS
-   chmod +x workpulse-1.0.0-x86_64.AppImage
-   ./workpulse-1.0.0-x86_64.AppImage
-   ```
-
-   That first start adds **WorkPulse** with its icon to the app menu
-   (`~/.local/share/applications/dev.workpulse.workpulse.desktop`); from then
-   on open it from there or pin it to the dock. If you move or rename the file,
-   start it once from its new place and the menu entry follows.
-
-   Settings → Docker & startup → *Start WorkPulse on login* starts this
-   AppImage when you log in.
-
-To remove it, turn off *Start WorkPulse on login*, delete the file, and remove
-the menu entry and icons:
+### Install
 
 ```bash
-rm ~/.local/share/applications/dev.workpulse.workpulse.desktop
-rm ~/.local/share/icons/hicolor/*/apps/dev.workpulse.workpulse.*
-```
-
-Its data lives in `~/.local/share/dev.workpulse.workpulse` (database) and
-`~/.local/share/workpulse` (logs).
-
-An AppImage never appears in Ubuntu's App Center *Installed* list (that list
-only covers apt and snap packages); use the `.deb` if you want it there.
-
-### .deb
-
-```bash
-gh release download v1.0.0 -R alfinjiji/workpulse -p '*.deb'
+cd ~/Downloads
+gh release download v1.0.0 -R alfinjiji/workpulse -p '*.deb' -p SHA256SUMS --clobber
+sha256sum --check --ignore-missing SHA256SUMS
 sudo apt install ./workpulse_1.0.0_amd64.deb
 ```
 
-This installs to `/opt/workpulse`, puts `workpulse` on your `PATH`, and adds
-WorkPulse with its icon to the app menu. Remove it with `sudo apt remove workpulse`.
+The `./` tells apt to install that file (and pull in its dependencies, GTK 3
+and libsecret) instead of looking the name up online.
+
+This puts the app in `/opt/workpulse`, the `workpulse` command on your `PATH`,
+and **WorkPulse** with its icon in the app grid; it also appears under App
+Center → Installed. Open it from the app grid and right-click → *Pin to Dash*
+to keep it in the dock.
+
+### Update
+
+When a newer version is published, WorkPulse shows an Update card in the
+sidebar (it checks at startup, after you sign in, and once a day). The Update
+screen shows what's new, a button to download the `.deb`, and the command to
+run. It is the same as installing:
+
+```bash
+cd ~/Downloads
+gh release download v1.1.0 -R alfinjiji/workpulse -p '*.deb' -p SHA256SUMS --clobber
+sha256sum --check --ignore-missing SHA256SUMS
+sudo apt install ./workpulse_1.1.0_amd64.deb
+```
+
+apt replaces the old version in place. Quit and reopen WorkPulse afterwards;
+settings, notes and the vault connection are kept.
+
+To see the version you run: Settings → Updates, or `apt show workpulse`.
+
+### Remove
+
+```bash
+sudo apt remove workpulse
+```
+
+Your data stays in `~/.local/share/dev.workpulse.workpulse` (database) and
+`~/.local/share/workpulse` (logs); delete those folders too for a clean slate.
+
+### Moving from the AppImage
+
+Earlier builds (`0.1.0-rc.1`) shipped an AppImage. Remove it before installing
+the `.deb` (your data is shared and kept):
+
+```bash
+rm -f ~/Applications/workpulse-*-x86_64.AppImage ~/Applications/SHA256SUMS
+rm -f ~/.config/autostart/workpulse.desktop
+rm -f ~/.local/share/applications/dev.workpulse.workpulse.desktop
+rm -f ~/.local/share/icons/hicolor/*/apps/dev.workpulse.workpulse.*
+```
+
+Then follow **Install** above, and turn *Start WorkPulse on login* back on in
+Settings → Docker & startup if you use it.
 
 ### First run
 
@@ -122,17 +123,8 @@ WorkPulse with its icon to the app menu. Remove it with `sudo apt remove workpul
   private, the app reads releases with your GitHub sign-in; signed out, it
   says *Sign in to GitHub to check for updates*.
 - **When a newer version exists**, an Update card appears in the sidebar and
-  Settings gets a dot. Dismissing the card hides it until the next version.
-- **AppImage, automatic (default):** a new version downloads in the
-  background, is checked against `SHA256SUMS` (a mismatch deletes it and
-  changes nothing) and replaces the AppImage file. The sidebar then says
-  *Restart to use it*: click *Restart now*, or keep working and the new
-  version runs the next time you open WorkPulse. Running containers keep
-  running. Turn this off in Settings → Updates → *Install updates
-  automatically* to install by hand from the Update screen instead.
-- **.deb:** the app can't replace system files, so *Download .deb* opens the
-  release page. Install the new file with
-  `sudo apt install ./workpulse_<version>_amd64.deb`.
+  Settings gets a dot (dismissing the card hides it until the next version).
+  Install it with apt as in [Update](#update).
 
 Crash reports are off by default (Settings → Updates → Send crash reports) and
 only exist in builds made with `SENTRY_DSN`; user, host name, tokens, e-mail
@@ -152,7 +144,7 @@ are built into the app.
 When CI passes on a push to `main`, **Tag release** runs by itself, picks the
 bump from the Conventional Commits since the last tag
 (`packaging/auto-bump.sh`), and **publishes** the release, so installed apps
-update within a day (or at their next start):
+show the update within a day (or at their next start):
 
 | Commits since the last tag | Release |
 | --- | --- |
@@ -161,7 +153,8 @@ update within a day (or at their next start):
 | a `fix:`, `perf:` or `refactor:` | patch (`v1.4.2` → `v1.4.3`) |
 | only `docs:`, `ci:`, `test:`, `chore:`, `style:`, `build:` | no release |
 
-Put `[skip release]` in a commit message to merge without releasing. A version
+Put `[skip release]` in a commit title, or on a line of its own in the
+message, to merge without releasing. A version
 never goes below an open release candidate: after `v0.1.0-rc.1`, the next
 automatic release is `v0.1.0`.
 
@@ -182,9 +175,8 @@ publish it. Installed apps only see published releases.
 
 The workflow works out the tag with `packaging/next-version.sh`, pushes it,
 and starts **Release** on it. Release builds on ubuntu-22.04, packs the
-AppImage and `.deb` (`packaging/build-appimage.sh`, `packaging/build-deb.sh`),
-writes `SHA256SUMS`, and creates the GitHub release with notes from
-Conventional Commits (`packaging/release-notes.sh`: `feat:` → Added, `fix:` →
+`.deb` (`packaging/build-deb.sh`), writes `SHA256SUMS`, and creates the
+GitHub release with notes from Conventional Commits (`packaging/release-notes.sh`: `feat:` → Added, `fix:` →
 Fixed, …). A final release's notes cover everything since the previous final
 release.
 

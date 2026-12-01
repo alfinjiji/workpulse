@@ -831,21 +831,18 @@ class FakeNotificationCenter implements NotificationCenter {
 }
 
 class FakeUpdater implements Updater {
-  FakeUpdater({this.currentVersion = '1.1.3', this.step = Duration.zero});
+  FakeUpdater({this.currentVersion = '1.1.3'});
 
   @override
   final String currentVersion;
-  final Duration step;
-  bool installed = false;
-  bool restarted = false;
 
   @override
-  InstallKind installKind = InstallKind.appImage;
+  InstallKind installKind = InstallKind.deb;
 
   static final release = Release(
     version: '1.2.0',
     publishedAt: Seed.now.subtract(const Duration(days: 1)),
-    sizeBytes: 94 * 1024 * 1024,
+    sizeBytes: 12 * 1024 * 1024,
     notes:
         '### Added\n- Sticky board due dates\n- Stray compose projects get "Stop others"\n\n'
         '### Fixed\n- Title bar pill now updates within 2 s of a container exit\n- Vault auto-lock respects the setting',
@@ -854,23 +851,6 @@ class FakeUpdater implements Updater {
   @override
   Future<Release?> latest({bool prerelease = false}) async =>
       compareVersions(release.version, currentVersion) > 0 ? release : null;
-
-  @override
-  Stream<double> download(Release release) async* {
-    for (var i = 1; i <= 10; i++) {
-      await Future<void>.delayed(step);
-      yield i / 10;
-    }
-  }
-
-  @override
-  Future<void> install({bool restart = true}) async {
-    installed = true;
-    restarted = restart;
-  }
-
-  @override
-  Future<void> restart() async => restarted = true;
 }
 
 class FakeNotesRepo implements NotesRepo {

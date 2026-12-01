@@ -9,7 +9,6 @@ import '../router/routes.dart';
 import '../theme/app_theme.dart';
 import '../widgets/status_dot.dart';
 import '../../features/terminal/presentation/terminal_controller.dart';
-import '../../features/update/presentation/update_controller.dart';
 
 /// The screens in the sidebar, in order (Ctrl+1 … Ctrl+9 follow it).
 List<AppRoute> sidebarRoutes(Capabilities caps) =>
@@ -255,10 +254,6 @@ class _UpdateCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final progress = ref.watch(updateControllerProvider);
-    final mine = progress.version == release.version;
-    final installed = mine && progress.step == UpdateStep.installed;
-    final downloading = mine && progress.step == UpdateStep.downloading;
     return Container(
       key: const Key('sidebar.updateCard'),
       padding: const EdgeInsets.all(12),
@@ -283,11 +278,7 @@ class _UpdateCard extends ConsumerWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                installed
-                    ? 'Version ${release.version} is installed. Restart to use it.'
-                    : downloading
-                    ? 'Downloading ${release.version}… ${(progress.progress * 100).round()}%'
-                    : 'Version ${release.version} is available. You have $current.',
+                'Version ${release.version} is available. You have $current.',
                 style: const TextStyle(fontSize: 13, height: 1.4),
               ),
               const SizedBox(height: 8),
@@ -301,10 +292,8 @@ class _UpdateCard extends ConsumerWidget {
                       shape: const StadiumBorder(),
                       textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                     ),
-                    onPressed: installed
-                        ? ref.read(updateControllerProvider.notifier).restart
-                        : () => context.go(AppRoute.update.path),
-                    child: Text(installed ? 'Restart now' : 'Install'),
+                    onPressed: () => context.go(AppRoute.update.path),
+                    child: const Text('Install'),
                   ),
                   const SizedBox(width: 4),
                   TextButton(
