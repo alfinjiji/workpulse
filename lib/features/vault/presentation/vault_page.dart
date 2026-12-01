@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import 'add_credential_dialog.dart';
 import 'vault_controller.dart';
+import 'vault_setup.dart';
 import 'vault_ui.dart';
 
 /// Credentials from the encrypted Google Sheet, one tab per project.
@@ -16,7 +17,22 @@ class VaultPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(vaultSessionProvider);
-    return session.unlocked ? const _UnlockedVault() : const VaultUnlockCard();
+    if (session.unlocked) return const _UnlockedVault();
+    if (ref.watch(googleConnectedProvider).value == false) return const GoogleConnectCard();
+    return switch (ref.watch(vaultExistsProvider)) {
+      AsyncData(value: false) => const VaultSetupCard(),
+      AsyncData() => const VaultUnlockCard(),
+      AsyncError(:final error) => VaultCard(
+        icon: Icons.cloud_off_outlined,
+        title: "Couldn't reach the vault",
+        text: error is AppFailure ? error.message : '$error',
+        child: OutlinedButton(
+          onPressed: () => ref.invalidate(vaultExistsProvider),
+          child: const Text('Try again'),
+        ),
+      ),
+      _ => const Center(child: CircularProgressIndicator()),
+    };
   }
 }
 
@@ -33,6 +49,7 @@ class _VaultUnlockCardState extends ConsumerState<VaultUnlockCard> {
   final _pass = TextEditingController();
   bool _busy = false;
   bool _obscure = true;
+  bool _recovery = false;
   String? _error;
 
   @override
@@ -46,7 +63,8 @@ class _VaultUnlockCardState extends ConsumerState<VaultUnlockCard> {
       _busy = true;
       _error = null;
     });
-    final f = await ref.read(vaultSessionProvider.notifier).unlock(_pass.text);
+    final session = ref.read(vaultSessionProvider.notifier);
+    final f = _recovery ? await session.unlockWithRecoveryKey(_pass.text) : await session.unlock(_pass.text);
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -77,7 +95,7 @@ class _VaultUnlockCardState extends ConsumerState<VaultUnlockCard> {
           ),
           const SizedBox(height: 18),
         ],
-        const FieldLabel('Master passphrase'),
+        FieldLabel(_recovery ? 'Recovery key (WPRK1-…)' : 'Master passphrase'),
         Row(
           children: [
             Expanded(
@@ -107,6 +125,17 @@ class _VaultUnlockCardState extends ConsumerState<VaultUnlockCard> {
           key: const Key('vault.unlock'),
           onPressed: _busy ? null : _unlock,
           child: Text(_busy ? 'Unlocking…' : 'Unlock vault'),
+        ),
+        TextButton(
+          key: const Key('vault.useRecovery'),
+          onPressed: _busy
+              ? null
+              : () => setState(() {
+                  _recovery = !_recovery;
+                  _error = null;
+                  _pass.clear();
+                }),
+          child: Text(_recovery ? 'Use the passphrase instead' : 'Forgot it? Use the recovery key'),
         ),
         if (ref.watch(demoModeProvider)) ...[
           const SizedBox(height: 12),

@@ -15,7 +15,10 @@ import '../features/projects/data/local_project_registry.dart';
 import '../features/projects/data/workspace_scanner.dart';
 import '../features/pulls/data/github_pull_repo.dart';
 import '../features/terminal/data/pty_session.dart';
+import '../features/vault/data/google_auth.dart';
+import '../features/vault/data/sheets_vault_repo.dart';
 import 'app_settings.dart';
+import 'link_opener.dart';
 import 'db/db_runtime_store.dart';
 import 'github/api_cache.dart';
 import 'github/github_client.dart';
@@ -38,7 +41,7 @@ final resourceIntervalProvider = Provider<Duration>((_) => const Duration(second
 
 /// True while the ports are backed by the in-memory fakes. Screens use it to
 /// show demo hints (e.g. the sample vault passphrase).
-final demoModeProvider = Provider<bool>((_) => true);
+final demoModeProvider = Provider<bool>((ref) => ref.watch(githubDemoProvider));
 
 /// The vault locks itself after this much idle time; null turns it off.
 final vaultAutoLockProvider = Provider<Duration?>(
@@ -266,9 +269,63 @@ final terminalLauncherProvider = Provider<TerminalLauncher>(
   (ref) => ref.watch(githubDemoProvider) ? FakeTerminalLauncher() : PtyTerminalLauncher(),
 );
 
-final vaultRepoProvider = Provider<VaultRepo>(
-  (ref) => FakeVaultRepo(latency: ref.watch(demoLatencyProvider)),
+/// Desktop OAuth client for Google (`--dart-define=GOOGLE_CLIENT_ID=…`,
+/// `GOOGLE_CLIENT_SECRET=…`; for installed apps the "secret" is not secret).
+const kGoogleClientId = String.fromEnvironment('GOOGLE_CLIENT_ID');
+const kGoogleClientSecret = String.fromEnvironment('GOOGLE_CLIENT_SECRET');
+
+/// Google sign-in for the vault; null in demo mode.
+final googleAuthProvider = Provider<GoogleAuth?>((ref) {
+  if (ref.watch(githubDemoProvider)) return null;
+  return GoogleAuth(
+    clientId: kGoogleClientId,
+    clientSecret: kGoogleClientSecret,
+    http: ref.watch(httpClientProvider),
+    store: ref.watch(secureStoreProvider),
+    openBrowser: (url) => ref.read(linkOpenerProvider).open(url),
+  );
+});
+
+final googleConnectedProvider = StreamProvider<bool>(
+  (ref) => ref.watch(googleAuthProvider)?.watchConnected() ?? Stream.value(true),
 );
+
+/// The vault Sheet; null in demo mode.
+final vaultStoreProvider = Provider<SheetsVaultStore?>((ref) {
+  final google = ref.watch(googleAuthProvider);
+  if (google == null) return null;
+  final settings = ref.watch(settingsStoreProvider);
+  const key = 'vault.sheetId';
+  return SheetsVaultStore(
+    client: google.client,
+    readSheetId: () async => await settings.read(key) as String?,
+    writeSheetId: (id) => settings.write(key, id),
+  );
+});
+
+final vaultRepoProvider = Provider<VaultRepo>((ref) {
+  final store = ref.watch(vaultStoreProvider);
+  if (store == null) return FakeVaultRepo(latency: ref.watch(demoLatencyProvider));
+  // Reconnecting Google (another account?) starts from a locked vault.
+  ref.watch(googleConnectedProvider);
+  return EncryptedVaultRepo(store);
+});
+
+/// Whether a vault exists yet (false → passphrase setup).
+final vaultExistsProvider = FutureProvider<bool>((ref) async {
+  if (ref.watch(googleConnectedProvider).value != true) return false;
+  final r = await ref.watch(vaultRepoProvider).exists();
+  return switch (r) {
+    Ok(:final value) => value,
+    Err(:final error) => throw error,
+  };
+});
+
+/// The vault Sheet in the browser, once it exists.
+final vaultSheetUrlProvider = FutureProvider<Uri?>((ref) async {
+  ref.watch(vaultExistsProvider);
+  return ref.watch(vaultStoreProvider)?.url();
+});
 
 final serverRepoProvider = Provider<ServerRepo>((_) => FakeServerRepo());
 

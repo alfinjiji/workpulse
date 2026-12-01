@@ -2,6 +2,8 @@
 /// and Android. No Flutter imports.
 library;
 
+export 'src/crypto/crypto_box.dart';
+export 'src/crypto/encrypted_vault_repo.dart';
 export 'src/failures.dart';
 export 'src/fakes/fakes.dart';
 export 'src/fakes/seed.dart';

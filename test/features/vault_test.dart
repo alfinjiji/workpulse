@@ -4,6 +4,11 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:workpulse_core/workpulse_core.dart';
+import 'package:workpulse/core/app_settings.dart';
+import 'package:workpulse/core/file_saver.dart';
+import 'package:workpulse/core/settings_store.dart';
+import 'package:workpulse/core/secure_storage.dart';
 import 'package:workpulse/core/link_opener.dart';
 import 'package:workpulse/core/providers.dart';
 import 'package:workpulse/features/vault/presentation/vault_controller.dart';
@@ -122,6 +127,9 @@ void main() {
     fakeAsync((async) {
       final c = ProviderContainer(
         overrides: [
+          githubDemoProvider.overrideWithValue(true),
+          settingsStoreProvider.overrideWithValue(MemorySettingsStore()),
+          secureStoreProvider.overrideWithValue(MemorySecureStore()),
           demoLatencyProvider.overrideWithValue(Duration.zero),
           vaultAutoLockProvider.overrideWithValue(const Duration(minutes: 15)),
         ],
@@ -138,6 +146,99 @@ void main() {
       expect(c.read(vaultSessionProvider).unlocked, isFalse);
       expect(c.read(vaultRepoProvider).isUnlocked, isFalse);
       c.dispose();
+    });
+  });
+
+  group('setup and recovery', () {
+    testWidgets('first run: passphrase rules, then the recovery key must be saved', (tester) async {
+      final repo = FakeVaultRepo()..startEmpty();
+      final files = RecordingFileSaver();
+      await pumpApp(tester, files: files, overrides: [vaultRepoProvider.overrideWithValue(repo)]);
+      await openVault(tester);
+      expect(find.text('Set up the vault'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const Key('vault.newPassphrase')), 'short');
+      await tester.enterText(find.byKey(const Key('vault.confirmPassphrase')), 'short');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('vault.create')));
+      await tester.pumpAndSettle();
+      expect(find.text('Use at least 12 characters'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const Key('vault.newPassphrase')), 'a long passphrase');
+      await tester.enterText(find.byKey(const Key('vault.confirmPassphrase')), 'a long passphrase');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('vault.create')));
+      await tester.pumpAndSettle();
+      expect(find.text(FakeVaultRepo.demoRecoveryKey), findsOneWidget);
+
+      // Continue stays disabled until the key is saved to a file.
+      await tester.tap(find.byKey(const Key('vault.recoveryDone')));
+      await tester.pumpAndSettle();
+      expect(find.text('Save your recovery key'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('vault.saveRecovery')));
+      await tester.pumpAndSettle();
+      expect(files.saved['workpulse-recovery-key.txt'], contains(FakeVaultRepo.demoRecoveryKey));
+      await tester.tap(find.byKey(const Key('vault.recoveryDone')));
+      await tester.pumpAndSettle();
+      expect(find.text('Lock now'), findsOneWidget);
+    });
+
+    testWidgets('the recovery key unlocks instead of the passphrase', (tester) async {
+      await pumpApp(tester);
+      await openVault(tester);
+      await tester.tap(find.byKey(const Key('vault.useRecovery')));
+      await tester.pumpAndSettle();
+      await unlock(tester, FakeVaultRepo.demoRecoveryKey);
+      expect(find.text('Lock now'), findsOneWidget);
+    });
+
+    testWidgets('remember on this device stores the key and unlocks on the next start', (tester) async {
+      final keyring = MemorySecureStore();
+      final settings = MemorySettingsStore();
+      await settings.write(AppSettingsController.key, const AppSettings(rememberVault: true).toJson());
+      var c = await pumpApp(tester, settings: settings, keyring: keyring);
+      await openVault(tester);
+      await unlock(tester);
+      expect(await keyring.read(SecureKeys.vaultKey), FakeVaultRepo.demoRecoveryKey);
+
+      // Next launch: a fresh (locked) repo is unlocked from the keyring.
+      c.dispose();
+      c = await pumpApp(tester, settings: settings, keyring: keyring);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await openVault(tester);
+      expect(c.read(vaultSessionProvider).unlocked, isTrue);
+
+      // Turning it off forgets the key.
+      c.read(appSettingsProvider.notifier).update((s) => s.copyWith(rememberVault: false));
+      await tester.pumpAndSettle();
+      expect(await keyring.read(SecureKeys.vaultKey), isNull);
+    });
+
+    testWidgets('Settings → change passphrase re-encrypts, then needs the new key saved', (tester) async {
+      final repo = FakeVaultRepo();
+      final files = RecordingFileSaver();
+      await pumpApp(tester, files: files, overrides: [vaultRepoProvider.overrideWithValue(repo)]);
+      await openVault(tester);
+      await unlock(tester);
+      await tester.tap(find.byKey(const Key('nav.settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('settings.tab.vault')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('settings.changePassphrase')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.enterText(find.byKey(const Key('vault.newPassphrase')), 'brand new passphrase');
+      await tester.enterText(find.byKey(const Key('vault.confirmPassphrase')), 'brand new passphrase');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('vault.change')));
+      await tester.pumpAndSettle();
+      expect(repo.passphrase, 'brand new passphrase');
+      expect(find.text('Save your new recovery key'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('vault.saveRecovery')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('vault.recoveryDone')));
+      await tester.pumpAndSettle();
+      expect(find.text('Save your new recovery key'), findsNothing);
+      expect(files.saved, hasLength(1));
     });
   });
 }

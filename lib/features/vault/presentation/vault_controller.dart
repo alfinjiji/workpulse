@@ -4,8 +4,10 @@ import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../../core/app_settings.dart';
 import '../../../core/link_opener.dart';
 import '../../../core/providers.dart';
+import '../../../core/secure_storage.dart';
 
 /// Whether the vault is unlocked, and when it will lock itself.
 @immutable
@@ -22,16 +24,66 @@ class VaultSessionController extends Notifier<VaultSession> {
   VaultSession build() {
     ref.onDispose(() => _timer?.cancel());
     final repo = ref.watch(vaultRepoProvider);
+    // Turning "Remember on this device" off forgets the stored key.
+    ref.listen(appSettingsProvider.select((s) => s.rememberVault), (_, on) => _remember(on));
+    if (!repo.isUnlocked) unawaited(_unlockRemembered());
     return VaultSession(unlocked: repo.isUnlocked);
   }
 
   VaultRepo get _repo => ref.read(vaultRepoProvider);
+  SecureStore get _keyring => ref.read(secureStoreProvider);
 
-  Future<AppFailure?> unlock(String passphrase) async {
-    final r = await _repo.unlock(passphrase);
+  Future<AppFailure?> unlock(String passphrase) => _afterUnlock(_repo.unlock(passphrase));
+
+  Future<AppFailure?> unlockWithRecoveryKey(String key) => _afterUnlock(_repo.unlockWithRecoveryKey(key));
+
+  /// Sets up a new vault. Returns the recovery key (or the failure); the
+  /// session stays locked until [finishSetup], once the key is saved.
+  Future<AppResult<String>> create(String passphrase) => _repo.create(passphrase);
+
+  void finishSetup() {
+    unawaited(_remember(ref.read(appSettingsProvider).rememberVault));
+    touch();
+  }
+
+  /// Re-encrypts every row; returns the new recovery key.
+  Future<AppResult<String>> changePassphrase(String next) async {
+    final r = await _repo.changePassphrase(next);
+    if (r.isOk) {
+      await _remember(ref.read(appSettingsProvider).rememberVault);
+      touch();
+    }
+    return r;
+  }
+
+  Future<AppFailure?> _afterUnlock(Future<AppResult<void>> unlock) async {
+    final r = await unlock;
     if (r case Err(:final error)) return error;
+    await _remember(ref.read(appSettingsProvider).rememberVault);
     touch();
     return null;
+  }
+
+  /// Keeps the derived key (as a recovery key) in the keyring, or forgets it.
+  Future<void> _remember(bool on) async {
+    if (!on) return _keyring.delete(SecureKeys.vaultKey);
+    if (!_repo.isUnlocked) return;
+    final key = (await _repo.recoveryKey()).valueOrNull;
+    if (key != null) await _keyring.write(SecureKeys.vaultKey, key);
+  }
+
+  Future<void> _unlockRemembered() async {
+    await ref.read(appSettingsProvider.notifier).restored;
+    if (!ref.mounted || !ref.read(appSettingsProvider).rememberVault) return;
+    final key = await _keyring.read(SecureKeys.vaultKey);
+    if (key == null || !ref.mounted) return;
+    final r = await _repo.unlockWithRecoveryKey(key);
+    if (!ref.mounted) return;
+    if (r.isOk) {
+      touch();
+    } else {
+      await _keyring.delete(SecureKeys.vaultKey); // stale (passphrase changed elsewhere)
+    }
   }
 
   /// Resets the idle timer (any vault interaction counts).
@@ -82,3 +134,16 @@ class SecretClipboard {
 }
 
 final secretClipboardProvider = Provider<SecretClipboard>(SecretClipboard.new);
+
+/// Text of the recovery-key file.
+String recoveryKeyFile(String key) =>
+    '''WorkPulse vault recovery key
+============================
+
+$key
+
+This key unlocks your WorkPulse vault without the passphrase.
+Keep it somewhere safe and offline. Anyone with this key and access to your
+Google account can read every secret in the vault.
+Changing the passphrase makes this key stop working: save the new one.
+''';
