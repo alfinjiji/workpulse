@@ -109,4 +109,18 @@ void main() {
     final tabs = c.read(terminalTabsProvider).tabs;
     expect(tabs.single.title, 'nestofar-app-1');
   });
+
+  testWidgets('workspace roots can be added and shown in the header', (tester) async {
+    await pumpApp(tester);
+    await openLocal(tester);
+    await tester.tap(find.text('Add workspace root'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.enterText(find.byKey(const Key('workspace-root-input')), '~/code/');
+    await tester.pump();
+    await tester.tap(find.text('Add'));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Workspace roots: ~/projects, ~/work, ~/code ·'), findsOneWidget);
+  });
 }

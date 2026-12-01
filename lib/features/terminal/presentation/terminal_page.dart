@@ -177,7 +177,7 @@ class _NewSessionButton extends ConsumerWidget {
     final running = state is SwitchActive ? state.project : null;
     final containers = running == null
         ? const <ContainerInfo>[]
-        : (ref.watch(containersProvider(running.id)).value ?? const <ContainerInfo>[])
+        : (ref.watch(containersProvider(running.composeProject)).value ?? const <ContainerInfo>[])
               .where((c) => c.isRunning)
               .toList();
     final controller = ref.read(terminalTabsProvider.notifier);
@@ -312,7 +312,7 @@ class _SidePanel extends ConsumerWidget {
     final running = state is SwitchActive ? state.project : null;
     final containers = running == null
         ? const <ContainerInfo>[]
-        : ref.watch(containersProvider(running.id)).value ?? const <ContainerInfo>[];
+        : ref.watch(containersProvider(running.composeProject)).value ?? const <ContainerInfo>[];
 
     Widget title(String t) => Padding(
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),

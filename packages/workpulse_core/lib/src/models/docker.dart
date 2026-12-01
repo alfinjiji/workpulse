@@ -3,6 +3,9 @@ import 'package:meta/meta.dart';
 import '../failures.dart';
 import 'project.dart';
 
+/// Whether WorkPulse can talk to the Docker daemon.
+enum DockerAccess { ok, notRunning, noPermission }
+
 enum ContainerState { running, restarting, paused, created, exited, dead }
 
 enum ContainerHealth { none, starting, healthy, unhealthy }

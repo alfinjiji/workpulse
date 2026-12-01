@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
@@ -5,9 +7,15 @@ import 'package:http/http.dart' as http;
 
 import '../features/auth/data/github_auth.dart';
 import '../features/board/data/github_board_repo.dart';
+import '../features/docker/data/autostart_file.dart';
+import '../features/docker/data/compose_runner.dart';
+import '../features/docker/data/engine_client.dart';
 import '../features/projects/data/github_project_registry.dart';
+import '../features/projects/data/local_project_registry.dart';
+import '../features/projects/data/workspace_scanner.dart';
 import '../features/pulls/data/github_pull_repo.dart';
 import 'app_settings.dart';
+import 'db/db_runtime_store.dart';
 import 'github/api_cache.dart';
 import 'github/github_client.dart';
 import 'sync/db_outbox_store.dart';
@@ -88,8 +96,21 @@ final githubRegistryProvider = Provider<GitHubProjectRegistry?>(
       : GitHubProjectRegistry(ref.watch(settingsStoreProvider), ref.watch(githubClientProvider)),
 );
 
+/// Linked repos joined with their local folders, when not in demo mode.
+final localRegistryProvider = Provider<LocalProjectRegistry?>((ref) {
+  final github = ref.watch(githubRegistryProvider);
+  if (github == null) return null;
+  final registry = LocalProjectRegistry(
+    github,
+    WorkspaceScanner(),
+    () => ref.read(appSettingsProvider).workspaceRoots,
+  );
+  ref.listen(appSettingsProvider.select((s) => s.workspaceRoots), (_, _) => registry.rescan());
+  return registry;
+});
+
 final projectRegistryProvider = Provider<ProjectRegistry>(
-  (ref) => ref.watch(githubRegistryProvider) ?? FakeProjectRegistry(),
+  (ref) => ref.watch(localRegistryProvider) ?? FakeProjectRegistry(),
 );
 
 Future<Project?> _projectById(Ref ref, String id) async {
@@ -129,27 +150,116 @@ final pullRepoProvider = Provider<PullRepo>(
 );
 
 final _fakeDockerProvider = Provider<FakeDockerEngine>(
-  (ref) => FakeDockerEngine(
-    latency: ref.watch(demoLatencyProvider),
-    running: ref.watch(githubDemoProvider) ? const {'nestofar'} : const {},
-  ),
+  (ref) => FakeDockerEngine(latency: ref.watch(demoLatencyProvider)),
 );
-
-final dockerEngineProvider = Provider<DockerEngine>((ref) => ref.watch(_fakeDockerProvider));
 
 final _fakeComposeProvider = Provider<FakeComposeRunner>(
   (ref) => FakeComposeRunner(ref.watch(_fakeDockerProvider), latency: ref.watch(demoLatencyProvider)),
 );
 
-final composeRunnerProvider = Provider<ComposeRunner>((ref) => ref.watch(_fakeComposeProvider));
+final dockerEngineProvider = Provider<DockerEngine>((ref) {
+  if (ref.watch(githubDemoProvider)) return ref.watch(_fakeDockerProvider);
+  final engine = DockerEngineClient();
+  ref.onDispose(engine.close);
+  return engine;
+});
 
-final projectSwitcherProvider = Provider<ProjectSwitcher>(
-  (ref) => FakeProjectSwitcher(
-    ref.watch(_fakeComposeProvider),
-    latency: ref.watch(demoLatencyProvider),
-    active: ref.watch(githubDemoProvider) ? Seed.nestofar : null,
+/// Whether the Docker socket answers (and the user may use it).
+final dockerAccessProvider = FutureProvider<DockerAccess>((ref) async {
+  final engine = ref.watch(dockerEngineProvider);
+  return engine is DockerEngineClient ? engine.access() : DockerAccess.ok;
+});
+
+final composeRunnerProvider = Provider<ComposeRunner>(
+  (ref) => ref.watch(githubDemoProvider) ? ref.watch(_fakeComposeProvider) : DockerComposeRunner(),
+);
+
+/// Compose projects with running containers (ours and strays).
+final runningStacksProvider = StreamProvider<Set<String>>(
+  (ref) => ref.watch(dockerEngineProvider).watchRunningProjects(),
+);
+
+/// Compose folders found under the workspace roots (none in demo mode).
+final workspacesProvider = StreamProvider<List<LocalWorkspace>>(
+  (ref) => ref.watch(localRegistryProvider)?.watchWorkspaces() ?? Stream.value(const []),
+);
+
+/// Compose folders whose `origin` is not a linked repo.
+final unlinkedWorkspacesProvider = Provider<List<LocalWorkspace>>(
+  (ref) => LocalProjectRegistry.unlinked(
+    ref.watch(projectsProvider).value ?? const [],
+    ref.watch(workspacesProvider).value ?? const [],
   ),
 );
+
+/// The last lines `docker compose` printed, for the log panel.
+class ComposeLog extends Notifier<List<String>> {
+  static const keep = 300;
+
+  @override
+  List<String> build() {
+    final sub = ref.watch(composeRunnerProvider).output.listen((line) {
+      final next = [...state, line];
+      state = next.length > keep ? next.sublist(next.length - keep) : next;
+    });
+    ref.onDispose(sub.cancel);
+    return const [];
+  }
+
+  void clear() => state = const [];
+}
+
+final composeLogProvider = NotifierProvider<ComposeLog, List<String>>(ComposeLog.new);
+
+final runtimeStoreProvider = Provider<RuntimeStore>((ref) => DbRuntimeStore(ref.watch(databaseProvider)));
+
+final projectSwitcherProvider = Provider<ProjectSwitcher>((ref) {
+  if (ref.watch(githubDemoProvider)) {
+    return FakeProjectSwitcher(
+      ref.watch(_fakeComposeProvider),
+      latency: ref.watch(demoLatencyProvider),
+      active: Seed.nestofar,
+    );
+  }
+  final registry = ref.watch(projectRegistryProvider);
+  final service = ProjectSwitchService(
+    compose: ref.watch(composeRunnerProvider),
+    engine: ref.watch(dockerEngineProvider),
+    store: ref.watch(runtimeStoreProvider),
+    projects: () => registry.watchProjects().first,
+    startTimeout: () => Duration(seconds: ref.read(appSettingsProvider).startTimeoutSeconds),
+  );
+  // Finish or roll back a switch the last run did not complete.
+  unawaited(service.recover());
+  return service;
+});
+
+/// True when the session was started by the login autostart entry.
+final launchedAtLoginProvider = Provider<bool>((_) => false);
+
+/// Keeps the autostart entry in step with Settings → Start WorkPulse on login.
+final autostartSyncProvider = Provider<void>((ref) {
+  if (ref.watch(githubDemoProvider)) return;
+  final file = AutostartFile();
+  unawaited(
+    ref.read(appSettingsProvider.notifier).restored.then((_) {
+      if (ref.mounted) unawaited(file.set(ref.read(appSettingsProvider).startOnLogin));
+    }),
+  );
+  ref.listen(appSettingsProvider.select((s) => s.startOnLogin), (_, on) => file.set(on));
+});
+
+/// After a login autostart: the last project to bring back up, if nothing runs.
+final autostartProjectProvider = FutureProvider<Project?>((ref) async {
+  if (!ref.watch(launchedAtLoginProvider)) return null;
+  await ref.read(appSettingsProvider.notifier).restored;
+  if (!ref.read(appSettingsProvider).startOnLogin) return null;
+  final switcher = ref.watch(projectSwitcherProvider);
+  if (switcher is! ProjectSwitchService) return null;
+  await switcher.ready;
+  if (switcher.current is! SwitchIdle) return null;
+  return switcher.lastProject();
+});
 
 final terminalLauncherProvider = Provider<TerminalLauncher>((_) => FakeTerminalLauncher());
 

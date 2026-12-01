@@ -1,0 +1,200 @@
+import 'dart:convert';
+
+import 'package:test/test.dart';
+import 'package:workpulse_core/workpulse_core.dart';
+
+const a = Project(id: 'alpha', name: 'alpha', localPath: '/w/alpha', composeFile: '/w/alpha/compose.yaml');
+const b = Project(id: 'beta', name: 'beta', localPath: '/w/beta', composeFile: '/w/beta/compose.yaml');
+const noStack = Project(id: 'gamma', name: 'gamma');
+
+/// Compose runner over [FakeDockerEngine] that can fail or leave a stack half up.
+class _Compose implements ComposeRunner {
+  _Compose(this.engine);
+  final FakeDockerEngine engine;
+  final calls = <String>[];
+  final failDown = <String>{};
+  final failUp = <String>{};
+
+  /// `up` succeeds but the containers never reach running.
+  final stuck = <String>{};
+
+  @override
+  Stream<String> get output => const Stream.empty();
+
+  @override
+  Future<AppResult<void>> up(Project p) async {
+    calls.add('up ${p.id}');
+    if (failUp.contains(p.id)) return const Err(DockerFailure('up failed'));
+    if (!stuck.contains(p.id)) engine.setProjectRunning(p.composeProject, true);
+    return const Ok(null);
+  }
+
+  @override
+  Future<AppResult<void>> down(Project p) async {
+    calls.add('down ${p.id}');
+    if (failDown.contains(p.id)) return const Err(DockerFailure('down failed'));
+    engine.setProjectRunning(p.composeProject, false);
+    return const Ok(null);
+  }
+}
+
+FakeDockerEngine _engine({Set<String> running = const {}}) {
+  final e = FakeDockerEngine(running: const {});
+  // One container per project; `setProjectRunning` flips its state.
+  for (final p in [a, b]) {
+    e.seed(p.composeProject, [
+      ContainerInfo(
+        id: '${p.id}-1',
+        name: '${p.id}-app-1',
+        service: 'app',
+        image: 'busybox',
+        project: p.composeProject,
+        state: ContainerState.exited,
+      ),
+    ]);
+    if (running.contains(p.id)) e.setProjectRunning(p.composeProject, true);
+  }
+  return e;
+}
+
+void main() {
+  late FakeDockerEngine engine;
+  late _Compose compose;
+  late FakeRuntimeStore store;
+  late ProjectSwitchService svc;
+
+  ProjectSwitchService make({
+    Set<String> running = const {},
+    List<Project> projects = const [a, b, noStack],
+  }) {
+    engine = _engine(running: running);
+    compose = _Compose(engine);
+    return svc = ProjectSwitchService(
+      compose: compose,
+      engine: engine,
+      store: store,
+      projects: () async => projects,
+      startTimeout: () => const Duration(milliseconds: 50),
+    );
+  }
+
+  Future<Set<String>> running() => engine.watchRunningProjects().first;
+
+  setUp(() => store = FakeRuntimeStore());
+
+  test('switching downs the old stack before the new one comes up', () async {
+    make();
+    expect(await svc.activate(a), isA<Ok<void, AppFailure>>());
+    expect(svc.current, isA<SwitchActive>());
+    await svc.activate(b);
+    expect(compose.calls, ['up alpha', 'down alpha', 'up beta']);
+    expect(await running(), {'beta'});
+    expect(store.values, {ProjectSwitchService.activeKey: 'beta', ProjectSwitchService.lastKey: 'beta'});
+  });
+
+  test('a second switch while one runs is rejected', () async {
+    make();
+    final first = svc.activate(a);
+    expect((await svc.activate(b)).errorOrNull, isA<ConflictFailure>());
+    await first;
+  });
+
+  test('a project without a compose file is refused', () async {
+    make();
+    expect((await svc.activate(noStack)).errorOrNull, isA<NotFoundFailure>());
+    expect(compose.calls, isEmpty);
+  });
+
+  test('a failed down marks the old project failed and never starts the new one', () async {
+    make();
+    await svc.activate(a);
+    compose.failDown.add('alpha');
+    expect((await svc.activate(b)).errorOrNull, isA<DockerFailure>());
+    expect(compose.calls, isNot(contains('up beta')));
+    expect((svc.current as SwitchFailed).project, a);
+    expect(store.values.containsKey(ProjectSwitchService.switchKey), isFalse);
+  });
+
+  test('a failed up is reported and the next switch still downs that stack', () async {
+    make();
+    compose.failUp.add('alpha');
+    expect((await svc.activate(a)).errorOrNull, isA<DockerFailure>());
+    expect((svc.current as SwitchFailed).project, a);
+    await svc.activate(b);
+    expect(compose.calls, ['up alpha', 'down alpha', 'up beta']);
+  });
+
+  test('containers that never all run time out as failed', () async {
+    make();
+    compose.stuck.add('alpha');
+    final r = await svc.activate(a);
+    expect(r.errorOrNull, isA<DockerFailure>());
+    expect(svc.current, isA<SwitchFailed>());
+  });
+
+  test('stopActive downs the stack and goes idle', () async {
+    make();
+    await svc.activate(a);
+    await svc.stopActive();
+    expect(svc.current, isA<SwitchIdle>());
+    expect(await running(), isEmpty);
+    expect(store.values[ProjectSwitchService.lastKey], 'alpha');
+  });
+
+  test('stopOthers stops every stack except the active one', () async {
+    make(running: {'beta'});
+    await svc.activate(a);
+    await svc.stopOthers();
+    expect(await running(), {'alpha'});
+  });
+
+  group('recover', () {
+    test('picks up a stack that is still running', () async {
+      store.values[ProjectSwitchService.activeKey] = 'alpha';
+      make(running: {'alpha'});
+      await svc.recover();
+      expect((svc.current as SwitchActive).project, a);
+    });
+
+    test('forgets an active project whose stack is gone', () async {
+      store.values[ProjectSwitchService.activeKey] = 'alpha';
+      make();
+      await svc.recover();
+      expect(svc.current, isA<SwitchIdle>());
+      expect(store.values, isEmpty);
+    });
+
+    test('finishes a switch killed before the old stack went down', () async {
+      store.values[ProjectSwitchService.switchKey] = jsonEncode({'from': 'alpha', 'to': 'beta'});
+      make(running: {'alpha'});
+      await svc.recover();
+      expect(compose.calls, ['down alpha', 'up beta']);
+      expect(await running(), {'beta'});
+      expect(store.values.containsKey(ProjectSwitchService.switchKey), isFalse);
+    });
+
+    test('finishes a switch killed between down and up', () async {
+      store.values[ProjectSwitchService.switchKey] = jsonEncode({'from': 'alpha', 'to': 'beta'});
+      make();
+      await svc.recover();
+      expect(await running(), {'beta'});
+      expect((svc.current as SwitchActive).project, b);
+    });
+
+    test('rolls back to the old project when the target is gone', () async {
+      store.values[ProjectSwitchService.switchKey] = jsonEncode({'from': 'alpha', 'to': 'beta'});
+      make(projects: const [a]);
+      await svc.recover();
+      expect(compose.calls, ['up alpha']);
+      expect((svc.current as SwitchActive).project, a);
+    });
+
+    test('drops an unreadable marker', () async {
+      store.values[ProjectSwitchService.switchKey] = 'not json';
+      make();
+      await svc.recover();
+      expect(svc.current, isA<SwitchIdle>());
+      expect(store.values, isEmpty);
+    });
+  });
+}

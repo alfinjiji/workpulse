@@ -44,7 +44,7 @@ class _UsagePageState extends ConsumerState<UsagePage> {
     final containers =
         running == null
               ? const <ContainerInfo>[]
-              : (ref.watch(containersProvider(running.id)).value ?? const <ContainerInfo>[])
+              : (ref.watch(containersProvider(running.composeProject)).value ?? const <ContainerInfo>[])
                     .where((c) => c.isRunning)
                     .toList()
           ..sort((a, b) => b.memoryBytes.compareTo(a.memoryBytes));
