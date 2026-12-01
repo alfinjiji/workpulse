@@ -7,6 +7,7 @@ import 'package:workpulse/core/providers.dart';
 import 'package:workpulse/core/router/router.dart';
 import 'package:workpulse/core/router/routes.dart';
 import 'package:workpulse/core/settings_store.dart';
+import 'package:workpulse/features/update/presentation/update_controller.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../helpers/pump_app.dart';
@@ -141,7 +142,7 @@ void main() {
   });
 
   group('Update', () {
-    testWidgets('download → verified → restart', (tester) async {
+    testWidgets('download → verified → installed → restart', (tester) async {
       final updater = FakeUpdater();
       await pumpApp(tester, overrides: [updaterProvider.overrideWithValue(updater)]);
       await tester.tap(find.text('Install'));
@@ -149,26 +150,44 @@ void main() {
       expect(find.text('WorkPulse 1.2.0'), findsOneWidget);
       expect(find.text('Sticky board due dates'), findsOneWidget); // release notes rendered
       await tester.tap(find.text('Download and install'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pumpAndSettle();
-      expect(find.text('Downloaded and checksum verified'), findsOneWidget);
-      await tester.tap(find.text('Restart now'));
-      await tester.pumpAndSettle();
+      // Installed in place: it runs next launch even without a restart.
       expect(updater.installed, isTrue);
+      expect(updater.restarted, isFalse);
+      expect(find.textContaining('Version 1.2.0 is installed (checksum verified)'), findsOneWidget);
+      expect(find.text('Version 1.2.0 is installed. Restart to use it.'), findsOneWidget); // sidebar
+      await tester.tap(find.text('Restart now').first);
+      await tester.pumpAndSettle();
       expect(updater.restarted, isTrue);
     });
 
-    testWidgets('install on next launch installs without restarting', (tester) async {
+    testWidgets('auto-update installs a found release in the background', (tester) async {
       final updater = FakeUpdater();
-      await pumpApp(tester, overrides: [updaterProvider.overrideWithValue(updater)]);
-      await tester.tap(find.text('Install'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Download and install'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Install on next launch'));
+      await pumpApp(
+        tester,
+        overrides: [updaterProvider.overrideWithValue(updater), autoUpdateProvider.overrideWithValue(true)],
+      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pumpAndSettle();
       expect(updater.installed, isTrue);
       expect(updater.restarted, isFalse);
-      expect(find.text('Installs the next time WorkPulse starts.'), findsOneWidget);
+      expect(find.text('Version 1.2.0 is installed. Restart to use it.'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Restart now'));
+      await tester.pumpAndSettle();
+      expect(updater.restarted, isTrue);
+    });
+
+    testWidgets('auto-update leaves .deb installs alone', (tester) async {
+      final updater = FakeUpdater()..installKind = InstallKind.deb;
+      await pumpApp(
+        tester,
+        overrides: [updaterProvider.overrideWithValue(updater), autoUpdateProvider.overrideWithValue(true)],
+      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+      expect(updater.installed, isFalse);
+      expect(find.text('Version 1.2.0 is available. You have 1.1.3.'), findsOneWidget);
     });
 
     testWidgets('.deb installs open the download instead', (tester) async {

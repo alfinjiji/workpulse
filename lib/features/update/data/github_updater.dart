@@ -202,6 +202,13 @@ class GitHubUpdater implements Updater {
     if (restart) await _relaunch(target);
   }
 
+  @override
+  Future<void> restart() async {
+    final target = _appImage;
+    if (target == null) throw const UnknownFailure('Only the AppImage restarts into an update');
+    await _relaunch(target);
+  }
+
   static Future<void> _delete(File f) async {
     try {
       await f.delete();
