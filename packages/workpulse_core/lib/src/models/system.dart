@@ -11,6 +11,7 @@ class ResourceSnapshot {
     required this.diskUsed,
     required this.diskDocker,
     required this.at,
+    this.diskMount = '/',
   });
   final int memTotal;
   final int memUsed;
@@ -19,6 +20,9 @@ class ResourceSnapshot {
   final int diskUsed;
   final int diskDocker;
   final DateTime at;
+
+  /// The filesystem the disk figures are for (the one holding Docker's data).
+  final String diskMount;
 
   double get memDockerFraction => memTotal == 0 ? 0 : memDocker / memTotal;
   double get memOtherFraction => memTotal == 0 ? 0 : (memUsed - memDocker) / memTotal;

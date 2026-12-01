@@ -13,6 +13,7 @@ import '../models/servers.dart';
 import '../models/system.dart';
 import '../models/vault.dart';
 import '../sync/board_sync.dart';
+import '../sync/outbox.dart';
 import '../ports/ports.dart';
 import '../result.dart';
 import 'seed.dart';
@@ -163,6 +164,9 @@ class FakeGitHubBoardRepo implements GitHubBoardRepo {
   @override
   Stream<SyncConflict> conflicts() => _conflicts.stream;
 
+  @override
+  Stream<OutboxOp> syncFailures() => const Stream.empty();
+
   Future<AppResult<BoardItem>> _create(String projectId, NewTask task, {required bool draft}) async {
     if (task.title.trim().isEmpty) return const Err(UnknownFailure('A title is required'));
     await Future<void>.delayed(latency);
@@ -284,6 +288,28 @@ class FakeDockerEngine implements DockerEngine {
   static const _gb = 1024 * 1024 * 1024;
   static const _mb = 1024 * 1024;
   final _pruned = <PruneTarget>{};
+  final _volumes = <VolumeUsage>[
+    VolumeUsage(name: 'core-be_pgdata', size: (4.9 * _gb).round(), refCount: 1, project: 'core-be'),
+    VolumeUsage(name: 'nestofar_pgdata', size: (2.4 * _gb).round(), refCount: 1, project: 'nestofar'),
+    VolumeUsage(name: 'nestofar_redis', size: (0.8 * _gb).round(), refCount: 0, project: 'nestofar'),
+    VolumeUsage(
+      name: 'expense-tracker_db',
+      size: (1.1 * _gb).round(),
+      refCount: 0,
+      project: 'expense-tracker',
+    ),
+    VolumeUsage(name: '3f9c1e0b7a52d8e4', size: (0.4 * _gb).round(), refCount: 0),
+  ];
+
+  @override
+  Future<AppResult<void>> removeVolume(String name) async {
+    await Future<void>.delayed(latency);
+    final v = _volumes.where((v) => v.name == name).firstOrNull;
+    if (v == null) return const Err(NotFoundFailure('No such volume'));
+    if (!v.orphaned) return Err(DockerFailure('Volume $name is in use by a container'));
+    _volumes.remove(v);
+    return const Ok(null);
+  }
 
   @override
   Future<DiskUsage> systemDf() async {
@@ -297,9 +323,10 @@ class FakeDockerEngine implements DockerEngine {
       unusedImages: images ? 0 : 6,
       buildCache: cache ? 0 : (6.1 * _gb).round(),
       buildCacheReclaimable: cache ? 0 : (6.1 * _gb).round(),
-      volumes: (9.8 * _gb).round(),
-      volumesReclaimable: (2.3 * _gb).round(),
-      orphanedVolumes: 3,
+      volumes: _volumes.fold(0, (n, v) => n + v.size),
+      volumesReclaimable: _volumes.where((v) => v.orphaned).fold(0, (n, v) => n + v.size),
+      orphanedVolumes: _volumes.where((v) => v.orphaned).length,
+      volumeList: List.unmodifiable(_volumes),
       containers: stopped ? 500 * _mb : 700 * _mb,
       containersReclaimable: stopped ? 0 : 200 * _mb,
       stoppedContainers: stopped ? 0 : 2,

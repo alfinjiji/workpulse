@@ -114,6 +114,29 @@ void main() {
       expect(find.text('Freed 14.5 GB'), findsOneWidget);
       expect(find.text('Clean up safe items · 0 B'), findsOneWidget);
     });
+
+    testWidgets('volumes are reviewed one by one; in-use ones are kept', (tester) async {
+      await pumpApp(tester);
+      await tester.tap(find.byKey(const Key('sidebar.resources')));
+      await tester.pumpAndSettle();
+      expect(find.text('2.3 GB · 3 orphaned'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('usage.reviewVolumes')));
+      await tester.tap(find.byKey(const Key('usage.reviewVolumes')));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('In use'), findsNWidgets(2));
+      expect(find.byKey(const Key('volume.core-be_pgdata.remove')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('volume.nestofar_redis.remove')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('volume.nestofar_redis.confirm')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('volume.nestofar_redis')), findsNothing);
+      expect(find.text('Freed 819.2 MB'), findsOneWidget);
+
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.text('1.5 GB · 2 orphaned'), findsOneWidget);
+    });
   });
 
   group('Update', () {

@@ -11,6 +11,7 @@ import '../models/servers.dart';
 import '../models/system.dart';
 import '../models/vault.dart';
 import '../sync/board_sync.dart';
+import '../sync/outbox.dart';
 
 /// Sign in with GitHub (OAuth device flow, or a personal access token).
 abstract interface class GitHubAuth {
@@ -57,6 +58,9 @@ abstract interface class GitHubBoardRepo {
 
   /// A queued change was dropped because GitHub's copy was newer.
   Stream<SyncConflict> conflicts();
+
+  /// A queued change gave up after its automatic retries (waits for Retry).
+  Stream<OutboxOp> syncFailures();
 }
 
 abstract interface class PullRepo {
@@ -82,6 +86,9 @@ abstract interface class DockerEngine {
 
   /// Prunes unused images, build cache and stopped containers. Returns bytes freed.
   Future<AppResult<int>> pruneSafe();
+
+  /// Removes one volume (reviewed by the user). Fails while a container uses it.
+  Future<AppResult<void>> removeVolume(String name);
 }
 
 abstract interface class ComposeRunner {

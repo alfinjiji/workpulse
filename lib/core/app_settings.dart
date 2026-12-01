@@ -55,12 +55,13 @@ class AppSettings {
 
   /// Whether [hour] (0–23) falls inside the do-not-disturb window, which may
   /// wrap past midnight (e.g. 22 → 8).
-  bool inDnd(int hour) {
-    if (!dnd || dndFromHour == dndToHour) return false;
-    return dndFromHour < dndToHour
-        ? hour >= dndFromHour && hour < dndToHour
-        : hour >= dndFromHour || hour < dndToHour;
-  }
+  bool inDnd(int hour) => notificationPolicy.dnd.contains(hour);
+
+  /// Category toggles and do-not-disturb hours, for the notification center.
+  NotificationPolicy get notificationPolicy => NotificationPolicy(
+    enabled: notify,
+    dnd: DndWindow(on: dnd, fromHour: dndFromHour, toHour: dndToHour),
+  );
 
   AppSettings copyWith({
     bool? confirmProd,

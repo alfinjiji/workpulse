@@ -4,6 +4,7 @@ import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
+import 'volumes_dialog.dart';
 
 final diskUsageProvider = FutureProvider<DiskUsage>((ref) => ref.watch(dockerEngineProvider).systemDf());
 
@@ -91,7 +92,7 @@ class _UsagePageState extends ConsumerState<UsagePage> {
                 _Card(
                   title: 'Disk',
                   headline:
-                      '/  ${formatBytes(snap.diskUsed, decimals: 0)} of ${formatBytes(snap.diskTotal, decimals: 0)}',
+                      '${snap.diskMount}  ${formatBytes(snap.diskUsed, decimals: 0)} of ${formatBytes(snap.diskTotal, decimals: 0)}',
                   docker: snap.diskDocker,
                   other: snap.diskUsed - snap.diskDocker,
                   total: snap.diskTotal,
@@ -140,9 +141,18 @@ class _UsagePageState extends ConsumerState<UsagePage> {
                 'Volumes',
                 formatBytes(df.volumes),
                 '${formatBytes(df.volumesReclaimable)} · ${df.orphanedVolumes} orphaned',
-                const Tooltip(
-                  message: 'Reviewing volumes one by one arrives with task 14',
-                  child: OutlinedButton(onPressed: null, child: Text('Review volumes…')),
+                OutlinedButton(
+                  key: const Key('usage.reviewVolumes'),
+                  onPressed: df.volumeList.isEmpty
+                      ? null
+                      : () async {
+                          await showDialog<void>(
+                            context: context,
+                            builder: (_) => VolumesDialog(volumes: df.volumeList),
+                          );
+                          if (mounted) ref.invalidate(diskUsageProvider);
+                        },
+                  child: const Text('Review volumes…'),
                 ),
               ],
               [

@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/docker/presentation/autostart_toast.dart';
+import '../../features/notifications/data/desktop_notifier.dart';
+import '../../features/notifications/presentation/notification_actions.dart';
 import '../../features/terminal/presentation/close_sessions_dialog.dart';
 import '../providers.dart';
 import 'window_controls.dart';
@@ -35,6 +39,8 @@ class _AppShellState extends ConsumerState<AppShell> {
       },
     );
     ref.read(autostartSyncProvider);
+    ref.read(notificationSourcesProvider);
+    _taps = ref.read(desktopNotifierProvider)?.taps.listen(_onDesktopTap);
     _window = ref.read(windowControlsProvider)..closeGuard = () => confirmEndSessions(context, ref);
     ref.listenManual(autostartProjectProvider, (_, next) {
       final project = next.value;
@@ -43,9 +49,20 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 
   late final WindowControls _window;
+  StreamSubscription<Object?>? _taps;
+
+  /// A desktop pop-up (or one of its buttons) was clicked.
+  Future<void> _onDesktopTap(NotificationTap tap) async {
+    unawaited(_window.focus());
+    final list = await ref.read(notificationCenterProvider).watch().first;
+    final n = list.where((n) => n.id == tap.notificationId).firstOrNull;
+    if (n == null || !mounted) return;
+    await runNotificationAction(context, ref, n, tap.actionId);
+  }
 
   @override
   void dispose() {
+    unawaited(_taps?.cancel());
     _window.closeGuard = null;
     _lifecycle.dispose();
     super.dispose();

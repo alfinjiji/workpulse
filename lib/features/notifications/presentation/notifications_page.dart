@@ -8,6 +8,7 @@ import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import '../../settings/presentation/settings_page.dart';
+import 'notification_actions.dart';
 
 enum NotificationFilter {
   all('All', null),
@@ -39,21 +40,7 @@ class NotificationsPage extends ConsumerStatefulWidget {
 class _NotificationsPageState extends ConsumerState<NotificationsPage> {
   NotificationFilter _filter = NotificationFilter.all;
 
-  Future<void> _act(AppNotification n, NotificationAction a) async {
-    await ref.read(notificationCenterProvider).markRead(n.id);
-    if (!mounted) return;
-    switch (a.id) {
-      case 'open-pr':
-        context.go(AppRoute.pulls.path);
-      case 'logs':
-        context.go(AppRoute.local.path);
-      case 'retry':
-        if (n.projectId != null) ref.read(selectedProjectProvider.notifier).select(n.projectId!);
-        context.go(AppRoute.board.path);
-      case 'restart':
-        context.go(AppRoute.local.path);
-    }
-  }
+  Future<void> _act(AppNotification n, NotificationAction a) => runNotificationAction(context, ref, n, a.id);
 
   @override
   Widget build(BuildContext context) {

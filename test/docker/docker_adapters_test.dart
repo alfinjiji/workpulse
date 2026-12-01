@@ -76,6 +76,46 @@ void main() {
       expect(e.project, 'shop');
       expect(parseEvent({'Action': 'health_status: unhealthy'})!.kind, DockerEventKind.healthUnhealthy);
       expect(parseEvent({'Action': 'exec_start: sh'}), isNull);
+      final kill = parseEvent({
+        'Action': 'kill',
+        'Actor': {
+          'ID': 'abc',
+          'Attributes': {'signal': '15'},
+        },
+      })!;
+      expect(kill.kind, DockerEventKind.kill);
+      expect(kill.signal, 15);
+      expect(
+        parseEvent({
+          'Action': 'kill',
+          'Actor': {
+            'Attributes': {'signal': 'SIGKILL'},
+          },
+        })!.signal,
+        9,
+      );
+    });
+
+    test('container memory leaves out page cache (cgroup v1 and v2)', () {
+      expect(
+        memoryOf({
+          'memory_stats': {
+            'usage': 1000,
+            'stats': {'inactive_file': 200},
+          },
+        }),
+        800,
+      );
+      expect(
+        memoryOf({
+          'memory_stats': {
+            'usage': 1000,
+            'stats': {'total_inactive_file': 300},
+          },
+        }),
+        700,
+      );
+      expect(memoryOf(const {}), 0);
     });
 
     test('system df', () {
@@ -94,10 +134,12 @@ void main() {
         ],
         'Volumes': [
           {
+            'Name': 'shop_db',
             'UsageData': {'Size': 30, 'RefCount': 0},
             'Labels': {'com.docker.compose.project': 'shop'},
           },
           {
+            'Name': 'cache',
             'UsageData': {'Size': -1, 'RefCount': 1},
           },
         ],
@@ -115,6 +157,10 @@ void main() {
       expect(d.orphanedVolumes, 1);
       expect(d.buildCacheReclaimable, 7);
       expect(d.byProject['shop']!.total, 80);
+      expect(d.volumeList.map((v) => (v.name, v.size, v.orphaned, v.project)), [
+        ('shop_db', 30, true, 'shop'),
+        ('cache', 0, false, null),
+      ]);
     });
 
     test('log demuxer joins frames split across chunks', () async {
