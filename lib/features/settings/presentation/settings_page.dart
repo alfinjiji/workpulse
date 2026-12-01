@@ -592,7 +592,8 @@ class _Updates extends ConsumerWidget {
             SettingsRow(
               title: 'Current version',
               subtitle: switch (release) {
-                AsyncError() => "$current · couldn't reach GitHub",
+                AsyncError(:final error) =>
+                  '$current · ${error is AppFailure ? error.message : "couldn't reach GitHub"}',
                 _ when latest == null && release.hasValue => '$current · up to date',
                 _ => current,
               },

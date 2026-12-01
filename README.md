@@ -35,6 +35,10 @@ Builds are on [Releases](https://github.com/alfinjiji/workpulse/releases)
 the `.deb` to install through apt. Replace `1.0.0` below with the version you
 download.
 
+The repository is private, so downloads need your GitHub login: use the
+browser while signed in, or the GitHub CLI (`gh auth login` once). Plain
+`wget`/`curl` get 404.
+
 ### AppImage (updates itself)
 
 1. Install FUSE 2, which AppImages need. On Ubuntu 24.04:
@@ -50,11 +54,11 @@ download.
 
    ```bash
    mkdir -p ~/Applications && cd ~/Applications
-   wget https://github.com/alfinjiji/workpulse/releases/download/v1.0.0/workpulse-1.0.0-x86_64.AppImage
-   wget https://github.com/alfinjiji/workpulse/releases/download/v1.0.0/SHA256SUMS
+   gh release download v1.0.0 -R alfinjiji/workpulse -p '*.AppImage' -p SHA256SUMS
    ```
 
-3. Check the download, make it executable, and start it:
+3. Check the download, make it executable, and start it once from the
+   terminal:
 
    ```bash
    sha256sum --check --ignore-missing SHA256SUMS
@@ -62,22 +66,37 @@ download.
    ./workpulse-1.0.0-x86_64.AppImage
    ```
 
+   That first start adds **WorkPulse** with its icon to the app menu
+   (`~/.local/share/applications/dev.workpulse.workpulse.desktop`); from then
+   on open it from there or pin it to the dock. If you move or rename the file,
+   start it once from its new place and the menu entry follows.
+
    Settings → Docker & startup → *Start WorkPulse on login* starts this
    AppImage when you log in.
 
-To remove it, turn off *Start WorkPulse on login*, then delete the file. Its
-data lives in `~/.local/share/dev.workpulse.workpulse` (database) and
+To remove it, turn off *Start WorkPulse on login*, delete the file, and remove
+the menu entry and icons:
+
+```bash
+rm ~/.local/share/applications/dev.workpulse.workpulse.desktop
+rm ~/.local/share/icons/hicolor/*/apps/dev.workpulse.workpulse.*
+```
+
+Its data lives in `~/.local/share/dev.workpulse.workpulse` (database) and
 `~/.local/share/workpulse` (logs).
+
+An AppImage never appears in Ubuntu's App Center *Installed* list (that list
+only covers apt and snap packages); use the `.deb` if you want it there.
 
 ### .deb
 
 ```bash
-wget https://github.com/alfinjiji/workpulse/releases/download/v1.0.0/workpulse_1.0.0_amd64.deb
+gh release download v1.0.0 -R alfinjiji/workpulse -p '*.deb'
 sudo apt install ./workpulse_1.0.0_amd64.deb
 ```
 
 This installs to `/opt/workpulse`, puts `workpulse` on your `PATH`, and adds
-WorkPulse to the app menu. Remove it with `sudo apt remove workpulse`.
+WorkPulse with its icon to the app menu. Remove it with `sudo apt remove workpulse`.
 
 ### First run
 
@@ -97,17 +116,20 @@ WorkPulse to the app menu. Remove it with `sudo apt remove workpulse`.
   candidate (a GitHub pre-release) and sorts below its final version:
   `1.0.0-rc.1` < `1.0.0-rc.2` < `1.0.0` < `1.0.1`. Settings → Updates shows the
   version you run.
-- **Checks** happen at startup, then once a day, or with *Check now* in
-  Settings → Updates. Only published final releases count, unless you turn on
-  *Include pre-releases*.
+- **Checks** happen at startup, after you sign in, then once a day, or with
+  *Check now* in Settings → Updates. Only published final releases count,
+  unless you turn on *Include pre-releases*. Because the repository is
+  private, the app reads releases with your GitHub sign-in; signed out, it
+  says *Sign in to GitHub to check for updates*.
 - **When a newer version exists**, an Update card appears in the sidebar and
   Settings gets a dot. Dismissing the card hides it until the next version.
 - **AppImage:** *Download and install* fetches the new AppImage next to the
   running one and checks it against `SHA256SUMS`. A mismatch deletes it and
   changes nothing. Then choose *Restart now*, or *Install on next launch* to
   swap the file now and run it next time. Running containers keep running.
-- **.deb:** the app can't replace system files, so it offers *Download .deb*.
-  Install the new file with `sudo apt install ./workpulse_<version>_amd64.deb`.
+- **.deb:** the app can't replace system files, so *Download .deb* opens the
+  release page. Install the new file with
+  `sudo apt install ./workpulse_<version>_amd64.deb`.
 
 Crash reports are off by default (Settings → Updates → Send crash reports) and
 only exist in builds made with `SENTRY_DSN`; user, host name, tokens, e-mail

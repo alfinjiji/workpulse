@@ -12,12 +12,17 @@ trap 'rm -rf "$work"' EXIT
 [ -x "$bundle/workpulse" ] || { echo "No release bundle at $bundle" >&2; exit 1; }
 
 pkg="$work/workpulse"
-mkdir -p "$pkg/DEBIAN" "$pkg/opt/workpulse" "$pkg/usr/bin" \
-  "$pkg/usr/share/applications" "$pkg/usr/share/icons/hicolor/scalable/apps"
+id=dev.workpulse.workpulse
+icons="$root/packaging/icons"
+mkdir -p "$pkg/DEBIAN" "$pkg/opt/workpulse" "$pkg/usr/bin"
 cp -a "$bundle/." "$pkg/opt/workpulse/"
 ln -s /opt/workpulse/workpulse "$pkg/usr/bin/workpulse"
-cp "$root/packaging/workpulse.desktop" "$pkg/usr/share/applications/"
-cp "$root/packaging/workpulse.svg" "$pkg/usr/share/icons/hicolor/scalable/apps/"
+install -Dm644 "$root/packaging/$id.desktop" "$pkg/usr/share/applications/$id.desktop"
+install -Dm644 "$root/packaging/$id.metainfo.xml" "$pkg/usr/share/metainfo/$id.metainfo.xml"
+for size in 48 128 256 512; do
+  install -Dm644 "$icons/$id-$size.png" "$pkg/usr/share/icons/hicolor/${size}x${size}/apps/$id.png"
+done
+install -Dm644 "$icons/$id.svg" "$pkg/usr/share/icons/hicolor/scalable/apps/$id.svg"
 
 # Debian versions sort "~" below the release, so 1.0.0-rc.1 → 1.0.0~rc.1.
 cat > "$pkg/DEBIAN/control" <<CTL

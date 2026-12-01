@@ -172,7 +172,8 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
                           child: Text(switch (updater.installKind) {
                             InstallKind.appImage =>
                               'Your running containers keep running during the restart.',
-                            InstallKind.deb => 'Installed from the .deb: open the download, then install it.',
+                            InstallKind.deb =>
+                              'Installed from the .deb: download it from the release page, then install it.',
                             InstallKind.dev => 'Development build: updates are not installed.',
                           }, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
                         ),
@@ -183,7 +184,7 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
                           )
                         else
                           FilledButton(
-                            onPressed: () => ref.read(linkOpenerProvider).open(r.assetUrl ?? _releasePage(r)),
+                            onPressed: () => ref.read(linkOpenerProvider).open(_releasePage(r)),
                             child: Text(
                               updater.installKind == InstallKind.deb ? 'Download .deb' : 'Open on GitHub',
                             ),

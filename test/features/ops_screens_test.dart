@@ -188,7 +188,7 @@ void main() {
       await go(tester, 'settings');
       await tester.tap(find.byKey(const Key('settings.tab.updates')));
       await tester.pumpAndSettle();
-      expect(find.textContaining("couldn't reach GitHub"), findsOneWidget);
+      expect(find.textContaining('Network unavailable'), findsWidgets);
       c.read(routerProvider).go(AppRoute.update.path);
       await tester.pumpAndSettle();
       expect(find.text("Couldn't check for updates"), findsOneWidget);
