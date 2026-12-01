@@ -25,19 +25,33 @@ class TerminalTab {
   TabStatus status = TabStatus.connecting;
   int? exitCode;
   TerminalSession? _session;
-  StreamSubscription<Uint8List>? _sub;
+  StreamSubscription<String>? _sub;
+
+  /// When the current session was opened (a container restart after this
+  /// reconnects the tab).
+  DateTime connectedAt = DateTime.now();
 
   bool get isProd => server?.isProd ?? false;
+
+  /// Open or still connecting.
+  bool get isLive => status != TabStatus.closed;
 
   Future<void> _attach(TerminalSession session, void Function() changed) async {
     _session = session;
     status = TabStatus.open;
-    final decoder = const Utf8Decoder(allowMalformed: true);
-    _sub = session.output.listen((bytes) => terminal.write(decoder.convert(bytes)));
+    connectedAt = DateTime.now();
+    // A chunk can end mid-character; the stream decoder keeps the rest.
+    _sub = session.output
+        .cast<List<int>>()
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .listen(terminal.write);
     terminal.onOutput = (data) => session.write(Uint8List.fromList(utf8.encode(data)));
     terminal.onResize = (w, h, _, _) => session.resize(w, h);
+    // The view may already have a size: start the new session at it.
+    session.resize(terminal.viewWidth, terminal.viewHeight);
     unawaited(
       session.exitCode.then((code) {
+        if (_session != session) return; // replaced by a reconnect
         status = TabStatus.closed;
         exitCode = code;
         terminal.write('\r\n[session ended${code == 0 ? '' : ' with code $code'}]\r\n');
@@ -46,10 +60,15 @@ class TerminalTab {
     );
   }
 
-  Future<void> dispose() async {
-    await _sub?.cancel();
-    await _session?.close();
+  Future<void> _detach() async {
+    final sub = _sub, session = _session;
+    _sub = null;
+    _session = null;
+    await sub?.cancel();
+    await session?.close();
   }
+
+  Future<void> dispose() => _detach();
 }
 
 class TerminalTabsState {
@@ -68,6 +87,19 @@ class TerminalTabsController extends Notifier<TerminalTabsState> {
 
   @override
   TerminalTabsState build() {
+    // A container that (re)starts outside WorkPulse reconnects its tabs.
+    final events = ref
+        .watch(dockerEngineProvider)
+        .events()
+        .where((e) => e.kind == DockerEventKind.start || e.kind == DockerEventKind.restart)
+        .listen((e) {
+          for (final t in _live.where(
+            (t) => t.containerId == e.containerId && t.connectedAt.isBefore(e.at),
+          )) {
+            unawaited(_reconnect(t));
+          }
+        });
+    ref.onDispose(events.cancel);
     ref.onDispose(() {
       for (final t in _live) {
         unawaited(t.dispose());
@@ -102,6 +134,43 @@ class TerminalTabsController extends Notifier<TerminalTabsState> {
     TerminalTab(id: 't${_seq++}', kind: TerminalKind.host, title: 'host · ${project.localPath ?? '~'}'),
     () => ref.read(terminalLauncherProvider).hostShell(workingDirectory: project.localPath),
   );
+
+  /// Restarts a container, then reconnects every tab open on it.
+  Future<AppFailure?> restartContainer(ContainerInfo c) async {
+    final r = await ref.read(dockerEngineProvider).restart(c.id);
+    if (r case Err(:final error)) return error;
+    for (final t in _live.where((t) => t.containerId == c.id).toList()) {
+      await _reconnect(t);
+    }
+    return null;
+  }
+
+  Future<void> _reconnect(TerminalTab tab) async {
+    final id = tab.containerId;
+    if (id == null || !_live.contains(tab)) return;
+    tab.connectedAt = DateTime.now();
+    await tab._detach();
+    tab
+      ..status = TabStatus.connecting
+      ..terminal.write('\r\n[container restarted · reconnecting…]\r\n');
+    _changed();
+    final result = await ref.read(terminalLauncherProvider).containerShell(id);
+    if (!ref.mounted || !_live.contains(tab)) {
+      if (result case Ok(:final value)) await value.close();
+      return;
+    }
+    switch (result) {
+      case Ok(:final value):
+        await tab._attach(value, _changed);
+      case Err(:final error):
+        tab.status = TabStatus.closed;
+        tab.terminal.write("Couldn't reconnect: ${error.message}\r\n");
+    }
+    _changed();
+  }
+
+  /// Tabs whose session is still running (asked about before the window closes).
+  int get liveCount => _live.where((t) => t.isLive).length;
 
   Future<TerminalTab> openContainer(ContainerInfo c) {
     final existing = state.tabs

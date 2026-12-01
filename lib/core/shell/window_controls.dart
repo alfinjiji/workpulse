@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,8 +9,14 @@ import 'package:window_manager/window_manager.dart';
 abstract interface class WindowControls {
   Future<void> minimize();
   Future<void> toggleMaximize();
+
+  /// Closes the window, unless [closeGuard] says no.
   Future<void> close();
   Future<void> startDrag();
+
+  /// Asked before the window closes (title bar or window manager); returns
+  /// false to keep it open.
+  set closeGuard(Future<bool> Function()? guard);
 }
 
 class NativeWindowControls implements WindowControls {
@@ -25,9 +32,30 @@ class NativeWindowControls implements WindowControls {
     w.isMaximized ? w.unmaximize() : w.maximize();
   }
 
+  Future<bool> Function()? _guard;
+  bool _confirmed = false;
+  bool _listening = false;
+
+  @override
+  set closeGuard(Future<bool> Function()? guard) {
+    _guard = guard;
+    final w = _window;
+    if (_listening || w == null) return;
+    _listening = true;
+    // A close from the window manager (e.g. Alt+F4) is held while we ask.
+    w.addListener((e) {
+      if (e is! WindowCloseRequestedEvent || _confirmed || _guard == null) return;
+      if (!e.request.isCancelable) return;
+      e.request.cancel();
+      unawaited(close());
+    });
+  }
+
   @override
   Future<void> close() async {
-    // Task 10 (#10) adds the "end open terminal sessions?" prompt here.
+    final guard = _guard;
+    if (guard != null && !await guard()) return;
+    _confirmed = true;
     final w = _window;
     if (w != null && Window.isCloseSupported() && w.close()) return;
     exit(0);
@@ -46,8 +74,16 @@ class NoopWindowControls implements WindowControls {
   @override
   Future<void> toggleMaximize() async => calls.add('toggleMaximize');
 
+  Future<bool> Function()? _guard;
+
   @override
-  Future<void> close() async => calls.add('close');
+  set closeGuard(Future<bool> Function()? guard) => _guard = guard;
+
+  @override
+  Future<void> close() async {
+    if (_guard != null && !await _guard!()) return;
+    calls.add('close');
+  }
 
   @override
   Future<void> startDrag() async => calls.add('startDrag');
