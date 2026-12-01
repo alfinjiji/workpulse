@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 import 'package:xterm/xterm.dart' as xt;
 
+import '../../../core/app_settings.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/status_dot.dart';
@@ -299,7 +300,12 @@ class _SshBanner extends ConsumerWidget {
                 [
                   s.authKind == SshAuthKind.key ? 'SSH key' : 'Password',
                   if (s.hostKeyFingerprint != null) 'host key verified',
-                  if (tab.status == TabStatus.closed) 'disconnected',
+                  if (tab.connectionLost)
+                    'connection lost'
+                  else if (tab.status == TabStatus.closed)
+                    'disconnected',
+                  if (prod && ref.watch(appSettingsProvider.select((s) => s.prodReadOnlyReminder)))
+                    'read-only by default: no deploys or writes from here',
                 ].join(' · '),
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12, color: fg),
@@ -313,8 +319,20 @@ class _SshBanner extends ConsumerWidget {
                 minimumSize: const Size(0, 30),
               ),
               onPressed: () => ref.read(terminalTabsProvider.notifier).close(tab.id),
-              child: const Text('Disconnect'),
+              child: Text(tab.isLive ? 'Disconnect' : 'Close'),
             ),
+            if (tab.connectionLost && !tab.isLive) ...[
+              const SizedBox(width: 8),
+              FilledButton(
+                key: const Key('terminal.reconnect'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: prod ? AppColors.danger : AppColors.accent,
+                  minimumSize: const Size(0, 30),
+                ),
+                onPressed: () => ref.read(terminalTabsProvider.notifier).reconnect(tab.id),
+                child: const Text('Reconnect'),
+              ),
+            ],
           ],
         ),
       ),

@@ -60,3 +60,18 @@ class LocalSshKey {
   final String fingerprint;
   final bool hasPassphrase;
 }
+
+enum HostKeyCheck { match, mismatch, notPinned }
+
+/// Compares the key a server presents with the pinned one. Only an exact
+/// match may connect.
+HostKeyCheck checkHostKey(String? pinned, String presented) {
+  if (pinned == null || pinned.isEmpty) return HostKeyCheck.notPinned;
+  return pinned == presented ? HostKeyCheck.match : HostKeyCheck.mismatch;
+}
+
+/// The message shown when a server's host key is not the pinned one.
+String hostKeyChangedMessage(ServerProfile s, String presented) =>
+    'Host key for ${s.host} changed. Pinned ${s.hostKeyFingerprint}, the server sent $presented. '
+    'This can mean someone is intercepting the connection, so WorkPulse refused to connect. '
+    'If the server was rebuilt, test the connection and save it again to re-pin.';

@@ -20,7 +20,7 @@ void main() {
 
     expect(find.text('Open a shell on nestofar api-1?'), findsOneWidget);
     expect(find.text('deploy@api-1.nestofar.com:22'), findsOneWidget);
-    expect(find.text('matches pinned key'), findsOneWidget);
+    expect(find.text('pinned · must match to connect'), findsOneWidget);
 
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();

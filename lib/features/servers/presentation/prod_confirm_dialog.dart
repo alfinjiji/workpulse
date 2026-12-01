@@ -5,11 +5,20 @@ import '../../../core/theme/app_theme.dart';
 
 /// Red confirmation before a production shell opens. Pops `true` to connect.
 class ProdConfirmDialog extends StatelessWidget {
-  const ProdConfirmDialog({super.key, required this.server, required this.projectName, this.logPath});
+  const ProdConfirmDialog({
+    super.key,
+    required this.server,
+    required this.projectName,
+    this.logPath,
+    this.readOnlyReminder = true,
+  });
 
   final ServerProfile server;
   final String projectName;
+
+  /// Where this session is logged; null when logging is off.
   final String? logPath;
+  final bool readOnlyReminder;
 
   @override
   Widget build(BuildContext context) {
@@ -85,10 +94,16 @@ class ProdConfirmDialog extends StatelessWidget {
                     ),
                     row(
                       'Host key',
-                      pinned ? 'matches pinned key' : 'not pinned yet',
-                      color: pinned ? AppColors.successText : AppColors.warning,
+                      pinned ? 'pinned · must match to connect' : 'not pinned: connection will be refused',
+                      color: pinned ? AppColors.successText : AppColors.dangerText,
                     ),
-                    row('Session log', logPath ?? '~/.local/share/workpulse/logs'),
+                    row('Session log', logPath ?? 'off'),
+                    if (readOnlyReminder)
+                      row(
+                        'Reminder',
+                        'Read-only by default: no deploys or writes from here',
+                        color: AppColors.prodText,
+                      ),
                   ],
                 ),
               ),

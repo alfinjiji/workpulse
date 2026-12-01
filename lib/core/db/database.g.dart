@@ -1038,6 +1038,524 @@ class OutboxEntriesCompanion extends UpdateCompanion<OutboxEntry> {
   }
 }
 
+class $ServersTable extends Servers with TableInfo<$ServersTable, Server> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ServersTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta('projectId');
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+    'project_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _envMeta = const VerificationMeta('env');
+  @override
+  late final GeneratedColumn<String> env = GeneratedColumn<String>(
+    'env',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _hostMeta = const VerificationMeta('host');
+  @override
+  late final GeneratedColumn<String> host = GeneratedColumn<String>(
+    'host',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _portMeta = const VerificationMeta('port');
+  @override
+  late final GeneratedColumn<int> port = GeneratedColumn<int>(
+    'port',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(22),
+  );
+  static const VerificationMeta _userMeta = const VerificationMeta('user');
+  @override
+  late final GeneratedColumn<String> user = GeneratedColumn<String>(
+    'user',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _authKindMeta = const VerificationMeta('authKind');
+  @override
+  late final GeneratedColumn<String> authKind = GeneratedColumn<String>(
+    'auth_kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _vaultRefMeta = const VerificationMeta('vaultRef');
+  @override
+  late final GeneratedColumn<String> vaultRef = GeneratedColumn<String>(
+    'vault_ref',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _hostKeyFpMeta = const VerificationMeta('hostKeyFp');
+  @override
+  late final GeneratedColumn<String> hostKeyFp = GeneratedColumn<String>(
+    'host_key_fp',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    projectId,
+    name,
+    env,
+    host,
+    port,
+    user,
+    authKind,
+    vaultRef,
+    hostKeyFp,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'servers';
+  @override
+  VerificationContext validateIntegrity(Insertable<Server> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(_projectIdMeta, projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta));
+    } else if (isInserting) {
+      context.missing(_projectIdMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(_nameMeta, name.isAcceptableOrUnknown(data['name']!, _nameMeta));
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('env')) {
+      context.handle(_envMeta, env.isAcceptableOrUnknown(data['env']!, _envMeta));
+    } else if (isInserting) {
+      context.missing(_envMeta);
+    }
+    if (data.containsKey('host')) {
+      context.handle(_hostMeta, host.isAcceptableOrUnknown(data['host']!, _hostMeta));
+    } else if (isInserting) {
+      context.missing(_hostMeta);
+    }
+    if (data.containsKey('port')) {
+      context.handle(_portMeta, port.isAcceptableOrUnknown(data['port']!, _portMeta));
+    }
+    if (data.containsKey('user')) {
+      context.handle(_userMeta, user.isAcceptableOrUnknown(data['user']!, _userMeta));
+    } else if (isInserting) {
+      context.missing(_userMeta);
+    }
+    if (data.containsKey('auth_kind')) {
+      context.handle(_authKindMeta, authKind.isAcceptableOrUnknown(data['auth_kind']!, _authKindMeta));
+    } else if (isInserting) {
+      context.missing(_authKindMeta);
+    }
+    if (data.containsKey('vault_ref')) {
+      context.handle(_vaultRefMeta, vaultRef.isAcceptableOrUnknown(data['vault_ref']!, _vaultRefMeta));
+    } else if (isInserting) {
+      context.missing(_vaultRefMeta);
+    }
+    if (data.containsKey('host_key_fp')) {
+      context.handle(_hostKeyFpMeta, hostKeyFp.isAcceptableOrUnknown(data['host_key_fp']!, _hostKeyFpMeta));
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Server map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Server(
+      id: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      projectId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}project_id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}name'])!,
+      env: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}env'])!,
+      host: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}host'])!,
+      port: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}port'])!,
+      user: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}user'])!,
+      authKind: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}auth_kind'])!,
+      vaultRef: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}vault_ref'])!,
+      hostKeyFp: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}host_key_fp'],
+      ),
+    );
+  }
+
+  @override
+  $ServersTable createAlias(String alias) {
+    return $ServersTable(attachedDatabase, alias);
+  }
+}
+
+class Server extends DataClass implements Insertable<Server> {
+  final String id;
+  final String projectId;
+  final String name;
+  final String env;
+  final String host;
+  final int port;
+  final String user;
+  final String authKind;
+  final String vaultRef;
+  final String? hostKeyFp;
+  const Server({
+    required this.id,
+    required this.projectId,
+    required this.name,
+    required this.env,
+    required this.host,
+    required this.port,
+    required this.user,
+    required this.authKind,
+    required this.vaultRef,
+    this.hostKeyFp,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['project_id'] = Variable<String>(projectId);
+    map['name'] = Variable<String>(name);
+    map['env'] = Variable<String>(env);
+    map['host'] = Variable<String>(host);
+    map['port'] = Variable<int>(port);
+    map['user'] = Variable<String>(user);
+    map['auth_kind'] = Variable<String>(authKind);
+    map['vault_ref'] = Variable<String>(vaultRef);
+    if (!nullToAbsent || hostKeyFp != null) {
+      map['host_key_fp'] = Variable<String>(hostKeyFp);
+    }
+    return map;
+  }
+
+  ServersCompanion toCompanion(bool nullToAbsent) {
+    return ServersCompanion(
+      id: Value(id),
+      projectId: Value(projectId),
+      name: Value(name),
+      env: Value(env),
+      host: Value(host),
+      port: Value(port),
+      user: Value(user),
+      authKind: Value(authKind),
+      vaultRef: Value(vaultRef),
+      hostKeyFp: hostKeyFp == null && nullToAbsent ? const Value.absent() : Value(hostKeyFp),
+    );
+  }
+
+  factory Server.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Server(
+      id: serializer.fromJson<String>(json['id']),
+      projectId: serializer.fromJson<String>(json['projectId']),
+      name: serializer.fromJson<String>(json['name']),
+      env: serializer.fromJson<String>(json['env']),
+      host: serializer.fromJson<String>(json['host']),
+      port: serializer.fromJson<int>(json['port']),
+      user: serializer.fromJson<String>(json['user']),
+      authKind: serializer.fromJson<String>(json['authKind']),
+      vaultRef: serializer.fromJson<String>(json['vaultRef']),
+      hostKeyFp: serializer.fromJson<String?>(json['hostKeyFp']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'projectId': serializer.toJson<String>(projectId),
+      'name': serializer.toJson<String>(name),
+      'env': serializer.toJson<String>(env),
+      'host': serializer.toJson<String>(host),
+      'port': serializer.toJson<int>(port),
+      'user': serializer.toJson<String>(user),
+      'authKind': serializer.toJson<String>(authKind),
+      'vaultRef': serializer.toJson<String>(vaultRef),
+      'hostKeyFp': serializer.toJson<String?>(hostKeyFp),
+    };
+  }
+
+  Server copyWith({
+    String? id,
+    String? projectId,
+    String? name,
+    String? env,
+    String? host,
+    int? port,
+    String? user,
+    String? authKind,
+    String? vaultRef,
+    Value<String?> hostKeyFp = const Value.absent(),
+  }) => Server(
+    id: id ?? this.id,
+    projectId: projectId ?? this.projectId,
+    name: name ?? this.name,
+    env: env ?? this.env,
+    host: host ?? this.host,
+    port: port ?? this.port,
+    user: user ?? this.user,
+    authKind: authKind ?? this.authKind,
+    vaultRef: vaultRef ?? this.vaultRef,
+    hostKeyFp: hostKeyFp.present ? hostKeyFp.value : this.hostKeyFp,
+  );
+  Server copyWithCompanion(ServersCompanion data) {
+    return Server(
+      id: data.id.present ? data.id.value : this.id,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      name: data.name.present ? data.name.value : this.name,
+      env: data.env.present ? data.env.value : this.env,
+      host: data.host.present ? data.host.value : this.host,
+      port: data.port.present ? data.port.value : this.port,
+      user: data.user.present ? data.user.value : this.user,
+      authKind: data.authKind.present ? data.authKind.value : this.authKind,
+      vaultRef: data.vaultRef.present ? data.vaultRef.value : this.vaultRef,
+      hostKeyFp: data.hostKeyFp.present ? data.hostKeyFp.value : this.hostKeyFp,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Server(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('name: $name, ')
+          ..write('env: $env, ')
+          ..write('host: $host, ')
+          ..write('port: $port, ')
+          ..write('user: $user, ')
+          ..write('authKind: $authKind, ')
+          ..write('vaultRef: $vaultRef, ')
+          ..write('hostKeyFp: $hostKeyFp')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, projectId, name, env, host, port, user, authKind, vaultRef, hostKeyFp);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Server &&
+          other.id == this.id &&
+          other.projectId == this.projectId &&
+          other.name == this.name &&
+          other.env == this.env &&
+          other.host == this.host &&
+          other.port == this.port &&
+          other.user == this.user &&
+          other.authKind == this.authKind &&
+          other.vaultRef == this.vaultRef &&
+          other.hostKeyFp == this.hostKeyFp);
+}
+
+class ServersCompanion extends UpdateCompanion<Server> {
+  final Value<String> id;
+  final Value<String> projectId;
+  final Value<String> name;
+  final Value<String> env;
+  final Value<String> host;
+  final Value<int> port;
+  final Value<String> user;
+  final Value<String> authKind;
+  final Value<String> vaultRef;
+  final Value<String?> hostKeyFp;
+  final Value<int> rowid;
+  const ServersCompanion({
+    this.id = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.name = const Value.absent(),
+    this.env = const Value.absent(),
+    this.host = const Value.absent(),
+    this.port = const Value.absent(),
+    this.user = const Value.absent(),
+    this.authKind = const Value.absent(),
+    this.vaultRef = const Value.absent(),
+    this.hostKeyFp = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ServersCompanion.insert({
+    required String id,
+    required String projectId,
+    required String name,
+    required String env,
+    required String host,
+    this.port = const Value.absent(),
+    required String user,
+    required String authKind,
+    required String vaultRef,
+    this.hostKeyFp = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       projectId = Value(projectId),
+       name = Value(name),
+       env = Value(env),
+       host = Value(host),
+       user = Value(user),
+       authKind = Value(authKind),
+       vaultRef = Value(vaultRef);
+  static Insertable<Server> custom({
+    Expression<String>? id,
+    Expression<String>? projectId,
+    Expression<String>? name,
+    Expression<String>? env,
+    Expression<String>? host,
+    Expression<int>? port,
+    Expression<String>? user,
+    Expression<String>? authKind,
+    Expression<String>? vaultRef,
+    Expression<String>? hostKeyFp,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (projectId != null) 'project_id': projectId,
+      if (name != null) 'name': name,
+      if (env != null) 'env': env,
+      if (host != null) 'host': host,
+      if (port != null) 'port': port,
+      if (user != null) 'user': user,
+      if (authKind != null) 'auth_kind': authKind,
+      if (vaultRef != null) 'vault_ref': vaultRef,
+      if (hostKeyFp != null) 'host_key_fp': hostKeyFp,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ServersCompanion copyWith({
+    Value<String>? id,
+    Value<String>? projectId,
+    Value<String>? name,
+    Value<String>? env,
+    Value<String>? host,
+    Value<int>? port,
+    Value<String>? user,
+    Value<String>? authKind,
+    Value<String>? vaultRef,
+    Value<String?>? hostKeyFp,
+    Value<int>? rowid,
+  }) {
+    return ServersCompanion(
+      id: id ?? this.id,
+      projectId: projectId ?? this.projectId,
+      name: name ?? this.name,
+      env: env ?? this.env,
+      host: host ?? this.host,
+      port: port ?? this.port,
+      user: user ?? this.user,
+      authKind: authKind ?? this.authKind,
+      vaultRef: vaultRef ?? this.vaultRef,
+      hostKeyFp: hostKeyFp ?? this.hostKeyFp,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (env.present) {
+      map['env'] = Variable<String>(env.value);
+    }
+    if (host.present) {
+      map['host'] = Variable<String>(host.value);
+    }
+    if (port.present) {
+      map['port'] = Variable<int>(port.value);
+    }
+    if (user.present) {
+      map['user'] = Variable<String>(user.value);
+    }
+    if (authKind.present) {
+      map['auth_kind'] = Variable<String>(authKind.value);
+    }
+    if (vaultRef.present) {
+      map['vault_ref'] = Variable<String>(vaultRef.value);
+    }
+    if (hostKeyFp.present) {
+      map['host_key_fp'] = Variable<String>(hostKeyFp.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ServersCompanion(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('name: $name, ')
+          ..write('env: $env, ')
+          ..write('host: $host, ')
+          ..write('port: $port, ')
+          ..write('user: $user, ')
+          ..write('authKind: $authKind, ')
+          ..write('vaultRef: $vaultRef, ')
+          ..write('hostKeyFp: $hostKeyFp, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -1045,6 +1563,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $RuntimeStateTable runtimeState = $RuntimeStateTable(this);
   late final $ApiCacheEntriesTable apiCacheEntries = $ApiCacheEntriesTable(this);
   late final $OutboxEntriesTable outboxEntries = $OutboxEntriesTable(this);
+  late final $ServersTable servers = $ServersTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1054,6 +1573,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     runtimeState,
     apiCacheEntries,
     outboxEntries,
+    servers,
   ];
 }
 
@@ -1627,6 +2147,246 @@ typedef $$OutboxEntriesTableProcessedTableManager =
       OutboxEntry,
       PrefetchHooks Function()
     >;
+typedef $$ServersTableCreateCompanionBuilder = ServersCompanion Function({
+  required String id,
+  required String projectId,
+  required String name,
+  required String env,
+  required String host,
+  Value<int> port,
+  required String user,
+  required String authKind,
+  required String vaultRef,
+  Value<String?> hostKeyFp,
+  Value<int> rowid,
+});
+typedef $$ServersTableUpdateCompanionBuilder = ServersCompanion Function({
+  Value<String> id,
+  Value<String> projectId,
+  Value<String> name,
+  Value<String> env,
+  Value<String> host,
+  Value<int> port,
+  Value<String> user,
+  Value<String> authKind,
+  Value<String> vaultRef,
+  Value<String?> hostKeyFp,
+  Value<int> rowid,
+});
+
+class $$ServersTableFilterComposer extends Composer<_$AppDatabase, $ServersTable> {
+  $$ServersTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get env =>
+      $composableBuilder(column: $table.env, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get host =>
+      $composableBuilder(column: $table.host, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get port =>
+      $composableBuilder(column: $table.port, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get user =>
+      $composableBuilder(column: $table.user, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get authKind =>
+      $composableBuilder(column: $table.authKind, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get vaultRef =>
+      $composableBuilder(column: $table.vaultRef, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get hostKeyFp =>
+      $composableBuilder(column: $table.hostKeyFp, builder: (column) => ColumnFilters(column));
+}
+
+class $$ServersTableOrderingComposer extends Composer<_$AppDatabase, $ServersTable> {
+  $$ServersTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get env =>
+      $composableBuilder(column: $table.env, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get host =>
+      $composableBuilder(column: $table.host, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get port =>
+      $composableBuilder(column: $table.port, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get user =>
+      $composableBuilder(column: $table.user, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get authKind =>
+      $composableBuilder(column: $table.authKind, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get vaultRef =>
+      $composableBuilder(column: $table.vaultRef, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get hostKeyFp =>
+      $composableBuilder(column: $table.hostKeyFp, builder: (column) => ColumnOrderings(column));
+}
+
+class $$ServersTableAnnotationComposer extends Composer<_$AppDatabase, $ServersTable> {
+  $$ServersTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id => $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<String> get name => $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get env => $composableBuilder(column: $table.env, builder: (column) => column);
+
+  GeneratedColumn<String> get host => $composableBuilder(column: $table.host, builder: (column) => column);
+
+  GeneratedColumn<int> get port => $composableBuilder(column: $table.port, builder: (column) => column);
+
+  GeneratedColumn<String> get user => $composableBuilder(column: $table.user, builder: (column) => column);
+
+  GeneratedColumn<String> get authKind =>
+      $composableBuilder(column: $table.authKind, builder: (column) => column);
+
+  GeneratedColumn<String> get vaultRef =>
+      $composableBuilder(column: $table.vaultRef, builder: (column) => column);
+
+  GeneratedColumn<String> get hostKeyFp =>
+      $composableBuilder(column: $table.hostKeyFp, builder: (column) => column);
+}
+
+class $$ServersTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ServersTable,
+          Server,
+          $$ServersTableFilterComposer,
+          $$ServersTableOrderingComposer,
+          $$ServersTableAnnotationComposer,
+          $$ServersTableCreateCompanionBuilder,
+          $$ServersTableUpdateCompanionBuilder,
+          (Server, BaseReferences<_$AppDatabase, $ServersTable, Server>),
+          Server,
+          PrefetchHooks Function()
+        > {
+  $$ServersTableTableManager(_$AppDatabase db, $ServersTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$ServersTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$ServersTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$ServersTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> projectId = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> env = const Value.absent(),
+                Value<String> host = const Value.absent(),
+                Value<int> port = const Value.absent(),
+                Value<String> user = const Value.absent(),
+                Value<String> authKind = const Value.absent(),
+                Value<String> vaultRef = const Value.absent(),
+                Value<String?> hostKeyFp = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ServersCompanion(
+                id: id,
+                projectId: projectId,
+                name: name,
+                env: env,
+                host: host,
+                port: port,
+                user: user,
+                authKind: authKind,
+                vaultRef: vaultRef,
+                hostKeyFp: hostKeyFp,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String projectId,
+                required String name,
+                required String env,
+                required String host,
+                Value<int> port = const Value.absent(),
+                required String user,
+                required String authKind,
+                required String vaultRef,
+                Value<String?> hostKeyFp = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ServersCompanion.insert(
+                id: id,
+                projectId: projectId,
+                name: name,
+                env: env,
+                host: host,
+                port: port,
+                user: user,
+                authKind: authKind,
+                vaultRef: vaultRef,
+                hostKeyFp: hostKeyFp,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ServersTable, Server>(table),
+                  BaseReferences<_$AppDatabase, $ServersTable, Server>(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ServersTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ServersTable,
+      Server,
+      $$ServersTableFilterComposer,
+      $$ServersTableOrderingComposer,
+      $$ServersTableAnnotationComposer,
+      $$ServersTableCreateCompanionBuilder,
+      $$ServersTableUpdateCompanionBuilder,
+      (Server, BaseReferences<_$AppDatabase, $ServersTable, Server>),
+      Server,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -1637,4 +2397,5 @@ class $AppDatabaseManager {
       $$ApiCacheEntriesTableTableManager(_db, _db.apiCacheEntries);
   $$OutboxEntriesTableTableManager get outboxEntries =>
       $$OutboxEntriesTableTableManager(_db, _db.outboxEntries);
+  $$ServersTableTableManager get servers => $$ServersTableTableManager(_db, _db.servers);
 }

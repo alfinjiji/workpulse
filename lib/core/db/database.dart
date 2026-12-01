@@ -52,7 +52,25 @@ class OutboxEntries extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
-@DriftDatabase(tables: [Settings, RuntimeState, ApiCacheEntries, OutboxEntries])
+/// SSH server profiles. The key or password lives in the vault; only its
+/// reference ([vaultRef]) and the pinned host key are kept here.
+class Servers extends Table {
+  TextColumn get id => text()();
+  TextColumn get projectId => text()();
+  TextColumn get name => text()();
+  TextColumn get env => text()();
+  TextColumn get host => text()();
+  IntColumn get port => integer().withDefault(const Constant(22))();
+  TextColumn get user => text()();
+  TextColumn get authKind => text()();
+  TextColumn get vaultRef => text()();
+  TextColumn get hostKeyFp => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+@DriftDatabase(tables: [Settings, RuntimeState, ApiCacheEntries, OutboxEntries, Servers])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
@@ -66,7 +84,7 @@ class AppDatabase extends _$AppDatabase {
   );
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -75,6 +93,7 @@ class AppDatabase extends _$AppDatabase {
       // One step per schema version; never drop user data.
       if (from < 2) await m.createTable(apiCacheEntries);
       if (from < 3) await m.createTable(outboxEntries);
+      if (from < 4) await m.createTable(servers);
     },
   );
 

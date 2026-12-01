@@ -36,9 +36,13 @@ class TerminalTab {
   /// Open or still connecting.
   bool get isLive => status != TabStatus.closed;
 
-  Future<void> _attach(TerminalSession session, void Function() changed) async {
+  /// The SSH connection dropped (as opposed to the shell exiting).
+  bool connectionLost = false;
+
+  Future<void> _attach(TerminalSession session, void Function() changed, {void Function()? onLost}) async {
     _session = session;
     status = TabStatus.open;
+    connectionLost = false;
     connectedAt = DateTime.now();
     // A chunk can end mid-character; the stream decoder keeps the rest.
     _sub = session.output
@@ -54,7 +58,13 @@ class TerminalTab {
         if (_session != session) return; // replaced by a reconnect
         status = TabStatus.closed;
         exitCode = code;
-        terminal.write('\r\n[session ended${code == 0 ? '' : ' with code $code'}]\r\n');
+        if (code == kConnectionLost) {
+          connectionLost = true;
+          terminal.write('\r\n[connection lost]\r\n');
+          onLost?.call();
+        } else {
+          terminal.write('\r\n[session ended${code == 0 ? '' : ' with code $code'}]\r\n');
+        }
         changed();
       }),
     );
@@ -121,7 +131,7 @@ class TerminalTabsController extends Notifier<TerminalTabsState> {
     final result = await connect();
     switch (result) {
       case Ok(:final value):
-        await tab._attach(value, _changed);
+        await tab._attach(value, _changed, onLost: () => _onLost(tab));
       case Err(:final error):
         tab.status = TabStatus.closed;
         tab.terminal.write("Couldn't open the session: ${error.message}\r\n");
@@ -145,28 +155,58 @@ class TerminalTabsController extends Notifier<TerminalTabsState> {
     return null;
   }
 
-  Future<void> _reconnect(TerminalTab tab) async {
-    final id = tab.containerId;
-    if (id == null || !_live.contains(tab)) return;
+  /// A dropped SSH connection: dev and staging retry on their own (with
+  /// backoff); prod waits for the user to press Reconnect.
+  void _onLost(TerminalTab tab) {
+    if (tab.server == null || tab.isProd) return;
+    unawaited(_retry(tab));
+  }
+
+  Future<void> _retry(TerminalTab tab) async {
+    for (final delay in ref.read(sshRetryDelaysProvider)) {
+      tab.terminal.write('[reconnecting in ${delay.inSeconds} s…]\r\n');
+      await Future<void>.delayed(delay);
+      if (!ref.mounted || !_live.contains(tab) || tab.isLive) return;
+      if (await _reconnect(tab, quiet: true)) return;
+    }
+    if (ref.mounted && _live.contains(tab)) tab.terminal.write('[gave up; press Reconnect to try again]\r\n');
+  }
+
+  /// Reconnects a dropped SSH tab (the Reconnect button).
+  Future<bool> reconnect(String tabId) async {
+    final tab = _live.where((t) => t.id == tabId).firstOrNull;
+    return tab != null && await _reconnect(tab);
+  }
+
+  Future<bool> _reconnect(TerminalTab tab, {bool quiet = false}) async {
+    final id = tab.containerId, server = tab.server;
+    if ((id == null && server == null) || !_live.contains(tab)) return false;
     tab.connectedAt = DateTime.now();
     await tab._detach();
-    tab
-      ..status = TabStatus.connecting
-      ..terminal.write('\r\n[container restarted · reconnecting…]\r\n');
+    tab.status = TabStatus.connecting;
+    if (!quiet) {
+      tab.terminal.write(
+        id != null ? '\r\n[container restarted · reconnecting…]\r\n' : '\r\n[reconnecting…]\r\n',
+      );
+    }
     _changed();
-    final result = await ref.read(terminalLauncherProvider).containerShell(id);
+    final result = id != null
+        ? await ref.read(terminalLauncherProvider).containerShell(id)
+        : await ref.read(sshConnectorProvider).open(server!);
     if (!ref.mounted || !_live.contains(tab)) {
       if (result case Ok(:final value)) await value.close();
-      return;
+      return false;
     }
     switch (result) {
       case Ok(:final value):
-        await tab._attach(value, _changed);
+        await tab._attach(value, _changed, onLost: () => _onLost(tab));
       case Err(:final error):
         tab.status = TabStatus.closed;
+        tab.connectionLost = server != null;
         tab.terminal.write("Couldn't reconnect: ${error.message}\r\n");
     }
     _changed();
+    return result.isOk;
   }
 
   /// Tabs whose session is still running (asked about before the window closes).
@@ -221,6 +261,11 @@ class TerminalTabsController extends Notifier<TerminalTabsState> {
   bool isConnected(ServerProfile s) =>
       state.tabs.any((t) => t.server?.id == s.id && t.status != TabStatus.closed);
 }
+
+/// Waits between automatic SSH reconnect attempts (dev and staging only).
+final sshRetryDelaysProvider = Provider<List<Duration>>(
+  (_) => const [Duration(seconds: 2), Duration(seconds: 4), Duration(seconds: 8)],
+);
 
 final terminalTabsProvider = NotifierProvider<TerminalTabsController, TerminalTabsState>(
   TerminalTabsController.new,
