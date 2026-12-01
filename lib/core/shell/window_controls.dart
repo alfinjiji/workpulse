@@ -14,6 +14,9 @@ abstract interface class WindowControls {
   Future<void> close();
   Future<void> startDrag();
 
+  /// Raises the window (a desktop notification was clicked).
+  Future<void> focus();
+
   /// Asked before the window closes (title bar or window manager); returns
   /// false to keep it open.
   set closeGuard(Future<bool> Function()? guard);
@@ -63,6 +66,9 @@ class NativeWindowControls implements WindowControls {
 
   @override
   Future<void> startDrag() async => _window?.startDragging();
+
+  @override
+  Future<void> focus() async => _window?.focus();
 }
 
 class NoopWindowControls implements WindowControls {
@@ -87,6 +93,9 @@ class NoopWindowControls implements WindowControls {
 
   @override
   Future<void> startDrag() async => calls.add('startDrag');
+
+  @override
+  Future<void> focus() async => calls.add('focus');
 }
 
 final windowControlsProvider = Provider<WindowControls>((_) => NativeWindowControls());

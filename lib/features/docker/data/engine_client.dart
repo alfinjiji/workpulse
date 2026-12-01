@@ -47,32 +47,70 @@ class DockerEngineClient implements DockerEngine {
     return {for (final c in list as List) ?(((c as Map)['Labels'] as Map?)?[_projectLabel] as String?)};
   }, const <String>{});
 
+  /// Container events, reconnecting with backoff while the daemon is away.
+  /// Cancelling returns at once, even with the request still open.
   @override
-  Stream<DockerEvent> events() async* {
-    var backoff = const Duration(seconds: 1);
-    while (true) {
-      try {
-        final res = await _open(
-          'GET',
-          '/events',
-          query: {
-            'filters': jsonEncode({
-              'type': ['container'],
-            }),
-          },
-        );
-        backoff = const Duration(seconds: 1);
-        await for (final line in res.transform(utf8.decoder).transform(const LineSplitter())) {
-          if (line.trim().isEmpty) continue;
-          final e = parseEvent(jsonDecode(line) as Map<String, Object?>);
-          if (e != null) yield e;
+  Stream<DockerEvent> events() {
+    var cancelled = false;
+    StreamSubscription<String>? lines;
+    Completer<void>? ended;
+    late final StreamController<DockerEvent> out;
+
+    Future<void> loop() async {
+      var backoff = const Duration(seconds: 1);
+      while (!cancelled) {
+        try {
+          final res = await _open(
+            'GET',
+            '/events',
+            query: {
+              'filters': jsonEncode({
+                'type': ['container'],
+              }),
+            },
+          );
+          if (cancelled) {
+            unawaited(res.detachSocket().then((s) => s.destroy(), onError: (Object _) {}));
+            return;
+          }
+          backoff = const Duration(seconds: 1);
+          final done = ended = Completer<void>();
+          void finish([Object? _]) {
+            if (!done.isCompleted) done.complete();
+          }
+
+          lines = res
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())
+              .listen(
+                (line) {
+                  if (line.trim().isEmpty) return;
+                  final e = parseEvent(jsonDecode(line) as Map<String, Object?>);
+                  if (e != null && !out.isClosed) out.add(e);
+                },
+                onError: finish,
+                onDone: finish,
+                cancelOnError: true,
+              );
+          await done.future;
+        } on Object catch (e) {
+          _log.fine('event stream dropped: $e');
         }
-      } on Object catch (e) {
-        _log.fine('event stream dropped: $e');
+        if (cancelled) return;
+        await Future<void>.delayed(backoff);
+        if (backoff < const Duration(seconds: 30)) backoff *= 2;
       }
-      await Future<void>.delayed(backoff);
-      if (backoff < const Duration(seconds: 30)) backoff *= 2;
     }
+
+    out = StreamController<DockerEvent>(
+      onListen: () => unawaited(loop()),
+      onCancel: () {
+        cancelled = true;
+        unawaited(lines?.cancel());
+        if (ended case final e? when !e.isCompleted) e.complete();
+      },
+    );
+    return out.stream;
   }
 
   @override
@@ -109,7 +147,9 @@ class DockerEngineClient implements DockerEngine {
           }),
         },
       ),
-      PruneTarget.buildCache => ('/build/prune', <String, String>{}),
+      // `all`: everything not in use, which is what /system/df counts as
+      // reclaimable (the default only drops dangling cache).
+      PruneTarget.buildCache => ('/build/prune', {'all': 'true'}),
       PruneTarget.stoppedContainers => ('/containers/prune', <String, String>{}),
     };
     try {
@@ -133,6 +173,50 @@ class DockerEngineClient implements DockerEngine {
       }
     }
     return Ok(freed);
+  }
+
+  @override
+  Future<AppResult<void>> removeVolume(String name) async {
+    try {
+      final res = await _http
+          .openUrl(
+            'DELETE',
+            Uri(scheme: 'http', host: 'localhost', path: '/volumes/${Uri.encodeComponent(name)}'),
+          )
+          .then((r) => r.close());
+      final body = await res.transform(utf8.decoder).join();
+      return switch (res.statusCode) {
+        < 300 => const Ok(null),
+        404 => const Err(NotFoundFailure('No such volume')),
+        409 => Err(DockerFailure('Volume $name is in use by a container')),
+        _ => Err(DockerFailure('Docker ${res.statusCode}: ${_message(body)}')),
+      };
+    } on Object catch (e) {
+      return Err(_failure(e));
+    }
+  }
+
+  /// Memory of every running container (minus page cache), in bytes.
+  Future<int> runningMemory() async {
+    final list = await _json('GET', '/containers/json') as List;
+    final sizes = await Future.wait([
+      for (final raw in list.cast<Map<String, Object?>>())
+        _json(
+          'GET',
+          '/containers/${raw['Id']}/stats',
+          query: {'stream': 'false', 'one-shot': 'true'},
+        ).then((s) => memoryOf(s as Map<String, Object?>)).catchError((Object _) => 0),
+    ]);
+    return sizes.fold<int>(0, (a, b) => a + b);
+  }
+
+  /// Where Docker keeps images and volumes (`/var/lib/docker` by default).
+  Future<String?> dataRoot() async {
+    try {
+      return ((await _json('GET', '/info')) as Map)['DockerRootDir'] as String?;
+    } on Object {
+      return null;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -296,7 +380,7 @@ ContainerInfo withStats(ContainerInfo c, Map<String, Object?> s) {
       at(['cpu_stats', 'cpu_usage', 'total_usage']) - at(['precpu_stats', 'cpu_usage', 'total_usage']);
   final sys = at(['cpu_stats', 'system_cpu_usage']) - at(['precpu_stats', 'system_cpu_usage']);
   final cpus = at(['cpu_stats', 'online_cpus']);
-  final mem = at(['memory_stats', 'usage']) - at(['memory_stats', 'stats', 'inactive_file']);
+  final mem = memoryOf(s);
   return ContainerInfo(
     id: c.id,
     name: c.name,
@@ -308,8 +392,25 @@ ContainerInfo withStats(ContainerInfo c, Map<String, Object?> s) {
     ports: c.ports,
     startedAt: c.startedAt,
     cpuPercent: sys > 0 && cpu > 0 ? cpu / sys * (cpus == 0 ? 1 : cpus) * 100 : 0,
-    memoryBytes: mem < 0 ? 0 : mem.toInt(),
+    memoryBytes: mem,
   );
+}
+
+/// Container memory from a stats sample, minus page cache (like `docker stats`).
+int memoryOf(Map<String, Object?> s) {
+  num at(List<String> path) {
+    Object? v = s;
+    for (final k in path) {
+      v = v is Map ? v[k] : null;
+    }
+    return v is num ? v : 0;
+  }
+
+  final stats = (s['memory_stats'] as Map?)?['stats'] as Map?;
+  // cgroup v2 reports inactive_file; v1 reports total_inactive_file.
+  final cache = stats?['inactive_file'] ?? stats?['total_inactive_file'];
+  final mem = at(['memory_stats', 'usage']) - (cache is num ? cache : 0);
+  return mem < 0 ? 0 : mem.toInt();
 }
 
 DockerEvent? parseEvent(Map<String, Object?> j) {
@@ -317,6 +418,7 @@ DockerEvent? parseEvent(Map<String, Object?> j) {
   final kind = switch (action) {
     'start' => DockerEventKind.start,
     'stop' => DockerEventKind.stop,
+    'kill' => DockerEventKind.kill,
     'die' => DockerEventKind.die,
     'oom' => DockerEventKind.oom,
     'restart' => DockerEventKind.restart,
@@ -335,7 +437,22 @@ DockerEvent? parseEvent(Map<String, Object?> j) {
         ? DateTime.fromMicrosecondsSinceEpoch(nanos ~/ 1000)
         : DateTime.fromMillisecondsSinceEpoch(((j['time'] as num?) ?? 0).toInt() * 1000),
     exitCode: int.tryParse('${attrs['exitCode']}'),
+    signal: _signal('${attrs['signal']}'),
   );
+}
+
+/// `15`, or a name like `SIGTERM` / `TERM`.
+int? _signal(String raw) {
+  final n = int.tryParse(raw);
+  if (n != null) return n;
+  return switch (raw.toUpperCase().replaceFirst('SIG', '')) {
+    'TERM' => 15,
+    'KILL' => 9,
+    'INT' => 2,
+    'HUP' => 1,
+    'QUIT' => 3,
+    _ => null,
+  };
 }
 
 DiskUsage parseDiskUsage(Map<String, Object?> j) {
@@ -365,9 +482,18 @@ DiskUsage parseDiskUsage(Map<String, Object?> j) {
     }
   }
   var volumes = 0, volumesFree = 0, orphaned = 0;
+  final volumeList = <VolumeUsage>[];
   for (final v in list('Volumes')) {
     final usage = (v['UsageData'] as Map?) ?? const {};
     final size = n(usage['Size']);
+    volumeList.add(
+      VolumeUsage(
+        name: v['Name'] as String? ?? '',
+        size: size,
+        refCount: n(usage['RefCount']),
+        project: project(v),
+      ),
+    );
     volumes += size;
     if (n(usage['RefCount']) == 0) {
       volumesFree += size;
@@ -398,5 +524,6 @@ DiskUsage parseDiskUsage(Map<String, Object?> j) {
       for (final p in {...byImages.keys, ...byVolumes.keys})
         p: ProjectDiskUsage(images: byImages[p] ?? 0, volumes: byVolumes[p] ?? 0),
     },
+    volumeList: volumeList..sort((a, b) => b.size.compareTo(a.size)),
   );
 }

@@ -179,6 +179,8 @@ class GitHubBoardRepoImpl implements GitHubBoardRepo {
   final _lastConfirm = <String, DateTime>{};
   final _changes = StreamController<BoardChange>.broadcast();
   final _conflicts = StreamController<SyncConflict>.broadcast();
+  final _failures = StreamController<OutboxOp>.broadcast();
+  final _failed = <String>{};
   final _random = Random();
 
   PolledResource<Board> _resource(String projectId) => _resources.putIfAbsent(
@@ -334,6 +336,9 @@ class GitHubBoardRepoImpl implements GitHubBoardRepo {
   Stream<BoardChange> changes() => _changes.stream;
 
   @override
+  Stream<OutboxOp> syncFailures() => _failures.stream;
+
+  @override
   Stream<SyncConflict> conflicts() => _conflicts.stream;
 
   // --------------------------------------------------------------- writes
@@ -348,6 +353,12 @@ class GitHubBoardRepoImpl implements GitHubBoardRepo {
   }
 
   void _onOutbox(OutboxEvent e) {
+    // Announce each op once when it runs out of retries (again after a Retry).
+    if (e is OutboxChanged && e.op.failed) {
+      if (_failed.add(e.op.id)) _failures.add(e.op);
+    } else {
+      _failed.remove(e.op.id);
+    }
     if (e case OutboxConfirmed(:final op, :final result)) {
       unawaited(_confirmed(op, result));
     } else {
@@ -520,5 +531,6 @@ class GitHubBoardRepoImpl implements GitHubBoardRepo {
     }
     await _changes.close();
     await _conflicts.close();
+    await _failures.close();
   }
 }

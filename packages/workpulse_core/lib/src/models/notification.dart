@@ -20,6 +20,7 @@ class AppNotification {
     this.read = false,
     this.actions = const [],
     this.projectId,
+    this.subject,
   });
   final String id;
   final NotificationCategory category;
@@ -30,6 +31,9 @@ class AppNotification {
   final List<NotificationAction> actions;
   final String? projectId;
 
+  /// What the actions act on: a container id, a board item id, a PR URL.
+  final String? subject;
+
   AppNotification copyWith({bool? read}) => AppNotification(
     id: id,
     category: category,
@@ -39,5 +43,6 @@ class AppNotification {
     read: read ?? this.read,
     actions: actions,
     projectId: projectId,
+    subject: subject,
   );
 }

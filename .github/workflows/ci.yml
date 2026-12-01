@@ -56,7 +56,7 @@ jobs:
         run: LD_LIBRARY_PATH=build/linux/x64/debug/bundle/lib flutter test test/terminal/pty_session_test.dart
 
   docker-integration:
-    # Switches between two tiny compose projects on the runner's real Docker.
+    # Switches between two tiny compose projects, and container alerts, on the runner's real Docker.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -76,7 +76,7 @@ jobs:
       - name: Switch between two real stacks
         env:
           WORKPULSE_DOCKER_IT: '1'
-        run: flutter test test/integration/docker_switch_test.dart
+        run: flutter test test/integration/docker_switch_test.dart test/integration/docker_notifications_test.dart
 
   ssh-integration:
     # Key and password logins, host-key pinning and drops against a local sshd.

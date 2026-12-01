@@ -2499,6 +2499,482 @@ class StickyRowsCompanion extends UpdateCompanion<StickyRow> {
   }
 }
 
+class $NotificationRowsTable extends NotificationRows
+    with TableInfo<$NotificationRowsTable, NotificationRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $NotificationRowsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _categoryMeta = const VerificationMeta('category');
+  @override
+  late final GeneratedColumn<String> category = GeneratedColumn<String>(
+    'category',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  @override
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _atMeta = const VerificationMeta('at');
+  @override
+  late final GeneratedColumn<DateTime> at = GeneratedColumn<DateTime>(
+    'at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _readMeta = const VerificationMeta('read');
+  @override
+  late final GeneratedColumn<bool> read = GeneratedColumn<bool>(
+    'read',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("read" IN (0, 1))'),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _actionsJsonMeta = const VerificationMeta('actionsJson');
+  @override
+  late final GeneratedColumn<String> actionsJson = GeneratedColumn<String>(
+    'actions_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta('projectId');
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+    'project_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _subjectMeta = const VerificationMeta('subject');
+  @override
+  late final GeneratedColumn<String> subject = GeneratedColumn<String>(
+    'subject',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    category,
+    title,
+    body,
+    at,
+    read,
+    actionsJson,
+    projectId,
+    subject,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'notifications';
+  @override
+  VerificationContext validateIntegrity(Insertable<NotificationRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('category')) {
+      context.handle(_categoryMeta, category.isAcceptableOrUnknown(data['category']!, _categoryMeta));
+    } else if (isInserting) {
+      context.missing(_categoryMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(_titleMeta, title.isAcceptableOrUnknown(data['title']!, _titleMeta));
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('body')) {
+      context.handle(_bodyMeta, body.isAcceptableOrUnknown(data['body']!, _bodyMeta));
+    }
+    if (data.containsKey('at')) {
+      context.handle(_atMeta, at.isAcceptableOrUnknown(data['at']!, _atMeta));
+    } else if (isInserting) {
+      context.missing(_atMeta);
+    }
+    if (data.containsKey('read')) {
+      context.handle(_readMeta, read.isAcceptableOrUnknown(data['read']!, _readMeta));
+    }
+    if (data.containsKey('actions_json')) {
+      context.handle(
+        _actionsJsonMeta,
+        actionsJson.isAcceptableOrUnknown(data['actions_json']!, _actionsJsonMeta),
+      );
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(_projectIdMeta, projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta));
+    }
+    if (data.containsKey('subject')) {
+      context.handle(_subjectMeta, subject.isAcceptableOrUnknown(data['subject']!, _subjectMeta));
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  NotificationRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return NotificationRow(
+      id: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      category: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}category'])!,
+      title: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}title'])!,
+      body: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}body'])!,
+      at: attachedDatabase.typeMapping.read(DriftSqlType.dateTime, data['${effectivePrefix}at'])!,
+      read: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}read'])!,
+      actionsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}actions_json'],
+      )!,
+      projectId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}project_id']),
+      subject: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}subject']),
+    );
+  }
+
+  @override
+  $NotificationRowsTable createAlias(String alias) {
+    return $NotificationRowsTable(attachedDatabase, alias);
+  }
+}
+
+class NotificationRow extends DataClass implements Insertable<NotificationRow> {
+  final String id;
+  final String category;
+  final String title;
+  final String body;
+  final DateTime at;
+  final bool read;
+  final String actionsJson;
+  final String? projectId;
+  final String? subject;
+  const NotificationRow({
+    required this.id,
+    required this.category,
+    required this.title,
+    required this.body,
+    required this.at,
+    required this.read,
+    required this.actionsJson,
+    this.projectId,
+    this.subject,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['category'] = Variable<String>(category);
+    map['title'] = Variable<String>(title);
+    map['body'] = Variable<String>(body);
+    map['at'] = Variable<DateTime>(at);
+    map['read'] = Variable<bool>(read);
+    map['actions_json'] = Variable<String>(actionsJson);
+    if (!nullToAbsent || projectId != null) {
+      map['project_id'] = Variable<String>(projectId);
+    }
+    if (!nullToAbsent || subject != null) {
+      map['subject'] = Variable<String>(subject);
+    }
+    return map;
+  }
+
+  NotificationRowsCompanion toCompanion(bool nullToAbsent) {
+    return NotificationRowsCompanion(
+      id: Value(id),
+      category: Value(category),
+      title: Value(title),
+      body: Value(body),
+      at: Value(at),
+      read: Value(read),
+      actionsJson: Value(actionsJson),
+      projectId: projectId == null && nullToAbsent ? const Value.absent() : Value(projectId),
+      subject: subject == null && nullToAbsent ? const Value.absent() : Value(subject),
+    );
+  }
+
+  factory NotificationRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return NotificationRow(
+      id: serializer.fromJson<String>(json['id']),
+      category: serializer.fromJson<String>(json['category']),
+      title: serializer.fromJson<String>(json['title']),
+      body: serializer.fromJson<String>(json['body']),
+      at: serializer.fromJson<DateTime>(json['at']),
+      read: serializer.fromJson<bool>(json['read']),
+      actionsJson: serializer.fromJson<String>(json['actionsJson']),
+      projectId: serializer.fromJson<String?>(json['projectId']),
+      subject: serializer.fromJson<String?>(json['subject']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'category': serializer.toJson<String>(category),
+      'title': serializer.toJson<String>(title),
+      'body': serializer.toJson<String>(body),
+      'at': serializer.toJson<DateTime>(at),
+      'read': serializer.toJson<bool>(read),
+      'actionsJson': serializer.toJson<String>(actionsJson),
+      'projectId': serializer.toJson<String?>(projectId),
+      'subject': serializer.toJson<String?>(subject),
+    };
+  }
+
+  NotificationRow copyWith({
+    String? id,
+    String? category,
+    String? title,
+    String? body,
+    DateTime? at,
+    bool? read,
+    String? actionsJson,
+    Value<String?> projectId = const Value.absent(),
+    Value<String?> subject = const Value.absent(),
+  }) => NotificationRow(
+    id: id ?? this.id,
+    category: category ?? this.category,
+    title: title ?? this.title,
+    body: body ?? this.body,
+    at: at ?? this.at,
+    read: read ?? this.read,
+    actionsJson: actionsJson ?? this.actionsJson,
+    projectId: projectId.present ? projectId.value : this.projectId,
+    subject: subject.present ? subject.value : this.subject,
+  );
+  NotificationRow copyWithCompanion(NotificationRowsCompanion data) {
+    return NotificationRow(
+      id: data.id.present ? data.id.value : this.id,
+      category: data.category.present ? data.category.value : this.category,
+      title: data.title.present ? data.title.value : this.title,
+      body: data.body.present ? data.body.value : this.body,
+      at: data.at.present ? data.at.value : this.at,
+      read: data.read.present ? data.read.value : this.read,
+      actionsJson: data.actionsJson.present ? data.actionsJson.value : this.actionsJson,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      subject: data.subject.present ? data.subject.value : this.subject,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('NotificationRow(')
+          ..write('id: $id, ')
+          ..write('category: $category, ')
+          ..write('title: $title, ')
+          ..write('body: $body, ')
+          ..write('at: $at, ')
+          ..write('read: $read, ')
+          ..write('actionsJson: $actionsJson, ')
+          ..write('projectId: $projectId, ')
+          ..write('subject: $subject')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, category, title, body, at, read, actionsJson, projectId, subject);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is NotificationRow &&
+          other.id == this.id &&
+          other.category == this.category &&
+          other.title == this.title &&
+          other.body == this.body &&
+          other.at == this.at &&
+          other.read == this.read &&
+          other.actionsJson == this.actionsJson &&
+          other.projectId == this.projectId &&
+          other.subject == this.subject);
+}
+
+class NotificationRowsCompanion extends UpdateCompanion<NotificationRow> {
+  final Value<String> id;
+  final Value<String> category;
+  final Value<String> title;
+  final Value<String> body;
+  final Value<DateTime> at;
+  final Value<bool> read;
+  final Value<String> actionsJson;
+  final Value<String?> projectId;
+  final Value<String?> subject;
+  final Value<int> rowid;
+  const NotificationRowsCompanion({
+    this.id = const Value.absent(),
+    this.category = const Value.absent(),
+    this.title = const Value.absent(),
+    this.body = const Value.absent(),
+    this.at = const Value.absent(),
+    this.read = const Value.absent(),
+    this.actionsJson = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.subject = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  NotificationRowsCompanion.insert({
+    required String id,
+    required String category,
+    required String title,
+    this.body = const Value.absent(),
+    required DateTime at,
+    this.read = const Value.absent(),
+    this.actionsJson = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.subject = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       category = Value(category),
+       title = Value(title),
+       at = Value(at);
+  static Insertable<NotificationRow> custom({
+    Expression<String>? id,
+    Expression<String>? category,
+    Expression<String>? title,
+    Expression<String>? body,
+    Expression<DateTime>? at,
+    Expression<bool>? read,
+    Expression<String>? actionsJson,
+    Expression<String>? projectId,
+    Expression<String>? subject,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (category != null) 'category': category,
+      if (title != null) 'title': title,
+      if (body != null) 'body': body,
+      if (at != null) 'at': at,
+      if (read != null) 'read': read,
+      if (actionsJson != null) 'actions_json': actionsJson,
+      if (projectId != null) 'project_id': projectId,
+      if (subject != null) 'subject': subject,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  NotificationRowsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? category,
+    Value<String>? title,
+    Value<String>? body,
+    Value<DateTime>? at,
+    Value<bool>? read,
+    Value<String>? actionsJson,
+    Value<String?>? projectId,
+    Value<String?>? subject,
+    Value<int>? rowid,
+  }) {
+    return NotificationRowsCompanion(
+      id: id ?? this.id,
+      category: category ?? this.category,
+      title: title ?? this.title,
+      body: body ?? this.body,
+      at: at ?? this.at,
+      read: read ?? this.read,
+      actionsJson: actionsJson ?? this.actionsJson,
+      projectId: projectId ?? this.projectId,
+      subject: subject ?? this.subject,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (category.present) {
+      map['category'] = Variable<String>(category.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (body.present) {
+      map['body'] = Variable<String>(body.value);
+    }
+    if (at.present) {
+      map['at'] = Variable<DateTime>(at.value);
+    }
+    if (read.present) {
+      map['read'] = Variable<bool>(read.value);
+    }
+    if (actionsJson.present) {
+      map['actions_json'] = Variable<String>(actionsJson.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
+    if (subject.present) {
+      map['subject'] = Variable<String>(subject.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('NotificationRowsCompanion(')
+          ..write('id: $id, ')
+          ..write('category: $category, ')
+          ..write('title: $title, ')
+          ..write('body: $body, ')
+          ..write('at: $at, ')
+          ..write('read: $read, ')
+          ..write('actionsJson: $actionsJson, ')
+          ..write('projectId: $projectId, ')
+          ..write('subject: $subject, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -2509,6 +2985,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $ServersTable servers = $ServersTable(this);
   late final $NoteRowsTable noteRows = $NoteRowsTable(this);
   late final $StickyRowsTable stickyRows = $StickyRowsTable(this);
+  late final $NotificationRowsTable notificationRows = $NotificationRowsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2521,6 +2998,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     servers,
     noteRows,
     stickyRows,
+    notificationRows,
   ];
 }
 
@@ -3788,6 +4266,233 @@ typedef $$StickyRowsTableProcessedTableManager =
       StickyRow,
       PrefetchHooks Function()
     >;
+typedef $$NotificationRowsTableCreateCompanionBuilder = NotificationRowsCompanion Function({
+  required String id,
+  required String category,
+  required String title,
+  Value<String> body,
+  required DateTime at,
+  Value<bool> read,
+  Value<String> actionsJson,
+  Value<String?> projectId,
+  Value<String?> subject,
+  Value<int> rowid,
+});
+typedef $$NotificationRowsTableUpdateCompanionBuilder = NotificationRowsCompanion Function({
+  Value<String> id,
+  Value<String> category,
+  Value<String> title,
+  Value<String> body,
+  Value<DateTime> at,
+  Value<bool> read,
+  Value<String> actionsJson,
+  Value<String?> projectId,
+  Value<String?> subject,
+  Value<int> rowid,
+});
+
+class $$NotificationRowsTableFilterComposer extends Composer<_$AppDatabase, $NotificationRowsTable> {
+  $$NotificationRowsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get category =>
+      $composableBuilder(column: $table.category, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get at =>
+      $composableBuilder(column: $table.at, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get read =>
+      $composableBuilder(column: $table.read, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get actionsJson =>
+      $composableBuilder(column: $table.actionsJson, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get subject =>
+      $composableBuilder(column: $table.subject, builder: (column) => ColumnFilters(column));
+}
+
+class $$NotificationRowsTableOrderingComposer extends Composer<_$AppDatabase, $NotificationRowsTable> {
+  $$NotificationRowsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get category =>
+      $composableBuilder(column: $table.category, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get at =>
+      $composableBuilder(column: $table.at, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get read =>
+      $composableBuilder(column: $table.read, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get actionsJson =>
+      $composableBuilder(column: $table.actionsJson, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get subject =>
+      $composableBuilder(column: $table.subject, builder: (column) => ColumnOrderings(column));
+}
+
+class $$NotificationRowsTableAnnotationComposer extends Composer<_$AppDatabase, $NotificationRowsTable> {
+  $$NotificationRowsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id => $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get category =>
+      $composableBuilder(column: $table.category, builder: (column) => column);
+
+  GeneratedColumn<String> get title => $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get body => $composableBuilder(column: $table.body, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get at => $composableBuilder(column: $table.at, builder: (column) => column);
+
+  GeneratedColumn<bool> get read => $composableBuilder(column: $table.read, builder: (column) => column);
+
+  GeneratedColumn<String> get actionsJson =>
+      $composableBuilder(column: $table.actionsJson, builder: (column) => column);
+
+  GeneratedColumn<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<String> get subject =>
+      $composableBuilder(column: $table.subject, builder: (column) => column);
+}
+
+class $$NotificationRowsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $NotificationRowsTable,
+          NotificationRow,
+          $$NotificationRowsTableFilterComposer,
+          $$NotificationRowsTableOrderingComposer,
+          $$NotificationRowsTableAnnotationComposer,
+          $$NotificationRowsTableCreateCompanionBuilder,
+          $$NotificationRowsTableUpdateCompanionBuilder,
+          (NotificationRow, BaseReferences<_$AppDatabase, $NotificationRowsTable, NotificationRow>),
+          NotificationRow,
+          PrefetchHooks Function()
+        > {
+  $$NotificationRowsTableTableManager(_$AppDatabase db, $NotificationRowsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$NotificationRowsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$NotificationRowsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$NotificationRowsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<DateTime> at = const Value.absent(),
+                Value<bool> read = const Value.absent(),
+                Value<String> actionsJson = const Value.absent(),
+                Value<String?> projectId = const Value.absent(),
+                Value<String?> subject = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => NotificationRowsCompanion(
+                id: id,
+                category: category,
+                title: title,
+                body: body,
+                at: at,
+                read: read,
+                actionsJson: actionsJson,
+                projectId: projectId,
+                subject: subject,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String category,
+                required String title,
+                Value<String> body = const Value.absent(),
+                required DateTime at,
+                Value<bool> read = const Value.absent(),
+                Value<String> actionsJson = const Value.absent(),
+                Value<String?> projectId = const Value.absent(),
+                Value<String?> subject = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => NotificationRowsCompanion.insert(
+                id: id,
+                category: category,
+                title: title,
+                body: body,
+                at: at,
+                read: read,
+                actionsJson: actionsJson,
+                projectId: projectId,
+                subject: subject,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$NotificationRowsTable, NotificationRow>(table),
+                  BaseReferences<_$AppDatabase, $NotificationRowsTable, NotificationRow>(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$NotificationRowsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $NotificationRowsTable,
+      NotificationRow,
+      $$NotificationRowsTableFilterComposer,
+      $$NotificationRowsTableOrderingComposer,
+      $$NotificationRowsTableAnnotationComposer,
+      $$NotificationRowsTableCreateCompanionBuilder,
+      $$NotificationRowsTableUpdateCompanionBuilder,
+      (NotificationRow, BaseReferences<_$AppDatabase, $NotificationRowsTable, NotificationRow>),
+      NotificationRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -3801,4 +4506,6 @@ class $AppDatabaseManager {
   $$ServersTableTableManager get servers => $$ServersTableTableManager(_db, _db.servers);
   $$NoteRowsTableTableManager get noteRows => $$NoteRowsTableTableManager(_db, _db.noteRows);
   $$StickyRowsTableTableManager get stickyRows => $$StickyRowsTableTableManager(_db, _db.stickyRows);
+  $$NotificationRowsTableTableManager get notificationRows =>
+      $$NotificationRowsTableTableManager(_db, _db.notificationRows);
 }

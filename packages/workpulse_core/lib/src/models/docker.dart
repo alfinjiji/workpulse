@@ -59,7 +59,17 @@ class ContainerInfo {
       );
 }
 
-enum DockerEventKind { start, stop, die, oom, restart, healthUnhealthy }
+enum DockerEventKind {
+  start,
+  stop,
+
+  /// A signal was sent (`docker stop` sends SIGTERM first, `docker kill` SIGKILL).
+  kill,
+  die,
+  oom,
+  restart,
+  healthUnhealthy,
+}
 
 @immutable
 class DockerEvent {
@@ -70,6 +80,7 @@ class DockerEvent {
     required this.project,
     required this.at,
     this.exitCode,
+    this.signal,
   });
   final DockerEventKind kind;
   final String containerId;
@@ -77,6 +88,9 @@ class DockerEvent {
   final String project;
   final DateTime at;
   final int? exitCode;
+
+  /// For [DockerEventKind.kill]: the signal number (15 = SIGTERM, 9 = SIGKILL).
+  final int? signal;
 }
 
 /// `GET /system/df`, in bytes.
@@ -95,6 +109,7 @@ class DiskUsage {
     this.orphanedVolumes = 0,
     this.stoppedContainers = 0,
     this.byProject = const {},
+    this.volumeList = const [],
   });
   final int images;
   final int imagesReclaimable;
@@ -112,10 +127,29 @@ class DiskUsage {
   /// holds what no project claims.
   final Map<String, ProjectDiskUsage> byProject;
 
+  /// Every volume, for reviewing them one by one.
+  final List<VolumeUsage> volumeList;
+
   int get total => images + containers + volumes + buildCache;
 
   /// What "Clean up safe items" can free. Volumes are never included.
   int get safeReclaimable => imagesReclaimable + containersReclaimable + buildCacheReclaimable;
+}
+
+/// One Docker volume from `/system/df`.
+@immutable
+class VolumeUsage {
+  const VolumeUsage({required this.name, required this.size, required this.refCount, this.project});
+  final String name;
+  final int size;
+
+  /// Containers (running or stopped) that mount it. 0 = orphaned.
+  final int refCount;
+
+  /// The compose project that created it, from its label.
+  final String? project;
+
+  bool get orphaned => refCount == 0;
 }
 
 @immutable

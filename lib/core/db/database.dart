@@ -109,8 +109,40 @@ class StickyRows extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// The bell: the last [kKeepNotifications] notifications, newest first.
+/// [actionsJson] is `[{"id": …, "label": …}]`.
+class NotificationRows extends Table {
+  @override
+  String get tableName => 'notifications';
+
+  TextColumn get id => text()();
+  TextColumn get category => text()();
+  TextColumn get title => text()();
+  TextColumn get body => text().withDefault(const Constant(''))();
+  DateTimeColumn get at => dateTime()();
+  BoolColumn get read => boolean().withDefault(const Constant(false))();
+  TextColumn get actionsJson => text().withDefault(const Constant('[]'))();
+  TextColumn get projectId => text().nullable()();
+  TextColumn get subject => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// How many notifications the bell keeps.
+const kKeepNotifications = 200;
+
 @DriftDatabase(
-  tables: [Settings, RuntimeState, ApiCacheEntries, OutboxEntries, Servers, NoteRows, StickyRows],
+  tables: [
+    Settings,
+    RuntimeState,
+    ApiCacheEntries,
+    OutboxEntries,
+    Servers,
+    NoteRows,
+    StickyRows,
+    NotificationRows,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
@@ -125,7 +157,7 @@ class AppDatabase extends _$AppDatabase {
   );
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -139,6 +171,7 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(noteRows);
         await m.createTable(stickyRows);
       }
+      if (from < 6) await m.createTable(notificationRows);
     },
   );
 

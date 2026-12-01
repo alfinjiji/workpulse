@@ -257,8 +257,16 @@ class BoardChange {
     required this.item,
     this.before,
     this.fields = const [],
+    this.boardTitle = '',
+    this.statusName,
   });
   final String projectId;
+
+  /// The board's title, for messages.
+  final String boardTitle;
+
+  /// The name of the card's column after the change, if it has one.
+  final String? statusName;
   final BoardChangeKind kind;
 
   /// The card after the change (before it, for [BoardChangeKind.removed]).
@@ -276,35 +284,42 @@ class BoardChange {
 /// Changes between two GitHub copies of a board, in board order.
 List<BoardChange> diffBoards(Board before, Board after) {
   final old = {for (final i in before.items) i.id: i};
+  final names = {for (final c in after.columns) c.id: c.name};
   final out = <BoardChange>[];
+  BoardChange change(
+    BoardChangeKind kind,
+    BoardItem item, {
+    BoardItem? was,
+    List<String> fields = const [],
+  }) => BoardChange(
+    projectId: after.projectId,
+    kind: kind,
+    item: item,
+    before: was,
+    fields: fields,
+    boardTitle: after.title,
+    statusName: names[item.statusOptionId],
+  );
   for (final n in after.items) {
     final o = old.remove(n.id);
     if (o == null) {
-      out.add(BoardChange(projectId: after.projectId, kind: BoardChangeKind.added, item: n));
+      out.add(change(BoardChangeKind.added, n));
       continue;
     }
     if (o.statusOptionId != n.statusOptionId) {
-      out.add(BoardChange(projectId: after.projectId, kind: BoardChangeKind.moved, item: n, before: o));
+      out.add(change(BoardChangeKind.moved, n, was: o));
     }
     final fields = _changedFields(BoardOps.base(o), n)..remove('status');
     if (fields.isNotEmpty) {
-      out.add(
-        BoardChange(
-          projectId: after.projectId,
-          kind: BoardChangeKind.edited,
-          item: n,
-          before: o,
-          fields: fields,
-        ),
-      );
+      out.add(change(BoardChangeKind.edited, n, was: o, fields: fields));
     }
     final a = o.linkedPr, b = n.linkedPr;
     if (b != null && (a?.number != b.number || a?.status != b.status)) {
-      out.add(BoardChange(projectId: after.projectId, kind: BoardChangeKind.linkedPr, item: n, before: o));
+      out.add(change(BoardChangeKind.linkedPr, n, was: o));
     }
   }
   for (final gone in old.values) {
-    out.add(BoardChange(projectId: after.projectId, kind: BoardChangeKind.removed, item: gone));
+    out.add(change(BoardChangeKind.removed, gone));
   }
   return out;
 }

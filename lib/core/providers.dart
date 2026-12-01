@@ -14,6 +14,9 @@ import '../features/docker/data/compose_runner.dart';
 import '../features/docker/data/engine_client.dart';
 import '../features/notes/data/drift_notes_repo.dart';
 import '../features/notes/data/drive_sync.dart';
+import '../features/notifications/data/db_notification_center.dart';
+import '../features/notifications/data/desktop_notifier.dart';
+import '../features/notifications/data/notification_sources.dart';
 import '../features/projects/data/github_project_registry.dart';
 import '../features/projects/data/local_project_registry.dart';
 import '../features/projects/data/workspace_scanner.dart';
@@ -22,6 +25,7 @@ import '../features/servers/data/dartssh2_connector.dart';
 import '../features/servers/data/db_server_repo.dart';
 import '../features/servers/data/ssh_key_scanner.dart';
 import '../features/terminal/data/pty_session.dart';
+import '../features/usage/data/system_monitor.dart';
 import '../features/vault/data/google_auth.dart';
 import '../features/vault/data/sheets_vault_repo.dart';
 import 'app_settings.dart';
@@ -357,9 +361,55 @@ final sshConnectorProvider = Provider<SshConnector>(
         ),
 );
 
-final systemMonitorProvider = Provider<SystemMonitor>((_) => FakeSystemMonitor());
+final systemMonitorProvider = Provider<SystemMonitor>((ref) {
+  if (ref.watch(githubDemoProvider)) return FakeSystemMonitor();
+  final engine = ref.watch(dockerEngineProvider);
+  final docker = engine is DockerEngineClient && ref.watch(capabilitiesProvider).hasDocker ? engine : null;
+  return ProcSystemMonitor(
+    dockerMemory: docker?.runningMemory,
+    dockerDisk: docker == null ? null : () async => (await docker.systemDf()).total,
+    dockerRoot: docker?.dataRoot,
+  );
+});
 
-final notificationCenterProvider = Provider<NotificationCenter>((_) => FakeNotificationCenter());
+/// Desktop pop-ups; null in demo mode (the bell only).
+final desktopNotifierProvider = Provider<DesktopNotifier?>(
+  (ref) => ref.watch(githubDemoProvider) ? null : LocalDesktopNotifier(),
+);
+
+final notificationCenterProvider = Provider<NotificationCenter>((ref) {
+  if (ref.watch(githubDemoProvider)) return FakeNotificationCenter();
+  return DbNotificationCenter(
+    ref.watch(databaseProvider),
+    policy: () => ref.read(appSettingsProvider).notificationPolicy,
+    desktop: ref.watch(desktopNotifierProvider),
+  );
+});
+
+/// Feeds the bell from PR and board polls, the outbox, notes sync, Docker
+/// events and the resource meter. Off in demo mode (the bell has samples).
+final notificationSourcesProvider = Provider<void>((ref) {
+  if (ref.watch(githubDemoProvider)) return;
+  final board = ref.watch(boardRepoProvider);
+  final sources = NotificationSources(
+    center: ref.watch(notificationCenterProvider),
+    me: () => ref.read(accountProvider).value?.login,
+    diskWarnPercent: () => ref.read(appSettingsProvider).diskWarnPercent,
+    boardChanges: board.changes(),
+    syncFailures: board.syncFailures(),
+    dockerEvents: ref.watch(capabilitiesProvider).hasDocker ? ref.watch(dockerEngineProvider).events() : null,
+  );
+  ref.onDispose(sources.dispose);
+  ref.listen(pullsProvider, (_, next) {
+    if (next case AsyncData(:final value)) sources.onPulls(value);
+  });
+  ref.listen(resourcesProvider, (_, next) {
+    if (next case AsyncData(:final value)) sources.onResources(value);
+  });
+  ref.listen(notesSyncStatusProvider, (_, next) {
+    if (next case AsyncData(:final value)) sources.onNotes(value);
+  });
+});
 
 final updaterProvider = Provider<Updater>((ref) => FakeUpdater(step: ref.watch(demoLatencyProvider) ~/ 3));
 
