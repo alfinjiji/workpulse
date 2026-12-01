@@ -13,6 +13,7 @@ Map<String, Object?> _release(String tag, {bool prerelease = false, bool draft =
       {
         'name': 'workpulse-$v-x86_64.AppImage',
         'size': 98765,
+        'url': 'https://api.github.com/repos/o/r/releases/assets/11',
         'browser_download_url': 'https://github.com/o/r/releases/download/$tag/workpulse-$v-x86_64.AppImage',
       },
       {
@@ -44,7 +45,10 @@ void main() {
       final app = releaseFromGitHub(_release('v1.0.0'), InstallKind.appImage)!;
       expect(app.version, '1.0.0');
       expect(app.sizeBytes, 98765);
-      expect(app.assetUrl!.path, endsWith('workpulse-1.0.0-x86_64.AppImage'));
+      expect(
+        app.assetUrl.toString(),
+        'https://api.github.com/repos/o/r/releases/assets/11',
+      ); // works when private
       expect(app.checksumUrl!.path, endsWith('SHA256SUMS'));
       expect(app.notes, '### Added\n- Things');
       expect(app.publishedAt, DateTime.utc(2026, 11, 30, 10));

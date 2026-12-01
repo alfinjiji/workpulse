@@ -11,13 +11,19 @@ trap 'rm -rf "$work"' EXIT
 [ -x "$bundle/workpulse" ] || { echo "No release bundle at $bundle" >&2; exit 1; }
 
 app="$work/WorkPulse.AppDir"
-mkdir -p "$app/usr/lib/workpulse" "$app/usr/share/applications" "$app/usr/share/icons/hicolor/scalable/apps"
+id=dev.workpulse.workpulse
+icons="$root/packaging/icons"
+mkdir -p "$app/usr/lib/workpulse" "$app/usr/share/applications" "$app/usr/share/metainfo"
 cp -a "$bundle/." "$app/usr/lib/workpulse/"
-cp "$root/packaging/workpulse.desktop" "$app/workpulse.desktop"
-cp "$root/packaging/workpulse.desktop" "$app/usr/share/applications/"
-cp "$root/packaging/workpulse.svg" "$app/workpulse.svg"
-cp "$root/packaging/workpulse.svg" "$app/usr/share/icons/hicolor/scalable/apps/"
-ln -s workpulse.svg "$app/.DirIcon"
+cp "$root/packaging/$id.desktop" "$app/$id.desktop"
+cp "$root/packaging/$id.desktop" "$app/usr/share/applications/"
+cp "$root/packaging/$id.metainfo.xml" "$app/usr/share/metainfo/"
+cp "$icons/$id-256.png" "$app/$id.png"
+ln -s "$id.png" "$app/.DirIcon"
+for size in 48 128 256 512; do
+  install -Dm644 "$icons/$id-$size.png" "$app/usr/share/icons/hicolor/${size}x${size}/apps/$id.png"
+done
+install -Dm644 "$icons/$id.svg" "$app/usr/share/icons/hicolor/scalable/apps/$id.svg"
 cat > "$app/AppRun" <<'RUN'
 #!/bin/sh
 here="$(dirname "$(readlink -f "$0")")"

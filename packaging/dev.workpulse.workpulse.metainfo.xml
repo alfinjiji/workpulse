@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.workpulse.workpulse</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <name>WorkPulse</name>
+  <summary>GitHub boards, local Docker projects, a vault and prod SSH in one window</summary>
+  <description>
+    <p>WorkPulse keeps GitHub Project boards and pull requests, local Docker projects with a
+    one-active-project switcher, an encrypted vault, production SSH and notes in one desktop app.</p>
+  </description>
+  <launchable type="desktop-id">dev.workpulse.workpulse.desktop</launchable>
+  <icon type="stock">dev.workpulse.workpulse</icon>
+  <url type="homepage">https://github.com/alfinjiji/workpulse</url>
+  <categories>
+    <category>Development</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+</component>

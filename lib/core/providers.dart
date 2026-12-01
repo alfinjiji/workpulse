@@ -416,7 +416,11 @@ final notificationSourcesProvider = Provider<void>((ref) {
 final updaterProvider = Provider<Updater>(
   (ref) => ref.watch(githubDemoProvider)
       ? FakeUpdater(step: ref.watch(demoLatencyProvider) ~/ 3)
-      : GitHubUpdater(http: ref.watch(httpClientProvider)),
+      : GitHubUpdater(
+          http: ref.watch(httpClientProvider),
+          // The repository is private: releases are read with the sign-in token.
+          token: () => ref.read(secureStoreProvider).read(SecureKeys.githubToken),
+        ),
 );
 
 /// Opt-in Sentry reporting; `main` overrides it with the instance its error
@@ -520,6 +524,8 @@ final resourcesProvider = StreamProvider<ResourceSnapshot>(
 /// daily (real updater only; the fake never re-checks).
 final latestReleaseProvider = FutureProvider<Release?>((ref) {
   final updater = ref.watch(updaterProvider);
+  // Re-check after signing in or out: the token decides what GitHub shows.
+  ref.watch(accountProvider.select((a) => a.value?.login));
   if (updater is GitHubUpdater) {
     final timer = Timer(ref.watch(updateCheckIntervalProvider), ref.invalidateSelf);
     ref.onDispose(timer.cancel);

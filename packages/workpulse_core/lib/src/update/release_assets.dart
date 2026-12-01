@@ -41,7 +41,9 @@ Release? releaseFromGitHub(Map<String, Object?> json, InstallKind kind) {
       name == null ? null : assets.where((a) => a['name'] == name).firstOrNull;
   final binary = named(assetNameFor(kind, version));
   final sums = named(kChecksumAsset);
-  Uri? url(Map<String, Object?>? a) => switch (a?['browser_download_url']) {
+  // The API asset URL works for private repositories (with a token and
+  // `Accept: application/octet-stream`); the browser link does not.
+  Uri? url(Map<String, Object?>? a) => switch (a?['url'] ?? a?['browser_download_url']) {
     final String s => Uri.tryParse(s),
     _ => null,
   };

@@ -26,6 +26,10 @@ InstallKind detectInstallKind({Map<String, String>? env, String? executable}) {
 /// Checks GitHub Releases for a newer version and, for AppImage installs,
 /// downloads it next to the running file, verifies it against `SHA256SUMS`,
 /// and swaps it in with a rename (the running copy stays mapped until exit).
+///
+/// The repository is private, so every request carries the GitHub sign-in
+/// token (it has `repo` scope), and files come through the API's asset
+/// endpoint rather than the browser download link.
 class GitHubUpdater implements Updater {
   GitHubUpdater({
     required http.Client http,
@@ -33,8 +37,10 @@ class GitHubUpdater implements Updater {
     InstallKind? installKind,
     String? appImagePath,
     Uri? api,
+    Future<String?> Function()? token,
     Future<void> Function(String path)? relaunch,
   }) : _http = http,
+       _token = token ?? _noToken,
        installKind = installKind ?? detectInstallKind(),
        _appImage = appImagePath ?? Platform.environment['APPIMAGE'],
        _api = api ?? Uri.parse('https://api.github.com'),
@@ -43,6 +49,7 @@ class GitHubUpdater implements Updater {
   final http.Client _http;
   final String? _appImage;
   final Uri _api;
+  final Future<String?> Function() _token;
   final Future<void> Function(String path) _relaunch;
   static final _log = Logger('updater');
 
@@ -55,11 +62,33 @@ class GitHubUpdater implements Updater {
   /// The verified download waiting to replace [_appImage].
   String? _staged;
 
-  static const _headers = {
-    'Accept': 'application/vnd.github+json',
-    'User-Agent': 'WorkPulse',
-    'X-GitHub-Api-Version': '2022-11-28',
-  };
+  static Future<String?> _noToken() async => null;
+
+  Future<Map<String, String>> _headers({String accept = 'application/vnd.github+json'}) async {
+    final token = await _token();
+    return {
+      'Accept': accept,
+      'User-Agent': 'WorkPulse',
+      'X-GitHub-Api-Version': '2022-11-28',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+  }
+
+  /// GET for a release asset. The API answers with a redirect to a signed
+  /// storage URL, which must be fetched without the GitHub token.
+  Future<http.StreamedResponse> _asset(Uri url) async {
+    final first = http.Request('GET', url)
+      ..followRedirects = false
+      ..headers.addAll(await _headers(accept: 'application/octet-stream'));
+    final res = await _http.send(first);
+    final location = res.headers['location'];
+    if (res.isRedirect || (res.statusCode >= 300 && res.statusCode < 400 && location != null)) {
+      await res.stream.drain<void>();
+      final next = http.Request('GET', url.resolve(location!))..headers['User-Agent'] = 'WorkPulse';
+      return _http.send(next);
+    }
+    return res;
+  }
 
   @override
   Future<Release?> latest({bool prerelease = false}) async {
@@ -67,7 +96,16 @@ class GitHubUpdater implements Updater {
     final path = prerelease
         ? '/repos/$kReleaseRepo/releases?per_page=30'
         : '/repos/$kReleaseRepo/releases/latest';
-    final res = await _http.get(_api.resolve(path), headers: _headers).timeout(const Duration(seconds: 20));
+    final headers = await _headers();
+    final signedIn = headers.containsKey('Authorization');
+    final res = await _http.get(_api.resolve(path), headers: headers).timeout(const Duration(seconds: 20));
+    if (res.statusCode == 401) {
+      throw const AuthFailure('GitHub sign-in expired. Sign in again to check for updates.');
+    }
+    // A private repository answers 404 to anyone without access.
+    if (res.statusCode == 404 && !signedIn) {
+      throw const AuthFailure('Sign in to GitHub to check for updates.');
+    }
     if (res.statusCode == 404) return null; // nothing published yet
     if (res.statusCode == 403 || res.statusCode == 429) {
       throw const NetworkFailure('GitHub rate limit reached; the next check retries');
@@ -108,15 +146,18 @@ class GitHubUpdater implements Updater {
       throw UnknownFailure('Release ${release.version} has no $name or $kChecksumAsset');
     }
 
-    final sums = await _http.get(sumsUrl, headers: {'User-Agent': 'WorkPulse'});
-    if (sums.statusCode != 200) throw NetworkFailure('$kChecksumAsset: HTTP ${sums.statusCode}');
+    final sumsRes = await _asset(sumsUrl);
+    final sumsText = await sumsRes.stream.bytesToString();
+    if (sumsRes.statusCode != 200) throw NetworkFailure('$kChecksumAsset: HTTP ${sumsRes.statusCode}');
 
     // Same directory as the running file so the final rename is atomic.
     final dir = p.dirname(target);
     final part = File(p.join(dir, '.workpulse-${release.version}.part'));
-    final req = http.Request('GET', asset)..headers['User-Agent'] = 'WorkPulse';
-    final res = await _http.send(req);
-    if (res.statusCode != 200) throw NetworkFailure('$name: HTTP ${res.statusCode}');
+    final res = await _asset(asset);
+    if (res.statusCode != 200) {
+      await res.stream.drain<void>();
+      throw NetworkFailure('$name: HTTP ${res.statusCode}');
+    }
     final total = res.contentLength ?? release.sizeBytes;
 
     IOSink sink;
@@ -140,7 +181,7 @@ class GitHubUpdater implements Updater {
     }
 
     final digest = await sha256Hex(part.openRead());
-    if (verifySha256Sums(sums: sums.body, fileName: name, digestHex: digest) case Err(:final error)) {
+    if (verifySha256Sums(sums: sumsText, fileName: name, digestHex: digest) case Err(:final error)) {
       await _delete(part);
       throw error;
     }
