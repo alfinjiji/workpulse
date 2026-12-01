@@ -125,7 +125,21 @@ abstract interface class TerminalLauncher {
 abstract interface class VaultRepo {
   Stream<bool> watchUnlocked();
   bool get isUnlocked;
+
+  /// Whether a vault has been set up (on this Google account).
+  Future<AppResult<bool>> exists();
+
+  /// Sets up a new vault. Returns the recovery key the user must save.
+  Future<AppResult<String>> create(String passphrase);
   Future<AppResult<void>> unlock(String passphrase);
+  Future<AppResult<void>> unlockWithRecoveryKey(String recoveryKey);
+
+  /// The recovery key of the unlocked vault.
+  Future<AppResult<String>> recoveryKey();
+
+  /// Re-encrypts every row under [next]. Returns the new recovery key.
+  Future<AppResult<String>> changePassphrase(String next);
+  Future<AppResult<VaultEntry>> update(String entryId, NewSecret secret);
   Future<AppResult<List<VaultEntry>>> list(String projectId, {VaultEnv? env});
   Future<AppResult<VaultEntry>> add(String projectId, NewSecret secret);
   Future<AppResult<String>> reveal(String entryId);

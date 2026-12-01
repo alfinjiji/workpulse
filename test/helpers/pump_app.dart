@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:workpulse/core/file_saver.dart';
+import 'package:workpulse/core/secure_storage.dart';
 import 'package:workpulse/app.dart';
 import 'package:workpulse/core/link_opener.dart';
 import 'package:workpulse/core/platform/capabilities.dart';
@@ -18,6 +20,8 @@ Future<ProviderContainer> pumpApp(
   NoopWindowControls? window,
   RecordingLinkOpener? links,
   MemorySettingsStore? settings,
+  RecordingFileSaver? files,
+  MemorySecureStore? keyring,
   Capabilities capabilities = Capabilities.linux,
   bool signedIn = true,
   GitHubAuth? auth,
@@ -39,6 +43,8 @@ Future<ProviderContainer> pumpApp(
       windowControlsProvider.overrideWithValue(window ?? NoopWindowControls()),
       linkOpenerProvider.overrideWithValue(links ?? RecordingLinkOpener()),
       settingsStoreProvider.overrideWithValue(settings ?? MemorySettingsStore()),
+      secureStoreProvider.overrideWithValue(keyring ?? MemorySecureStore()),
+      fileSaverProvider.overrideWithValue(files ?? RecordingFileSaver()),
       githubAuthProvider.overrideWithValue(
         auth ?? FakeGitHubAuth(signedIn: signedIn ? FakeGitHubAuth.account : null),
       ),

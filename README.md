@@ -12,12 +12,14 @@ Requires Flutter 3.50.1 (pinned in `.fvmrc`). On Linux, also install `ninja-buil
 ```bash
 flutter pub get
 dart run build_runner build --delete-conflicting-outputs   # drift
-flutter run -d linux --dart-define=GITHUB_CLIENT_ID=<oauth app client id>
+flutter run -d linux --dart-define=GITHUB_CLIENT_ID=<oauth app client id> \
+  --dart-define=GOOGLE_CLIENT_ID=<desktop client id> --dart-define=GOOGLE_CLIENT_SECRET=<desktop client secret>
 ```
 
 - `GITHUB_CLIENT_ID`: a GitHub OAuth App with **Enable Device Flow** ticked (Settings → Developer settings → OAuth Apps). Without it, sign in with a fine-grained personal access token (issues, pull requests and projects read/write).
 - `--dart-define=WORKPULSE_DEMO=true` runs everything on sample data, with no GitHub account needed.
-- Docker, terminal, vault and notes still use sample data until their tasks land.
+- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`: a Google Cloud OAuth client of type **Desktop app**, with the Sheets and Drive APIs enabled and the `drive.file` scope on the consent screen. Google treats a desktop client's secret as public. The vault uses them to store its encrypted Sheet.
+- Notes still use sample data until their task lands.
 
 Before pushing, run the same checks as CI:
 

@@ -1,0 +1,150 @@
+import 'dart:convert';
+import 'dart:isolate';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:cryptography/dart.dart';
+import 'package:cryptography/cryptography.dart';
+import 'package:meta/meta.dart';
+
+/// Argon2id settings, stored next to the salt so any machine derives the
+/// same key.
+@immutable
+class KdfParams {
+  const KdfParams({required this.salt, this.memoryKiB = 65536, this.iterations = 3, this.parallelism = 1});
+
+  /// A fresh random 16-byte salt with the default cost (64 MiB, t = 3, p = 1).
+  factory KdfParams.generate({Random? random}) => KdfParams(salt: randomBytes(16, random: random));
+
+  final Uint8List salt;
+  final int memoryKiB;
+  final int iterations;
+  final int parallelism;
+
+  Map<String, Object?> toJson() => {
+    'alg': 'argon2id',
+    'salt': base64.encode(salt),
+    'm': memoryKiB,
+    't': iterations,
+    'p': parallelism,
+  };
+
+  static KdfParams fromJson(Map<String, Object?> j) {
+    if (j['alg'] != 'argon2id') throw const FormatException('Unknown KDF');
+    return KdfParams(
+      salt: base64.decode(j['salt']! as String),
+      memoryKiB: j['m']! as int,
+      iterations: j['t']! as int,
+      parallelism: j['p']! as int,
+    );
+  }
+}
+
+/// AES-256-GCM output: ciphertext followed by the 16-byte tag, and the nonce.
+@immutable
+class Sealed {
+  const Sealed(this.cipherText, this.nonce);
+  final Uint8List cipherText;
+  final Uint8List nonce;
+}
+
+/// Thrown when a ciphertext, nonce or AAD was changed, or the key is wrong.
+class DecryptFailure implements Exception {
+  const DecryptFailure();
+  @override
+  String toString() => 'DecryptFailure: authentication failed';
+}
+
+Uint8List randomBytes(int n, {Random? random}) {
+  final r = random ?? Random.secure();
+  return Uint8List.fromList(List.generate(n, (_) => r.nextInt(256)));
+}
+
+/// A 256-bit vault key. Every secret is sealed with AES-256-GCM, a fresh
+/// 12-byte nonce and AAD = `project|env|label`, so a ciphertext moved to
+/// another row no longer opens.
+class VaultKey {
+  VaultKey(List<int> bytes) : _bytes = Uint8List.fromList(bytes) {
+    if (_bytes.length != 32) throw ArgumentError('A vault key is 32 bytes');
+  }
+
+  final Uint8List _bytes;
+  static final _aes = AesGcm.with256bits();
+
+  /// Argon2id(passphrase, salt). Runs in a background isolate: at the
+  /// default cost it takes seconds in pure Dart.
+  static Future<VaultKey> derive(String passphrase, KdfParams p) async {
+    final bytes = await Isolate.run(() => deriveBytes(passphrase, p));
+    return VaultKey(bytes);
+  }
+
+  /// The derivation itself (on the calling isolate).
+  static Future<Uint8List> deriveBytes(String passphrase, KdfParams p) async {
+    final kdf = DartArgon2id(
+      parallelism: p.parallelism,
+      memory: p.memoryKiB,
+      iterations: p.iterations,
+      hashLength: 32,
+    );
+    final key = await kdf.deriveKey(secretKey: SecretKey(utf8.encode(passphrase)), nonce: p.salt);
+    return Uint8List.fromList(await key.extractBytes());
+  }
+
+  /// `WPRK1-` + base64url of the key: unlocks the vault without the passphrase.
+  String get recoveryKey => 'WPRK1-${base64Url.encode(_bytes).replaceAll('=', '')}';
+
+  static VaultKey? fromRecoveryKey(String text) {
+    final t = text.trim().replaceAll(RegExp(r'\s'), '');
+    if (!t.startsWith('WPRK1-')) return null;
+    try {
+      return VaultKey(base64Url.decode(base64Url.normalize(t.substring(6))));
+    } on Object {
+      return null;
+    }
+  }
+
+  static List<int> aad(String project, String env, String label) => utf8.encode('$project|$env|$label');
+
+  Future<Sealed> seal(String plaintext, List<int> aad, {List<int>? nonce}) async {
+    final box = await _aes.encrypt(
+      utf8.encode(plaintext),
+      secretKey: SecretKey(_bytes),
+      nonce: nonce ?? randomBytes(12),
+      aad: aad,
+    );
+    return Sealed(Uint8List.fromList([...box.cipherText, ...box.mac.bytes]), Uint8List.fromList(box.nonce));
+  }
+
+  Future<String> open(Sealed sealed, List<int> aad) async {
+    final ct = sealed.cipherText;
+    if (ct.length < 16 || sealed.nonce.length != 12) throw const DecryptFailure();
+    try {
+      final clear = await _aes.decrypt(
+        SecretBox(ct.sublist(0, ct.length - 16), nonce: sealed.nonce, mac: Mac(ct.sublist(ct.length - 16))),
+        secretKey: SecretKey(_bytes),
+        aad: aad,
+      );
+      return utf8.decode(clear);
+    } on SecretBoxAuthenticationError {
+      throw const DecryptFailure();
+    } on FormatException {
+      throw const DecryptFailure();
+    }
+  }
+
+  static const _verifierText = 'workpulse-vault-verifier-v1';
+  static final _verifierAad = utf8.encode('_meta|verifier');
+
+  /// A known string sealed with this key, stored in `_meta`.
+  Future<Sealed> makeVerifier() => seal(_verifierText, _verifierAad);
+
+  /// True when this key opens [verifier], so a wrong passphrase is rejected
+  /// before any row is touched.
+  Future<bool> verifies(Sealed verifier) async {
+    try {
+      return await open(verifier, _verifierAad) == _verifierText;
+    } on DecryptFailure {
+      return false;
+    }
+  }
+}

@@ -552,7 +552,7 @@ class FakeTerminalLauncher implements TerminalLauncher {
 class FakeVaultRepo implements VaultRepo {
   FakeVaultRepo({this.passphrase = 'correct horse', this.latency = Duration.zero});
 
-  final String passphrase;
+  String passphrase;
   final Duration latency;
   final _unlocked = ValueStream(false);
   final _entries = <String, List<VaultEntry>>{};
@@ -582,6 +582,69 @@ class FakeVaultRepo implements VaultRepo {
 
   @override
   void lock() => _unlocked.value = false;
+
+  /// The demo vault's recovery key.
+  static const demoRecoveryKey = 'WPRK1-demo-recovery-key';
+  bool _exists = true;
+
+  /// Starts as if no vault was set up yet (to exercise the setup flow).
+  void startEmpty() => _exists = false;
+
+  @override
+  Future<AppResult<bool>> exists() async => Ok(_exists);
+
+  @override
+  Future<AppResult<String>> create(String passphrase) async {
+    await Future<void>.delayed(latency);
+    this.passphrase = passphrase;
+    _exists = true;
+    _unlocked.value = true;
+    return const Ok(demoRecoveryKey);
+  }
+
+  @override
+  Future<AppResult<void>> unlockWithRecoveryKey(String recoveryKey) async {
+    if (recoveryKey.trim() != demoRecoveryKey) return const Err(VaultFailure('That is not the recovery key'));
+    _unlocked.value = true;
+    return const Ok(null);
+  }
+
+  @override
+  Future<AppResult<String>> recoveryKey() async =>
+      isUnlocked ? const Ok(demoRecoveryKey) : const Err(VaultFailure('Vault is locked'));
+
+  @override
+  Future<AppResult<String>> changePassphrase(String next) async {
+    if (!isUnlocked) return const Err(VaultFailure('Vault is locked'));
+    await Future<void>.delayed(latency);
+    passphrase = next;
+    return const Ok(demoRecoveryKey);
+  }
+
+  @override
+  Future<AppResult<VaultEntry>> update(String entryId, NewSecret secret) async {
+    if (!isUnlocked) return const Err(VaultFailure('Vault is locked'));
+    for (final list in _entries.values) {
+      final i = list.indexWhere((e) => e.id == entryId);
+      if (i < 0) continue;
+      final old = list[i];
+      final e = VaultEntry(
+        id: old.id,
+        projectId: old.projectId,
+        env: secret.env,
+        label: secret.label.trim(),
+        kind: secret.kind,
+        username: secret.username,
+        notes: secret.notes,
+        hint: secret.hint,
+        updatedAt: DateTime.now(),
+      );
+      list[i] = e;
+      _secrets[entryId] = secret.secret;
+      return Ok(e);
+    }
+    return const Err(NotFoundFailure('No such entry'));
+  }
 
   @override
   Future<AppResult<List<VaultEntry>>> list(String projectId, {VaultEnv? env}) async {

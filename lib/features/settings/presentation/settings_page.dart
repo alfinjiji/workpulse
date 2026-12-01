@@ -3,7 +3,11 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../../core/file_saver.dart';
+import '../../../core/link_opener.dart';
 import '../../docker/presentation/workspace_roots_dialog.dart';
+import '../../vault/presentation/vault_controller.dart';
+import '../../vault/presentation/vault_setup.dart';
 
 import '../../../core/app_settings.dart';
 import '../../../core/providers.dart';
@@ -234,12 +238,51 @@ class _Accounts extends ConsumerWidget {
             ),
           ),
         ],
-        const SettingsRow(
-          title: 'Google · Sheets for the vault',
-          subtitle: 'Demo vault in use. Google sign-in (drive.file scope) arrives with task 11.',
-          trailing: _Later('Connect', 'Google sign-in arrives with the vault adapter (task 11)'),
-        ),
+        const _GoogleRow(),
       ],
+    );
+  }
+}
+
+/// Google account for the vault Sheet: Connect / Disconnect.
+class _GoogleRow extends ConsumerWidget {
+  const _GoogleRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final google = ref.watch(googleAuthProvider);
+    if (google == null) {
+      return const SettingsRow(
+        title: 'Google · Sheets for the vault',
+        subtitle: 'Demo vault in use (sample data, nothing leaves this device).',
+        trailing: SizedBox.shrink(),
+      );
+    }
+    final connected = ref.watch(googleConnectedProvider).value ?? false;
+    return SettingsRow(
+      title: 'Google · Sheets for the vault',
+      subtitle: connected
+          ? 'Connected · access limited to files WorkPulse creates (drive.file)'
+          : 'Not connected · the vault is a Google Sheet holding only ciphertext',
+      trailing: connected
+          ? OutlinedButton(
+              key: const Key('settings.googleDisconnect'),
+              onPressed: () async {
+                ref.read(vaultSessionProvider.notifier).lock();
+                await google.disconnect();
+              },
+              child: const Text('Disconnect'),
+            )
+          : FilledButton(
+              key: const Key('settings.googleConnect'),
+              onPressed: () async {
+                final r = await google.connect();
+                if (r case Err(:final error) when context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+                }
+              },
+              child: const Text('Connect'),
+            ),
     );
   }
 }
@@ -296,13 +339,21 @@ class _Vault extends ConsumerWidget {
     final settings = ref.watch(appSettingsProvider);
     final controller = ref.read(appSettingsProvider.notifier);
     final projects = ref.watch(projectsProvider).value?.length ?? 0;
+    final sheetUrl = ref.watch(vaultSheetUrlProvider).value;
+    final unlocked = ref.watch(vaultSessionProvider).unlocked;
+    void needsUnlock() =>
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Unlock the vault first (Vault screen)')));
     return _Section(
       title: 'Vault',
       children: [
         SettingsRow(
           title: 'Google Sheet',
           subtitle: 'WorkPulse Vault · $projects tabs',
-          trailing: const _Later('Open in Sheets ↗', 'Available once Google is connected (task 11)'),
+          trailing: OutlinedButton(
+            onPressed: sheetUrl == null ? null : () => ref.read(linkOpenerProvider).open(sheetUrl),
+            child: const Text('Open in Sheets ↗'),
+          ),
         ),
         SettingsRow(
           title: 'Lock after inactivity',
@@ -323,14 +374,33 @@ class _Vault extends ConsumerWidget {
             onChanged: (v) => controller.update((s) => s.copyWith(rememberVault: v)),
           ),
         ),
-        const SettingsRow(
+        SettingsRow(
           title: 'Master passphrase',
           subtitle: 'Changing it re-encrypts every row in the Sheet',
           trailing: Wrap(
             spacing: 8,
             children: [
-              _Later('Change', 'Arrives with the vault adapter (task 11)'),
-              _Later('Download recovery key', 'Arrives with the vault adapter (task 11)'),
+              OutlinedButton(
+                key: const Key('settings.changePassphrase'),
+                onPressed: unlocked
+                    ? () => showDialog<void>(context: context, builder: (_) => const ChangePassphraseDialog())
+                    : needsUnlock,
+                child: const Text('Change'),
+              ),
+              OutlinedButton(
+                key: const Key('settings.downloadRecovery'),
+                onPressed: unlocked
+                    ? () async {
+                        final key = (await ref.read(vaultRepoProvider).recoveryKey()).valueOrNull;
+                        if (key != null) {
+                          await ref
+                              .read(fileSaverProvider)
+                              .saveText('workpulse-recovery-key.txt', recoveryKeyFile(key));
+                        }
+                      }
+                    : needsUnlock,
+                child: const Text('Download recovery key'),
+              ),
             ],
           ),
         ),
