@@ -29,3 +29,4 @@ export 'src/sync/notes_sync.dart';
 export 'src/sync/outbox.dart';
 export 'src/sync/outbox_worker.dart';
 export 'src/system/proc_parsers.dart';
+export 'src/update/release_assets.dart';

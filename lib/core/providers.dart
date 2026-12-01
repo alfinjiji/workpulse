@@ -21,6 +21,7 @@ import '../features/projects/data/github_project_registry.dart';
 import '../features/projects/data/local_project_registry.dart';
 import '../features/projects/data/workspace_scanner.dart';
 import '../features/pulls/data/github_pull_repo.dart';
+import '../features/update/data/github_updater.dart';
 import '../features/servers/data/dartssh2_connector.dart';
 import '../features/servers/data/db_server_repo.dart';
 import '../features/servers/data/ssh_key_scanner.dart';
@@ -30,6 +31,7 @@ import '../features/vault/data/google_auth.dart';
 import '../features/vault/data/sheets_vault_repo.dart';
 import 'app_settings.dart';
 import 'link_opener.dart';
+import 'logging/crash_reporting.dart';
 import 'db/db_runtime_store.dart';
 import 'github/api_cache.dart';
 import 'github/github_client.dart';
@@ -411,7 +413,30 @@ final notificationSourcesProvider = Provider<void>((ref) {
   });
 });
 
-final updaterProvider = Provider<Updater>((ref) => FakeUpdater(step: ref.watch(demoLatencyProvider) ~/ 3));
+final updaterProvider = Provider<Updater>(
+  (ref) => ref.watch(githubDemoProvider)
+      ? FakeUpdater(step: ref.watch(demoLatencyProvider) ~/ 3)
+      : GitHubUpdater(http: ref.watch(httpClientProvider)),
+);
+
+/// Opt-in Sentry reporting; `main` overrides it with the instance its error
+/// hooks use.
+final crashReporterProvider = Provider<CrashReporter>((_) => CrashReporter(release: kAppVersion));
+
+/// Keeps Sentry on or off with Settings → Privacy → Send crash reports.
+final crashReportingSyncProvider = Provider<void>((ref) {
+  final reporter = ref.watch(crashReporterProvider);
+  if (!reporter.available) return;
+  unawaited(
+    ref.read(appSettingsProvider.notifier).restored.then((_) {
+      if (ref.mounted) unawaited(reporter.setEnabled(ref.read(appSettingsProvider).crashReports));
+    }),
+  );
+  ref.listen(appSettingsProvider.select((s) => s.crashReports), (_, on) => reporter.setEnabled(on));
+});
+
+/// How often GitHub Releases is checked after the startup check.
+final updateCheckIntervalProvider = Provider<Duration>((_) => const Duration(days: 1));
 
 final _driftNotesProvider = Provider<DriftNotesRepo?>((ref) {
   if (ref.watch(githubDemoProvider)) return null;
@@ -491,9 +516,17 @@ final resourcesProvider = StreamProvider<ResourceSnapshot>(
   (ref) => ref.watch(systemMonitorProvider).watch(ref.watch(resourceIntervalProvider)),
 );
 
-final latestReleaseProvider = FutureProvider<Release?>(
-  (ref) => ref.watch(updaterProvider).latest(prerelease: ref.watch(appSettingsProvider).includePrereleases),
-);
+/// The newest release above the running version: checked at startup, then
+/// daily (real updater only; the fake never re-checks).
+final latestReleaseProvider = FutureProvider<Release?>((ref) {
+  final updater = ref.watch(updaterProvider);
+  if (updater is GitHubUpdater) {
+    final timer = Timer(ref.watch(updateCheckIntervalProvider), ref.invalidateSelf);
+    ref.onDispose(timer.cancel);
+  }
+  return updater.latest(prerelease: ref.watch(appSettingsProvider.select((s) => s.includePrereleases)));
+  // No automatic retry: the daily check and "Try again" cover a failed check.
+}, retry: (_, _) => null);
 
 /// The project whose board (and vault tab, terminal, …) is in focus.
 class SelectedProject extends Notifier<String> {
@@ -513,13 +546,26 @@ class SelectedProject extends Notifier<String> {
 
 final selectedProjectProvider = NotifierProvider<SelectedProject, String>(SelectedProject.new);
 
-/// The update version the user dismissed from the sidebar card.
-/// Persisted to settings in task 15 (#15).
+/// The update version the user dismissed from the sidebar card; the card
+/// comes back for the next version. Kept in settings across restarts.
 class DismissedUpdate extends Notifier<String?> {
-  @override
-  String? build() => null;
+  static const key = 'update.dismissed';
 
-  void dismiss(String version) => state = version;
+  @override
+  String? build() {
+    final store = ref.watch(settingsStoreProvider);
+    unawaited(
+      store.read(key).then((v) {
+        if (ref.mounted && v is String && state == null) state = v;
+      }),
+    );
+    return null;
+  }
+
+  void dismiss(String version) {
+    state = version;
+    unawaited(ref.read(settingsStoreProvider).write(key, version));
+  }
 }
 
 final dismissedUpdateProvider = NotifierProvider<DismissedUpdate, String?>(DismissedUpdate.new);

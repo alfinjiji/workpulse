@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:workpulse/core/app_settings.dart';
+import 'package:workpulse/core/link_opener.dart';
 import 'package:workpulse/core/providers.dart';
 import 'package:workpulse/core/router/router.dart';
 import 'package:workpulse/core/router/routes.dart';
@@ -152,7 +153,47 @@ void main() {
       expect(find.text('Downloaded and checksum verified'), findsOneWidget);
       await tester.tap(find.text('Restart now'));
       await tester.pumpAndSettle();
+      expect(updater.installed, isTrue);
       expect(updater.restarted, isTrue);
+    });
+
+    testWidgets('install on next launch installs without restarting', (tester) async {
+      final updater = FakeUpdater();
+      await pumpApp(tester, overrides: [updaterProvider.overrideWithValue(updater)]);
+      await tester.tap(find.text('Install'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Download and install'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Install on next launch'));
+      await tester.pumpAndSettle();
+      expect(updater.installed, isTrue);
+      expect(updater.restarted, isFalse);
+      expect(find.text('Installs the next time WorkPulse starts.'), findsOneWidget);
+    });
+
+    testWidgets('.deb installs open the download instead', (tester) async {
+      final links = RecordingLinkOpener();
+      final updater = FakeUpdater()..installKind = InstallKind.deb;
+      await pumpApp(tester, links: links, overrides: [updaterProvider.overrideWithValue(updater)]);
+      await tester.tap(find.text('Install'));
+      await tester.pumpAndSettle();
+      expect(find.text('Download and install'), findsNothing);
+      await tester.tap(find.text('Download .deb'));
+      await tester.pumpAndSettle();
+      expect(links.opened.single.toString(), contains('releases/tag/v1.2.0'));
+    });
+
+    testWidgets('a failed check shows the error and retries', (tester) async {
+      final c = await pumpApp(tester, overrides: [updaterProvider.overrideWithValue(_OfflineUpdater())]);
+      await go(tester, 'settings');
+      await tester.tap(find.byKey(const Key('settings.tab.updates')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining("couldn't reach GitHub"), findsOneWidget);
+      c.read(routerProvider).go(AppRoute.update.path);
+      await tester.pumpAndSettle();
+      expect(find.text("Couldn't check for updates"), findsOneWidget);
+      expect(find.text('Network unavailable'), findsOneWidget);
+      expect(find.text('Try again'), findsOneWidget);
     });
   });
 
@@ -216,4 +257,9 @@ void main() {
       expect(ids.first.id, 's5');
     });
   });
+}
+
+class _OfflineUpdater extends FakeUpdater {
+  @override
+  Future<Release?> latest({bool prerelease = false}) async => throw const NetworkFailure();
 }

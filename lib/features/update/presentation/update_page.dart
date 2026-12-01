@@ -53,6 +53,23 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
         );
   }
 
+  Future<void> _install({required bool restart}) async {
+    try {
+      await ref.read(updaterProvider).install(restart: restart);
+      if (mounted) setState(() => _scheduled = true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _step = _Step.failed;
+          _error = '$e';
+        });
+      }
+    }
+  }
+
+  static Uri _releasePage(Release r) =>
+      Uri.parse('https://github.com/alfinjiji/workpulse/releases/tag/v${r.version}');
+
   @override
   Widget build(BuildContext context) {
     final release = ref.watch(latestReleaseProvider);
@@ -71,7 +88,34 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
             borderRadius: BorderRadius.circular(AppRadii.xxl),
           ),
           child: switch (release) {
-            AsyncLoading() => const Center(child: CircularProgressIndicator()),
+            AsyncLoading() => const Center(
+              child: Padding(
+                padding: EdgeInsets.all(12),
+                child: CircularProgressIndicator(semanticsLabel: 'Checking for updates'),
+              ),
+            ),
+            AsyncError(:final error) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.cloud_off_outlined, size: 36, color: AppColors.textMuted),
+                const SizedBox(height: 12),
+                const Text(
+                  "Couldn't check for updates",
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  error is AppFailure ? error.message : '$error',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                ),
+                const SizedBox(height: 14),
+                OutlinedButton(
+                  onPressed: () => ref.invalidate(latestReleaseProvider),
+                  child: const Text('Try again'),
+                ),
+              ],
+            ),
             _ when r == null => Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -93,7 +137,11 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'You have ${updater.currentVersion} · workpulse-${r.version}-x86_64.AppImage · ${formatBytes(r.sizeBytes, decimals: 0)}',
+                  [
+                    'You have ${updater.currentVersion}',
+                    ?assetNameFor(updater.installKind, r.version),
+                    if (r.sizeBytes > 0) formatBytes(r.sizeBytes, decimals: 0),
+                  ].join(' · '),
                   style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
                 ),
                 const SizedBox(height: 18),
@@ -103,9 +151,7 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton(
-                    onPressed: () => ref
-                        .read(linkOpenerProvider)
-                        .open(Uri.parse('https://github.com/alfinjiji/workpulse/releases/tag/v${r.version}')),
+                    onPressed: () => ref.read(linkOpenerProvider).open(_releasePage(r)),
                     child: const Text('Full release notes on GitHub ↗'),
                   ),
                 ),
@@ -116,22 +162,32 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: Text(
-                          'Download failed: $_error',
+                          'Update failed: $_error',
                           style: const TextStyle(color: AppColors.dangerText),
                         ),
                       ),
                     Row(
                       children: [
-                        const Expanded(
-                          child: Text(
-                            'Your running containers keep running during the restart.',
-                            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                        Expanded(
+                          child: Text(switch (updater.installKind) {
+                            InstallKind.appImage =>
+                              'Your running containers keep running during the restart.',
+                            InstallKind.deb => 'Installed from the .deb: open the download, then install it.',
+                            InstallKind.dev => 'Development build: updates are not installed.',
+                          }, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                        ),
+                        if (updater.installKind == InstallKind.appImage)
+                          FilledButton(
+                            onPressed: () => _download(r),
+                            child: const Text('Download and install'),
+                          )
+                        else
+                          FilledButton(
+                            onPressed: () => ref.read(linkOpenerProvider).open(r.assetUrl ?? _releasePage(r)),
+                            child: Text(
+                              updater.installKind == InstallKind.deb ? 'Download .deb' : 'Open on GitHub',
+                            ),
                           ),
-                        ),
-                        FilledButton(
-                          onPressed: () => _download(r),
-                          child: const Text('Download and install'),
-                        ),
                       ],
                     ),
                   ],
@@ -175,12 +231,12 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
                           OutlinedButton(
-                            onPressed: () => setState(() => _scheduled = true),
+                            onPressed: () => _install(restart: false),
                             child: const Text('Install on next launch'),
                           ),
                           const SizedBox(width: 10),
                           FilledButton(
-                            onPressed: updater.installAndRestart,
+                            onPressed: () => _install(restart: true),
                             child: const Text('Restart now'),
                           ),
                         ],

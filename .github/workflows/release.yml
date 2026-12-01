@@ -1,0 +1,102 @@
+name: Release
+
+# Push a tag vX.Y.Z (or vX.Y.Z-rc.N) to build the AppImage and .deb and draft
+# a GitHub release with notes from Conventional Commits. Run it by hand
+# (workflow_dispatch) to build the artifacts without drafting a release.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to stamp into the test build (no release is drafted)
+        default: 0.0.0-test.1
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  package:
+    # 22.04's older glibc keeps the AppImage runnable on 22.04 and newer.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags and history for the release notes
+
+      - name: Version
+        id: v
+        env:
+          INPUT: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then v="${GITHUB_REF_NAME#v}"; else v="$INPUT"; fi
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "Bad version: $v"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          case "$v" in *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT";; *) echo "prerelease=false" >> "$GITHUB_OUTPUT";; esac
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1 # keep in sync with .fvmrc
+          channel: stable
+          cache: true
+
+      - name: Linux build dependencies
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev libsecret-1-dev libfuse2 file
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Test
+        run: |
+          (cd packages/workpulse_core && dart pub get && dart test)
+          flutter test
+
+      - name: Build release bundle
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          GITHUB_CLIENT_ID: ${{ vars.WORKPULSE_GITHUB_CLIENT_ID }}
+          GOOGLE_CLIENT_ID: ${{ vars.WORKPULSE_GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.WORKPULSE_GOOGLE_CLIENT_SECRET }}
+          SENTRY_DSN: ${{ secrets.WORKPULSE_SENTRY_DSN }}
+        run: |
+          build_number="$(git rev-list --count HEAD)"
+          flutter build linux --release \
+            --build-name="${VERSION%%-*}" --build-number="$build_number" \
+            --dart-define=WORKPULSE_VERSION="$VERSION" \
+            --dart-define=GITHUB_CLIENT_ID="$GITHUB_CLIENT_ID" \
+            --dart-define=GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" \
+            --dart-define=GOOGLE_CLIENT_SECRET="$GOOGLE_CLIENT_SECRET" \
+            --dart-define=SENTRY_DSN="$SENTRY_DSN"
+
+      - name: AppImage and .deb
+        run: |
+          packaging/build-appimage.sh "${{ steps.v.outputs.version }}"
+          packaging/build-deb.sh "${{ steps.v.outputs.version }}"
+          cd dist && sha256sum -- *.AppImage *.deb > SHA256SUMS && cat SHA256SUMS
+
+      - name: Smoke-test the AppImage
+        run: |
+          ./dist/workpulse-*-x86_64.AppImage --appimage-extract >/dev/null
+          test -x squashfs-root/usr/lib/workpulse/workpulse
+          dpkg-deb --info dist/workpulse_*_amd64.deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workpulse-${{ steps.v.outputs.version }}
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Draft the GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ steps.v.outputs.prerelease }}
+        run: |
+          packaging/release-notes.sh "$GITHUB_REF_NAME" > notes.md
+          cat notes.md
+          flags=(--draft --title "WorkPulse ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag)
+          [ "$PRERELEASE" = true ] && flags+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" dist/*.AppImage dist/*.deb dist/SHA256SUMS
