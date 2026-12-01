@@ -28,16 +28,86 @@ flutter analyze && (cd packages/workpulse_core && dart analyze && dart test)
 flutter test
 ```
 
-## Install and update
+## Install on Ubuntu
 
-Download `workpulse-<version>-x86_64.AppImage` (or the `.deb`) from
-[Releases](https://github.com/alfinjiji/workpulse/releases). On Ubuntu 24.04 the
-AppImage needs FUSE 2: `sudo apt install libfuse2t64`.
+Builds are on [Releases](https://github.com/alfinjiji/workpulse/releases)
+(x86_64, Ubuntu 22.04 or newer). Pick the AppImage to get automatic updates, or
+the `.deb` to install through apt. Replace `1.0.0` below with the version you
+download.
 
-The app checks Releases at startup and daily (Settings → Updates → Include
-pre-releases for `-rc` builds). The AppImage downloads the new version next to
-itself, verifies it against `SHA256SUMS`, and swaps it in (Restart now, or on
-next launch). A `.deb` install opens the download instead.
+### AppImage (updates itself)
+
+1. Install FUSE 2, which AppImages need. On Ubuntu 24.04:
+
+   ```bash
+   sudo apt install libfuse2t64
+   ```
+
+   On Ubuntu 22.04 the package is `libfuse2`.
+
+2. Download the AppImage and `SHA256SUMS` into a folder you own (the updater
+   replaces the file in place, so it must be writable):
+
+   ```bash
+   mkdir -p ~/Applications && cd ~/Applications
+   wget https://github.com/alfinjiji/workpulse/releases/download/v1.0.0/workpulse-1.0.0-x86_64.AppImage
+   wget https://github.com/alfinjiji/workpulse/releases/download/v1.0.0/SHA256SUMS
+   ```
+
+3. Check the download, make it executable, and start it:
+
+   ```bash
+   sha256sum --check --ignore-missing SHA256SUMS
+   chmod +x workpulse-1.0.0-x86_64.AppImage
+   ./workpulse-1.0.0-x86_64.AppImage
+   ```
+
+   Settings → Docker & startup → *Start WorkPulse on login* starts this
+   AppImage when you log in.
+
+To remove it, turn off *Start WorkPulse on login*, then delete the file. Its
+data lives in `~/.local/share/dev.workpulse.workpulse` (database) and
+`~/.local/share/workpulse` (logs).
+
+### .deb
+
+```bash
+wget https://github.com/alfinjiji/workpulse/releases/download/v1.0.0/workpulse_1.0.0_amd64.deb
+sudo apt install ./workpulse_1.0.0_amd64.deb
+```
+
+This installs to `/opt/workpulse`, puts `workpulse` on your `PATH`, and adds
+WorkPulse to the app menu. Remove it with `sudo apt remove workpulse`.
+
+### First run
+
+1. Sign in to GitHub with the device code the app shows.
+2. Link the repositories whose Project boards you want (*Link a repository*).
+3. Settings → Accounts → connect Google for the vault and notes sync.
+4. For Docker features, add yourself to the `docker` group, then log out and
+   back in:
+
+   ```bash
+   sudo usermod -aG docker "$USER"
+   ```
+
+## Updates
+
+- **Versions** are git tags `vX.Y.Z`. A tag with `-rc.N` is a release
+  candidate (a GitHub pre-release) and sorts below its final version:
+  `1.0.0-rc.1` < `1.0.0-rc.2` < `1.0.0` < `1.0.1`. Settings → Updates shows the
+  version you run.
+- **Checks** happen at startup, then once a day, or with *Check now* in
+  Settings → Updates. Only published final releases count, unless you turn on
+  *Include pre-releases*.
+- **When a newer version exists**, an Update card appears in the sidebar and
+  Settings gets a dot. Dismissing the card hides it until the next version.
+- **AppImage:** *Download and install* fetches the new AppImage next to the
+  running one and checks it against `SHA256SUMS`. A mismatch deletes it and
+  changes nothing. Then choose *Restart now*, or *Install on next launch* to
+  swap the file now and run it next time. Running containers keep running.
+- **.deb:** the app can't replace system files, so it offers *Download .deb*.
+  Install the new file with `sudo apt install ./workpulse_<version>_amd64.deb`.
 
 Crash reports are off by default (Settings → Updates → Send crash reports) and
 only exist in builds made with `SENTRY_DSN`; user, host name, tokens, e-mail
@@ -47,13 +117,32 @@ Keys: Ctrl+1…9 sidebar screens · Ctrl+, Settings · Ctrl+Shift+N notification
 
 ## Release
 
-Push a tag `vX.Y.Z` (or `vX.Y.Z-rc.N`). `.github/workflows/release.yml` builds on
-ubuntu-22.04, packs `packaging/build-appimage.sh` and `packaging/build-deb.sh`,
-writes `SHA256SUMS`, and drafts the release with notes from Conventional Commits
-(`packaging/release-notes.sh`). Run the workflow by hand to build artifacts
-without drafting. Build-time values come from repository variables
-`WORKPULSE_GITHUB_CLIENT_ID`, `WORKPULSE_GOOGLE_CLIENT_ID` and secrets
-`WORKPULSE_GOOGLE_CLIENT_SECRET`, `WORKPULSE_SENTRY_DSN`.
+Setup, once: in Settings → Secrets and variables → Actions, add the variables
+`WORKPULSE_GITHUB_CLIENT_ID` and `WORKPULSE_GOOGLE_CLIENT_ID`, and the secrets
+`WORKPULSE_GOOGLE_CLIENT_SECRET` and (optional) `WORKPULSE_SENTRY_DSN`. They
+are built into the app.
+
+To release, open **Actions → Tag release → Run workflow** on `main` and choose:
+
+| Bump | rc | Tag (after `v1.0.0`) |
+| --- | --- | --- |
+| patch / minor / major | off | `v1.0.1` / `v1.1.0` / `v2.0.0` |
+| minor | on | `v1.1.0-rc.1`, then `v1.1.0-rc.2`, … |
+| promote | off | the newest rc's final version, e.g. `v1.1.0` |
+
+*Publish* releases straight away; otherwise a draft waits for you to review and
+publish it. Installed apps only see published releases.
+
+The workflow checks that CI passed on the head of `main`, works out the tag
+with `packaging/next-version.sh`, pushes it, and starts **Release** on it.
+Release builds on ubuntu-22.04, packs the AppImage and `.deb`
+(`packaging/build-appimage.sh`, `packaging/build-deb.sh`), writes `SHA256SUMS`,
+and creates the GitHub release with notes from Conventional Commits
+(`packaging/release-notes.sh`: `feat:` → Added, `fix:` → Fixed, …). A final
+release's notes cover everything since the previous final release.
+
+Pushing a `vX.Y.Z` tag yourself does the same, as a draft. Running Release by
+hand on a branch only builds the files as a workflow artifact.
 
 ## Layout
 

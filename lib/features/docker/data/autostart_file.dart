@@ -7,7 +7,15 @@ import 'package:path/path.dart' as p;
 class AutostartFile {
   AutostartFile({Map<String, String>? env, String? executable})
     : _env = env ?? Platform.environment,
-      _exe = executable ?? Platform.resolvedExecutable;
+      _exe = executable ?? _launcher(env ?? Platform.environment);
+
+  /// Under an AppImage the executable lives in a temporary mount that is gone
+  /// after logout, so start the `.AppImage` file itself (the updater keeps
+  /// that path when it swaps in a new version).
+  static String _launcher(Map<String, String> env) {
+    final appImage = env['APPIMAGE'] ?? '';
+    return appImage.isNotEmpty ? appImage : Platform.resolvedExecutable;
+  }
 
   final Map<String, String> _env;
   final String _exe;

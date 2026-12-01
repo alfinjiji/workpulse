@@ -1,0 +1,80 @@
+name: Tag release
+
+# Actions → Tag release → Run workflow: works out the next version from the
+# existing tags, tags the head of main (after its CI passed), and starts the
+# Release workflow on that tag. A tag pushed with GITHUB_TOKEN does not trigger
+# workflows on its own, so this dispatches Release explicitly.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: patch / minor / major bump the last final release; promote turns the newest rc into its release
+        type: choice
+        options: [patch, minor, major, promote]
+        default: patch
+      rc:
+        description: Release candidate (vX.Y.Z-rc.N, a pre-release)
+        type: boolean
+        default: false
+      publish:
+        description: Publish the release straight away instead of leaving a draft
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # push the tag
+  actions: write # start the Release workflow
+  checks: read
+
+concurrency:
+  group: tag-release
+
+jobs:
+  tag:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "Run this workflow on main (it ran on $GITHUB_REF)." >&2
+          exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # all tags
+
+      - name: CI passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          result="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" \
+            --jq '[.check_runs[] | select(.name == "check")][0].conclusion // "missing"')"
+          echo "CI check on $GITHUB_SHA: $result"
+          [ "$result" = success ] || { echo "CI has not passed on $GITHUB_SHA yet." >&2; exit 1; }
+
+      - name: Next version
+        id: next
+        env:
+          BUMP: ${{ inputs.bump }}
+          RC: ${{ inputs.rc && 'rc' || '' }}
+        run: |
+          if [ "$BUMP" = promote ] && [ -n "$RC" ]; then echo "promote makes a final release; untick rc." >&2; exit 1; fi
+          tag="$(packaging/next-version.sh "$BUMP" $RC)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "### Tagging $tag" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Push the tag
+        env:
+          TAG: ${{ steps.next.outputs.tag }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "$TAG" -m "WorkPulse ${TAG#v}"
+          git push origin "refs/tags/$TAG"
+
+      - name: Start the Release workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.next.outputs.tag }}
+          PUBLISH: ${{ inputs.publish }}
+        run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" -f publish="$PUBLISH"
