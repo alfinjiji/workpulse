@@ -181,10 +181,14 @@ void main() {
     expect((await n.watch().first).every((x) => x.read), isTrue);
   });
 
-  test('FakeUpdater offers a newer release', () async {
+  test('FakeUpdater offers a newer release, downloads, installs and restarts', () async {
     final u = FakeUpdater();
     final r = await u.latest();
     expect(r?.version, '1.2.0');
+    expect(await u.download(r!).last, 1.0);
+    await u.install(r);
+    await u.restart();
+    expect([u.downloaded, u.installed, u.restarted], [true, true, true]);
     expect(await FakeUpdater(currentVersion: '1.2.0').latest(), isNull);
   });
 

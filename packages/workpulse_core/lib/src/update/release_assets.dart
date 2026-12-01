@@ -1,4 +1,8 @@
+import 'package:cryptography/cryptography.dart';
+
+import '../failures.dart';
 import '../models/release.dart';
+import '../result.dart';
 
 /// How this copy of WorkPulse was installed.
 enum InstallKind {
@@ -29,7 +33,9 @@ Release? releaseFromGitHub(Map<String, Object?> json) {
   Map<String, Object?>? named(String name) => assets.where((a) => a['name'] == name).firstOrNull;
   final deb = named(debAssetName(version));
   final sums = named(kChecksumAsset);
-  Uri? url(Map<String, Object?>? a) => switch (a?['browser_download_url']) {
+  // The API asset URL works for a private repository (with the sign-in token
+  // and `Accept: application/octet-stream`); the browser link does not.
+  Uri? url(Map<String, Object?>? a) => switch (a?['url'] ?? a?['browser_download_url']) {
     final String s => Uri.tryParse(s),
     _ => null,
   };
@@ -61,4 +67,43 @@ Release? newestRelease(
     if (best == null || compareVersions(r.version, best.version) > 0) best = r;
   }
   return best != null && compareVersions(best.version, current) > 0 ? best : null;
+}
+
+/// `sha256sum` output (`<hex>  <name>` or `<hex> *<name>`) → name → hex.
+Map<String, String> parseSha256Sums(String text) {
+  final out = <String, String>{};
+  for (final line in text.split('\n')) {
+    final m = _sumLine.firstMatch(line.trim());
+    if (m != null) out[m.group(2)!] = m.group(1)!.toLowerCase();
+  }
+  return out;
+}
+
+final _sumLine = RegExp(r'^([0-9a-fA-F]{64})\s+\*?(.+)$');
+
+/// SHA-256 of a byte stream, as lowercase hex.
+Future<String> sha256Hex(Stream<List<int>> bytes) async {
+  final sink = Sha256().newHashSink();
+  await for (final chunk in bytes) {
+    sink.add(chunk);
+  }
+  sink.close();
+  final hash = await sink.hash();
+  return hash.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+}
+
+/// Checks [digestHex] against the [fileName] line of a `SHA256SUMS` file.
+AppResult<void> verifySha256Sums({
+  required String sums,
+  required String fileName,
+  required String digestHex,
+}) {
+  final expected = parseSha256Sums(sums)[fileName];
+  if (expected == null) return Err(UnknownFailure('$fileName is not listed in $kChecksumAsset'));
+  if (expected != digestHex.toLowerCase()) {
+    return Err(
+      UnknownFailure('Checksum mismatch for $fileName: the download is corrupt or was tampered with'),
+    );
+  }
+  return const Ok(null);
 }

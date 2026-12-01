@@ -33,7 +33,7 @@ Maintainer: WorkPulse <noreply@github.com>
 Section: devel
 Priority: optional
 Installed-Size: $(du -sk "$pkg" | cut -f1)
-Depends: libgtk-3-0 | libgtk-3-0t64, libsecret-1-0
+Depends: libgtk-3-0 | libgtk-3-0t64, libsecret-1-0, pkexec | policykit-1
 Recommends: docker-ce | docker.io, git
 Homepage: https://github.com/alfinjiji/workpulse
 Description: Developer workspace for Linux

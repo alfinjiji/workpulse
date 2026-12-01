@@ -6,9 +6,10 @@ import '../../../core/link_opener.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/markdown_view.dart';
+import 'update_controller.dart';
 
-/// What's new in the latest release, and how to install it: download the
-/// `.deb` from the release page, then install it with apt.
+/// What's new in the latest release, and Update (download, check, apt behind
+/// the system password prompt, restart), or the manual apt steps.
 class UpdatePage extends ConsumerWidget {
   const UpdatePage({super.key});
 
@@ -19,6 +20,8 @@ class UpdatePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final release = ref.watch(latestReleaseProvider);
     final updater = ref.watch(updaterProvider);
+    final progress = ref.watch(updateControllerProvider);
+    final controller = ref.read(updateControllerProvider.notifier);
     final r = release.value;
 
     return Center(
@@ -107,31 +110,59 @@ class UpdatePage extends ConsumerWidget {
                     style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                   )
                 else ...[
-                  const Text(
-                    '1. Download the package',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          switch (progress.step) {
+                            UpdateStep.idle =>
+                              'Downloads the package, checks it, and installs it with apt. '
+                                  'Ubuntu asks for your password once.',
+                            UpdateStep.downloading => 'Downloading… ${(progress.progress * 100).round()}%',
+                            UpdateStep.installing => 'Installing. Enter your password in the system prompt.',
+                            UpdateStep.installed => 'Version ${progress.version} is installed.',
+                            UpdateStep.failed => 'Update failed: ${progress.error}',
+                          },
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: progress.step == UpdateStep.failed
+                                ? AppColors.dangerText
+                                : AppColors.textMuted,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      if (progress.step == UpdateStep.installed)
+                        FilledButton(onPressed: controller.restart, child: const Text('Restart now'))
+                      else
+                        FilledButton(
+                          key: const Key('update.page.update'),
+                          onPressed: progress.busy ? null : () => controller.start(r),
+                          child: Text(progress.step == UpdateStep.failed ? 'Try again' : 'Update'),
+                        ),
+                    ],
                   ),
-                  const SizedBox(height: 6),
+                  if (progress.step == UpdateStep.downloading) ...[
+                    const SizedBox(height: 8),
+                    LinearProgressIndicator(
+                      value: progress.progress,
+                      minHeight: 6,
+                      backgroundColor: AppColors.navActive,
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  const Text('OR INSTALL IT YOURSELF', style: AppText.overline),
+                  const SizedBox(height: 8),
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: FilledButton.icon(
+                    child: OutlinedButton.icon(
                       onPressed: () => ref.read(linkOpenerProvider).open(_releasePage(r)),
                       icon: const Icon(Icons.download, size: 16),
                       label: Text('Download ${debAssetName(r.version)}'),
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  const Text(
-                    '2. Install it from the folder you saved it in',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   _Command(aptInstallCommand(r.version)),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Then reopen WorkPulse. Your settings, notes and running containers are kept.',
-                    style: TextStyle(fontSize: 12, color: AppColors.textMuted),
-                  ),
                 ],
               ],
             ),

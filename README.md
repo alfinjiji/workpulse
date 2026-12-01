@@ -58,10 +58,25 @@ to keep it in the dock.
 
 ### Update
 
-When a newer version is published, WorkPulse shows an Update card in the
-sidebar (it checks at startup, after you sign in, and once a day). The Update
-screen shows what's new, a button to download the `.deb`, and the command to
-run. It is the same as installing:
+When a newer version is published, a bar appears at the top of the window:
+**WorkPulse 1.1.0 is available**. WorkPulse checks at startup, after you sign
+in to GitHub, and once a day (Settings → Updates → *Check now* checks
+immediately).
+
+1. Click **Update**. WorkPulse downloads `workpulse_<version>_amd64.deb` (with
+   your GitHub sign-in) and checks it against `SHA256SUMS`; a mismatch stops
+   here and nothing is installed.
+2. Ubuntu shows its password prompt. Enter your password: WorkPulse runs
+   `apt-get install` on the downloaded package (via `pkexec`).
+3. The bar says **WorkPulse 1.1.0 is installed**. Click **Restart now**, or
+   keep working and the new version opens the next time you start WorkPulse.
+
+Settings, notes and the vault connection are kept; running containers keep
+running. If the prompt is closed or apt fails, the bar shows why, with
+*Try again*.
+
+To update by hand instead (the Update screen, *What's new*, shows the same
+commands):
 
 ```bash
 cd ~/Downloads
@@ -69,9 +84,6 @@ gh release download v1.1.0 -R alfinjiji/workpulse -p '*.deb' -p SHA256SUMS --clo
 sha256sum --check --ignore-missing SHA256SUMS
 sudo apt install ./workpulse_1.1.0_amd64.deb
 ```
-
-apt replaces the old version in place. Quit and reopen WorkPulse afterwards;
-settings, notes and the vault connection are kept.
 
 To see the version you run: Settings → Updates, or `apt show workpulse`.
 
@@ -122,9 +134,10 @@ Settings → Docker & startup if you use it.
   unless you turn on *Include pre-releases*. Because the repository is
   private, the app reads releases with your GitHub sign-in; signed out, it
   says *Sign in to GitHub to check for updates*.
-- **When a newer version exists**, an Update card appears in the sidebar and
-  Settings gets a dot (dismissing the card hides it until the next version).
-  Install it with apt as in [Update](#update).
+- **When a newer version exists**, the update bar appears at the top of the
+  window and Settings gets a dot (dismissing the bar hides it until the next
+  version). *Update* downloads, checks and installs it with apt, then offers
+  a restart; see [Update](#update).
 
 Crash reports are off by default (Settings → Updates → Send crash reports) and
 only exist in builds made with `SENTRY_DSN`; user, host name, tokens, e-mail

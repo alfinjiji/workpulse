@@ -31,7 +31,7 @@ void main() {
     }
   });
 
-  testWidgets('resource meter, bell and update card navigate', (tester) async {
+  testWidgets("resource meter, bell and the update banner's What's new navigate", (tester) async {
     final container = await pumpApp(tester);
 
     await tester.tap(find.byKey(const Key('sidebar.resources')));
@@ -42,7 +42,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(location(container), AppRoute.notifications.path);
 
-    await tester.tap(find.text('Install'));
+    await tester.tap(find.text("What's new"));
     await tester.pumpAndSettle();
     expect(location(container), AppRoute.update.path);
   });
@@ -82,12 +82,12 @@ void main() {
     expect(find.byKey(const Key('titlebar.unreadDot')), findsNothing);
   });
 
-  testWidgets('update card can be dismissed; settings dot stays', (tester) async {
+  testWidgets('update banner can be dismissed; settings dot stays', (tester) async {
     await pumpApp(tester);
-    expect(find.byKey(const Key('sidebar.updateCard')), findsOneWidget);
+    expect(find.byKey(const Key('update.banner')), findsOneWidget);
     await tester.tap(find.byTooltip('Dismiss update'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('sidebar.updateCard')), findsNothing);
+    expect(find.byKey(const Key('update.banner')), findsNothing);
     expect(find.byKey(const Key('sidebar.settingsDot')), findsOneWidget);
   });
 
@@ -102,14 +102,14 @@ void main() {
     await pumpApp(tester, settings: settings);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('sidebar.updateCard')), findsNothing);
+    expect(find.byKey(const Key('update.banner')), findsNothing);
 
     settings.values[DismissedUpdate.key] = '1.1.9';
     await tester.pumpWidget(const SizedBox());
     await pumpApp(tester, settings: settings);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('sidebar.updateCard')), findsOneWidget);
+    expect(find.byKey(const Key('update.banner')), findsOneWidget);
   });
 
   testWidgets('keyboard: Ctrl+digit opens sidebar screens, Ctrl+, Settings, Ctrl+Shift+N notifications', (

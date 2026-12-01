@@ -13,6 +13,7 @@ Map<String, Object?> _release(String tag, {bool prerelease = false, bool draft =
       {
         'name': 'workpulse_${v}_amd64.deb',
         'size': 4321,
+        'url': 'https://api.github.com/repos/o/r/releases/assets/11',
         'browser_download_url': 'https://github.com/o/r/releases/download/$tag/workpulse_${v}_amd64.deb',
       },
       {
@@ -39,7 +40,10 @@ void main() {
       final r = releaseFromGitHub(_release('v1.0.0'))!;
       expect(r.version, '1.0.0');
       expect(r.sizeBytes, 4321);
-      expect(r.assetUrl!.path, endsWith('workpulse_1.0.0_amd64.deb'));
+      expect(
+        r.assetUrl.toString(),
+        'https://api.github.com/repos/o/r/releases/assets/11',
+      ); // works when private
       expect(r.checksumUrl!.path, endsWith('SHA256SUMS'));
       expect(r.notes, '### Added\n- Things');
       expect(r.publishedAt, DateTime.utc(2026, 11, 30, 10));
@@ -74,6 +78,46 @@ void main() {
 
     test('rc → final release', () {
       expect(newestRelease([_release('v1.0.0')], current: '1.0.0-rc.1')!.version, '1.0.0');
+    });
+  });
+
+  group('checksums', () {
+    const helloHex = '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'; // sha256("hello")
+    final sums = '$helloHex  workpulse_1.0.0_amd64.deb\n${'a' * 64} *other.deb\nnot a checksum line\n';
+
+    test('parses text and binary mode lines', () {
+      expect(parseSha256Sums(sums), {'workpulse_1.0.0_amd64.deb': helloHex, 'other.deb': 'a' * 64});
+    });
+
+    test('sha256Hex hashes a chunked stream', () async {
+      expect(await sha256Hex(Stream.fromIterable(['hel'.codeUnits, 'lo'.codeUnits])), helloHex);
+    });
+
+    test('good checksum verifies, in either case', () async {
+      final digest = await sha256Hex(Stream.value('hello'.codeUnits));
+      expect(
+        verifySha256Sums(sums: sums, fileName: 'workpulse_1.0.0_amd64.deb', digestHex: digest).isOk,
+        isTrue,
+      );
+      expect(
+        verifySha256Sums(
+          sums: sums,
+          fileName: 'workpulse_1.0.0_amd64.deb',
+          digestHex: digest.toUpperCase(),
+        ).isOk,
+        isTrue,
+      );
+    });
+
+    test('bad checksum is rejected', () async {
+      final digest = await sha256Hex(Stream.value('hellO'.codeUnits));
+      final r = verifySha256Sums(sums: sums, fileName: 'workpulse_1.0.0_amd64.deb', digestHex: digest);
+      expect(r.errorOrNull!.message, contains('Checksum mismatch'));
+    });
+
+    test('a file missing from SHA256SUMS is rejected', () {
+      final r = verifySha256Sums(sums: sums, fileName: 'missing.deb', digestHex: helloHex);
+      expect(r.errorOrNull!.message, contains('not listed'));
     });
   });
 }

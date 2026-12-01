@@ -848,9 +848,35 @@ class FakeUpdater implements Updater {
         '### Fixed\n- Title bar pill now updates within 2 s of a container exit\n- Vault auto-lock respects the setting',
   );
 
+  bool downloaded = false;
+  bool installed = false;
+  bool restarted = false;
+
+  /// Set to make [install] fail, as a cancelled password prompt does.
+  AppFailure? installFailure;
+
   @override
   Future<Release?> latest({bool prerelease = false}) async =>
       compareVersions(release.version, currentVersion) > 0 ? release : null;
+
+  @override
+  Stream<double> download(Release release) async* {
+    for (var i = 1; i <= 4; i++) {
+      await Future<void>.delayed(Duration.zero);
+      yield i / 4;
+    }
+    downloaded = true;
+  }
+
+  @override
+  Future<void> install(Release release) async {
+    final failure = installFailure;
+    if (failure != null) throw failure;
+    installed = true;
+  }
+
+  @override
+  Future<void> restart() async => restarted = true;
 }
 
 class FakeNotesRepo implements NotesRepo {

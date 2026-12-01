@@ -9,6 +9,7 @@ import '../../features/docker/presentation/autostart_toast.dart';
 import '../../features/notifications/data/desktop_notifier.dart';
 import '../../features/notifications/presentation/notification_actions.dart';
 import '../../features/terminal/presentation/close_sessions_dialog.dart';
+import '../../features/update/presentation/update_banner.dart';
 import '../providers.dart';
 import '../router/routes.dart';
 import 'window_controls.dart';
@@ -123,6 +124,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       body: Column(
         children: [
           TitleBar(location: location),
+          const UpdateBanner(),
           Expanded(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
