@@ -55,3 +55,15 @@ class BoardActions {
 }
 
 final boardActionsProvider = Provider<BoardActions>(BoardActions.new);
+
+/// A task number to open as soon as the board shows it (a `#58` chip in a
+/// note). Cleared once opened.
+class PendingOpenTask extends Notifier<int?> {
+  @override
+  int? build() => null;
+
+  void open(int number) => state = number;
+  void clear() => state = null;
+}
+
+final pendingOpenTaskProvider = NotifierProvider<PendingOpenTask, int?>(PendingOpenTask.new);

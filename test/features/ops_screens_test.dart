@@ -149,8 +149,10 @@ void main() {
       await tester.tap(find.widgetWithText(ActionChip, '#58'));
       await tester.pumpAndSettle();
       expect(path(c), AppRoute.board.path);
-      expect(find.text('S3 multipart uploads for videos'), findsOneWidget);
       expect(find.text('Guest upload size limit per tenant'), findsNothing);
+      // The card itself opens.
+      expect(find.text('Edit task'), findsOneWidget);
+      expect(find.text('S3 multipart uploads for videos'), findsWidgets);
     });
 
     testWidgets('toolbar inserts Markdown; Preview renders it', (tester) async {

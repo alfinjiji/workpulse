@@ -70,7 +70,48 @@ class Servers extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
-@DriftDatabase(tables: [Settings, RuntimeState, ApiCacheEntries, OutboxEntries, Servers])
+/// Notes (plain Markdown, never encrypted). Deleted rows stay as tombstones
+/// until sync has carried the delete to Drive. [syncedHash] is the content
+/// hash at the last sync, to tell local edits from remote ones.
+class NoteRows extends Table {
+  @override
+  String get tableName => 'notes';
+
+  TextColumn get id => text()();
+  TextColumn get projectId => text().nullable()();
+  TextColumn get title => text().withDefault(const Constant(''))();
+  TextColumn get body => text().withDefault(const Constant(''))();
+  BoolColumn get pinned => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get updatedAt => dateTime()();
+  BoolColumn get deleted => boolean().withDefault(const Constant(false))();
+  TextColumn get syncedHash => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+class StickyRows extends Table {
+  @override
+  String get tableName => 'stickies';
+
+  TextColumn get id => text()();
+  TextColumn get body => text().withDefault(const Constant(''))();
+  TextColumn get color => text().withDefault(const Constant('yellow'))();
+  TextColumn get projectId => text().nullable()();
+  DateTimeColumn get due => dateTime().nullable()();
+  IntColumn get position => integer().withDefault(const Constant(0))();
+  TextColumn get noteId => text().nullable()();
+  DateTimeColumn get updatedAt => dateTime()();
+  BoolColumn get deleted => boolean().withDefault(const Constant(false))();
+  TextColumn get syncedHash => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+@DriftDatabase(
+  tables: [Settings, RuntimeState, ApiCacheEntries, OutboxEntries, Servers, NoteRows, StickyRows],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
@@ -84,7 +125,7 @@ class AppDatabase extends _$AppDatabase {
   );
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -94,6 +135,10 @@ class AppDatabase extends _$AppDatabase {
       if (from < 2) await m.createTable(apiCacheEntries);
       if (from < 3) await m.createTable(outboxEntries);
       if (from < 4) await m.createTable(servers);
+      if (from < 5) {
+        await m.createTable(noteRows);
+        await m.createTable(stickyRows);
+      }
     },
   );
 
