@@ -3,7 +3,11 @@
 # Usage: packaging/release-notes.sh <tag>   → Markdown on stdout
 set -euo pipefail
 tag="${1:?tag, e.g. v1.0.0}"
-prev="$(git describe --tags --abbrev=0 "$tag^" 2>/dev/null || true)"
+# A final release lists everything since the previous final one (its rcs included).
+case "$tag" in
+  *-*) prev="$(git describe --tags --abbrev=0 --match 'v*' "$tag^" 2>/dev/null || true)" ;;
+  *) prev="$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*' "$tag^" 2>/dev/null || true)" ;;
+esac
 range="${prev:+$prev..}$tag"
 
 section() { # <title> <type regex>

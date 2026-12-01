@@ -1,16 +1,21 @@
 name: Release
 
-# Push a tag vX.Y.Z (or vX.Y.Z-rc.N) to build the AppImage and .deb and draft
-# a GitHub release with notes from Conventional Commits. Run it by hand
-# (workflow_dispatch) to build the artifacts without drafting a release.
+# Push a tag vX.Y.Z (or vX.Y.Z-rc.N), or run "Tag release", to build the
+# AppImage and .deb and draft a GitHub release with notes from Conventional
+# Commits. Run it by hand on a branch to build the artifacts without a
+# release; run it on a tag (as "Tag release" does) to release that tag.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+*']
   workflow_dispatch:
     inputs:
       version:
-        description: Version to stamp into the test build (no release is drafted)
+        description: Version for a test build from a branch (ignored when run on a tag)
         default: 0.0.0-test.1
+      publish:
+        description: On a tag, publish the release instead of leaving a draft
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -94,9 +99,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ steps.v.outputs.prerelease }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
           packaging/release-notes.sh "$GITHUB_REF_NAME" > notes.md
           cat notes.md
-          flags=(--draft --title "WorkPulse ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag)
+          flags=(--title "WorkPulse ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag)
+          [ "$PUBLISH" = true ] || flags+=(--draft)
           [ "$PRERELEASE" = true ] && flags+=(--prerelease)
           gh release create "$GITHUB_REF_NAME" "${flags[@]}" dist/*.AppImage dist/*.deb dist/SHA256SUMS

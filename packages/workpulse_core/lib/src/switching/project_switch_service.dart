@@ -79,18 +79,29 @@ class ProjectSwitchService implements ProjectSwitcher {
     return const Ok(null);
   });
 
+  /// Stops every running compose project except the active one, then checks
+  /// they really are stopped. A read can come back empty while the daemon is
+  /// busy (the engine's polls yield "nothing" on an error), so it retries a
+  /// few times and reports what is still running instead of claiming success.
   @override
   Future<AppResult<void>> stopOthers() async {
     final keep = _owner?.composeProject;
-    final running = await _engine.watchRunningProjects().first;
-    for (final name in running.where((n) => n != keep)) {
-      final containers = await _engine.watchProject(name).first;
-      for (final c in containers.where((c) => c.isRunning)) {
-        final r = await _engine.stop(c.id);
-        if (r is Err) return r;
+    Future<List<String>> strays() async =>
+        (await _engine.watchRunningProjects().first).where((n) => n != keep).toList();
+
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final names = await strays();
+      if (names.isEmpty) return const Ok(null);
+      for (final name in names) {
+        final containers = await _engine.watchProject(name).first;
+        for (final c in containers.where((c) => c.isRunning)) {
+          final r = await _engine.stop(c.id);
+          if (r is Err) return r;
+        }
       }
     }
-    return const Ok(null);
+    final left = await strays();
+    return left.isEmpty ? const Ok(null) : Err(DockerFailure('Still running: ${left.join(', ')}'));
   }
 
   /// Run once at launch: finishes or rolls back a switch the app did not

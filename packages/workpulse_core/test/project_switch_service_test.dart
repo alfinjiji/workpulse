@@ -38,8 +38,8 @@ class _Compose implements ComposeRunner {
   }
 }
 
-FakeDockerEngine _engine({Set<String> running = const {}}) {
-  final e = FakeDockerEngine(running: const {});
+FakeDockerEngine _engine({Set<String> running = const {}, FakeDockerEngine? engine}) {
+  final e = engine ?? FakeDockerEngine(running: const {});
   // One container per project; `setProjectRunning` flips its state.
   for (final p in [a, b]) {
     e.seed(p.composeProject, [
@@ -57,6 +57,17 @@ FakeDockerEngine _engine({Set<String> running = const {}}) {
   return e;
 }
 
+/// The first [blips] container reads come back empty, as the real engine's
+/// polls do when a request to the daemon fails.
+class _BlipEngine extends FakeDockerEngine {
+  _BlipEngine(this.blips) : super(running: const {});
+  int blips;
+
+  @override
+  Stream<List<ContainerInfo>> watchProject(String composeProject) =>
+      blips-- > 0 ? Stream.value(const []) : super.watchProject(composeProject);
+}
+
 void main() {
   late FakeDockerEngine engine;
   late _Compose compose;
@@ -66,8 +77,9 @@ void main() {
   ProjectSwitchService make({
     Set<String> running = const {},
     List<Project> projects = const [a, b, noStack],
+    FakeDockerEngine? base,
   }) {
-    engine = _engine(running: running);
+    engine = _engine(running: running, engine: base);
     compose = _Compose(engine);
     return svc = ProjectSwitchService(
       compose: compose,
@@ -146,6 +158,22 @@ void main() {
     await svc.activate(a);
     await svc.stopOthers();
     expect(await running(), {'alpha'});
+  });
+
+  test('stopOthers retries when a container read comes back empty', () async {
+    make(running: {'beta'}, base: _BlipEngine(0));
+    await svc.activate(a);
+    (engine as _BlipEngine).blips = 1;
+    expect((await svc.stopOthers()).isOk, isTrue);
+    expect(await running(), {'alpha'});
+  });
+
+  test('stopOthers reports a stack it could not stop', () async {
+    make(running: {'beta'}, base: _BlipEngine(0));
+    await svc.activate(a);
+    (engine as _BlipEngine).blips = 99;
+    final r = await svc.stopOthers();
+    expect(r.errorOrNull?.message, 'Still running: beta');
   });
 
   group('recover', () {

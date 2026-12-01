@@ -235,4 +235,11 @@ void main() {
     await f.set(false);
     expect(f.file.existsSync(), isFalse);
   });
+
+  test('autostart under an AppImage starts the .AppImage file, not its mount', () {
+    final f = AutostartFile(
+      env: {'XDG_CONFIG_HOME': '/x', 'APPIMAGE': '/home/me/Applications/WorkPulse.AppImage'},
+    );
+    expect(f.contents, contains('Exec="/home/me/Applications/WorkPulse.AppImage" --autostart'));
+  });
 }
