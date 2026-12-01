@@ -591,7 +591,11 @@ class _Updates extends ConsumerWidget {
           children: [
             SettingsRow(
               title: 'Current version',
-              subtitle: latest == null ? '$current · up to date' : current,
+              subtitle: switch (release) {
+                AsyncError() => "$current · couldn't reach GitHub",
+                _ when latest == null && release.hasValue => '$current · up to date',
+                _ => current,
+              },
               trailing: OutlinedButton(
                 onPressed: release.isLoading ? null : () => ref.invalidate(latestReleaseProvider),
                 child: Text(release.isLoading ? 'Checking…' : 'Check now'),
@@ -604,6 +608,26 @@ class _Updates extends ConsumerWidget {
                 label: 'Include pre-releases',
                 value: settings.includePrereleases,
                 onChanged: (v) => controller.update((s) => s.copyWith(includePrereleases: v)),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        _Section(
+          title: 'Privacy',
+          subtitle: 'Nothing is sent unless you turn it on',
+          children: [
+            SettingsRow(
+              title: 'Send crash reports',
+              subtitle: ref.watch(crashReporterProvider).available
+                  ? 'Errors and stack traces only. Tokens, e-mail addresses and your home path are removed.'
+                  : 'Not available in this build.',
+              trailing: SettingsSwitch(
+                label: 'Send crash reports',
+                value: settings.crashReports,
+                onChanged: ref.watch(crashReporterProvider).available
+                    ? (v) => controller.update((s) => s.copyWith(crashReports: v))
+                    : null,
               ),
             ),
           ],

@@ -14,6 +14,7 @@ import '../models/system.dart';
 import '../models/vault.dart';
 import '../sync/board_sync.dart';
 import '../sync/outbox.dart';
+import '../update/release_assets.dart';
 import '../ports/ports.dart';
 import '../result.dart';
 import 'seed.dart';
@@ -835,7 +836,11 @@ class FakeUpdater implements Updater {
   @override
   final String currentVersion;
   final Duration step;
+  bool installed = false;
   bool restarted = false;
+
+  @override
+  InstallKind installKind = InstallKind.appImage;
 
   static final release = Release(
     version: '1.2.0',
@@ -859,7 +864,10 @@ class FakeUpdater implements Updater {
   }
 
   @override
-  Future<void> installAndRestart() async => restarted = true;
+  Future<void> install({bool restart = true}) async {
+    installed = true;
+    restarted = restart;
+  }
 }
 
 class FakeNotesRepo implements NotesRepo {

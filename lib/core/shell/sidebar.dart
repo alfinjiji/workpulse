@@ -3,11 +3,16 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../platform/capabilities.dart';
 import '../providers.dart';
 import '../router/routes.dart';
 import '../theme/app_theme.dart';
 import '../widgets/status_dot.dart';
 import '../../features/terminal/presentation/terminal_controller.dart';
+
+/// The screens in the sidebar, in order (Ctrl+1 … Ctrl+9 follow it).
+List<AppRoute> sidebarRoutes(Capabilities caps) =>
+    AppRoute.values.where((r) => r.inSidebar && (!r.needsDocker || caps.hasDocker)).toList();
 
 /// Left navigation: brand, screens, projects, update card, resource meter
 /// and the signed-in account.
@@ -26,7 +31,7 @@ class Sidebar extends ConsumerWidget {
     final dismissed = ref.watch(dismissedUpdateProvider);
     final showUpdate = release != null && dismissed != release.version;
 
-    final items = AppRoute.values.where((r) => r.inSidebar && (!r.needsDocker || caps.hasDocker));
+    final items = sidebarRoutes(caps);
 
     return Container(
       width: 232,
@@ -43,9 +48,10 @@ class Sidebar extends ConsumerWidget {
               children: [
                 const _Brand(),
                 const SizedBox(height: 18),
-                for (final r in items)
+                for (final (i, r) in items.indexed)
                   _NavItem(
                     route: r,
+                    shortcut: i < 9 ? 'Ctrl+${i + 1}' : null,
                     selected: r == active,
                     trailing: switch (r) {
                       AppRoute.pulls when openPrs != null => Text(
@@ -118,9 +124,10 @@ class _Brand extends StatelessWidget {
 }
 
 class _NavItem extends StatelessWidget {
-  const _NavItem({required this.route, required this.selected, this.trailing});
+  const _NavItem({required this.route, required this.selected, this.shortcut, this.trailing});
 
   final AppRoute route;
+  final String? shortcut;
   final bool selected;
   final Widget? trailing;
 
@@ -131,6 +138,7 @@ class _NavItem extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 2),
       child: Semantics(
         selected: selected,
+        button: true,
         child: Material(
           color: selected ? AppColors.navActive : Colors.transparent,
           borderRadius: BorderRadius.circular(AppRadii.md),
@@ -138,24 +146,29 @@ class _NavItem extends StatelessWidget {
             key: Key('nav.${route.name}'),
             borderRadius: BorderRadius.circular(AppRadii.md),
             onTap: () => context.go(route.path),
-            child: SizedBox(
-              height: 34,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Row(
-                  children: [
-                    Icon(route.icon, size: 16, color: fg),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        route.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: fg),
+            child: Tooltip(
+              message: shortcut == null ? route.label : '${route.label} · $shortcut',
+              waitDuration: const Duration(milliseconds: 800),
+              excludeFromSemantics: true,
+              child: SizedBox(
+                height: 34,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Row(
+                    children: [
+                      Icon(route.icon, size: 16, color: fg),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          route.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: fg),
+                        ),
                       ),
-                    ),
-                    ?trailing,
-                  ],
+                      ?trailing,
+                    ],
+                  ),
                 ),
               ),
             ),

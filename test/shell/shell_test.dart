@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +6,8 @@ import 'package:workpulse/core/platform/capabilities.dart';
 import 'package:workpulse/core/providers.dart';
 import 'package:workpulse/core/router/router.dart';
 import 'package:workpulse/core/router/routes.dart';
+import 'package:workpulse/core/settings_store.dart';
+import 'package:workpulse/core/shell/sidebar.dart';
 import 'package:workpulse/core/shell/window_controls.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
@@ -86,6 +89,56 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('sidebar.updateCard')), findsNothing);
     expect(find.byKey(const Key('sidebar.settingsDot')), findsOneWidget);
+  });
+
+  testWidgets('a dismissed update stays dismissed after a restart, until the next version', (tester) async {
+    final settings = MemorySettingsStore();
+    await pumpApp(tester, settings: settings);
+    await tester.tap(find.byTooltip('Dismiss update'));
+    await tester.pumpAndSettle();
+    expect(settings.values[DismissedUpdate.key], '1.2.0');
+
+    await tester.pumpWidget(const SizedBox()); // "restart"
+    await pumpApp(tester, settings: settings);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('sidebar.updateCard')), findsNothing);
+
+    settings.values[DismissedUpdate.key] = '1.1.9';
+    await tester.pumpWidget(const SizedBox());
+    await pumpApp(tester, settings: settings);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('sidebar.updateCard')), findsOneWidget);
+  });
+
+  testWidgets('keyboard: Ctrl+digit opens sidebar screens, Ctrl+, Settings, Ctrl+Shift+N notifications', (
+    tester,
+  ) async {
+    final container = await pumpApp(tester);
+    final items = sidebarRoutes(Capabilities.linux);
+    for (final (i, r) in items.take(3).indexed) {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(
+        [LogicalKeyboardKey.digit1, LogicalKeyboardKey.digit2, LogicalKeyboardKey.digit3][i],
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(location(container), r.path);
+    }
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.comma);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(location(container), AppRoute.settings.path);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(location(container), AppRoute.notifications.path);
   });
 
   testWidgets('clicking a project selects it and opens the board', (tester) async {

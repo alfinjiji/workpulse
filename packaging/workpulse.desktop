@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=WorkPulse
+GenericName=Developer workspace
+Comment=GitHub boards, local Docker projects, a vault and prod SSH in one window
+Exec=workpulse %U
+Icon=workpulse
+Terminal=false
+Categories=Development;
+Keywords=github;kanban;docker;ssh;
+StartupWMClass=workpulse

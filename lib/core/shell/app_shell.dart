@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/docker/presentation/autostart_toast.dart';
@@ -8,6 +10,7 @@ import '../../features/notifications/data/desktop_notifier.dart';
 import '../../features/notifications/presentation/notification_actions.dart';
 import '../../features/terminal/presentation/close_sessions_dialog.dart';
 import '../providers.dart';
+import '../router/routes.dart';
 import 'window_controls.dart';
 
 import '../theme/app_theme.dart';
@@ -40,6 +43,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
     ref.read(autostartSyncProvider);
     ref.read(notificationSourcesProvider);
+    ref.read(crashReportingSyncProvider);
     _taps = ref.read(desktopNotifierProvider)?.taps.listen(_onDesktopTap);
     _window = ref.read(windowControlsProvider)..closeGuard = () => confirmEndSessions(context, ref);
     ref.listenManual(autostartProjectProvider, (_, next) {
@@ -71,8 +75,49 @@ class _AppShellState extends ConsumerState<AppShell> {
   String get location => widget.location;
   Widget get child => widget.child;
 
+  static const _digits = [
+    LogicalKeyboardKey.digit1,
+    LogicalKeyboardKey.digit2,
+    LogicalKeyboardKey.digit3,
+    LogicalKeyboardKey.digit4,
+    LogicalKeyboardKey.digit5,
+    LogicalKeyboardKey.digit6,
+    LogicalKeyboardKey.digit7,
+    LogicalKeyboardKey.digit8,
+    LogicalKeyboardKey.digit9,
+  ];
+
+  /// App-wide keys: Ctrl+1…9 the sidebar screens, Ctrl+, Settings,
+  /// Ctrl+Shift+N notifications, F5 / Ctrl+R refresh GitHub data.
+  Map<ShortcutActivator, VoidCallback> _shortcuts() {
+    final items = sidebarRoutes(ref.read(capabilitiesProvider));
+    void refresh() {
+      final id = ref.read(selectedProjectProvider);
+      if (id.isNotEmpty) unawaited(ref.read(boardRepoProvider).refresh(id));
+      ref.invalidate(pullsProvider);
+    }
+
+    return {
+      for (final (i, r) in items.take(_digits.length).indexed)
+        SingleActivator(_digits[i], control: true): () => context.go(r.path),
+      const SingleActivator(LogicalKeyboardKey.comma, control: true): () =>
+          context.go(AppRoute.settings.path),
+      const SingleActivator(LogicalKeyboardKey.keyN, control: true, shift: true): () =>
+          context.go(AppRoute.notifications.path),
+      const SingleActivator(LogicalKeyboardKey.f5): refresh,
+      const SingleActivator(LogicalKeyboardKey.keyR, control: true): refresh,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
+    return CallbackShortcuts(
+      bindings: _shortcuts(),
+      child: Focus(autofocus: true, child: _scaffold()),
+    );
+  }
+
+  Widget _scaffold() {
     return Scaffold(
       backgroundColor: AppColors.background,
       body: Column(

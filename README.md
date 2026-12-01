@@ -28,6 +28,33 @@ flutter analyze && (cd packages/workpulse_core && dart analyze && dart test)
 flutter test
 ```
 
+## Install and update
+
+Download `workpulse-<version>-x86_64.AppImage` (or the `.deb`) from
+[Releases](https://github.com/alfinjiji/workpulse/releases). On Ubuntu 24.04 the
+AppImage needs FUSE 2: `sudo apt install libfuse2t64`.
+
+The app checks Releases at startup and daily (Settings → Updates → Include
+pre-releases for `-rc` builds). The AppImage downloads the new version next to
+itself, verifies it against `SHA256SUMS`, and swaps it in (Restart now, or on
+next launch). A `.deb` install opens the download instead.
+
+Crash reports are off by default (Settings → Updates → Send crash reports) and
+only exist in builds made with `SENTRY_DSN`; user, host name, tokens, e-mail
+addresses and the home path are stripped before sending.
+
+Keys: Ctrl+1…9 sidebar screens · Ctrl+, Settings · Ctrl+Shift+N notifications · F5 / Ctrl+R refresh.
+
+## Release
+
+Push a tag `vX.Y.Z` (or `vX.Y.Z-rc.N`). `.github/workflows/release.yml` builds on
+ubuntu-22.04, packs `packaging/build-appimage.sh` and `packaging/build-deb.sh`,
+writes `SHA256SUMS`, and drafts the release with notes from Conventional Commits
+(`packaging/release-notes.sh`). Run the workflow by hand to build artifacts
+without drafting. Build-time values come from repository variables
+`WORKPULSE_GITHUB_CLIENT_ID`, `WORKPULSE_GOOGLE_CLIENT_ID` and secrets
+`WORKPULSE_GOOGLE_CLIENT_SECRET`, `WORKPULSE_SENTRY_DSN`.
+
 ## Layout
 
 ```text

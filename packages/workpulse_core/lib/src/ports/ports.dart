@@ -12,6 +12,7 @@ import '../models/system.dart';
 import '../models/vault.dart';
 import '../sync/board_sync.dart';
 import '../sync/outbox.dart';
+import '../update/release_assets.dart';
 
 /// Sign in with GitHub (OAuth device flow, or a personal access token).
 abstract interface class GitHubAuth {
@@ -188,11 +189,18 @@ abstract interface class NotificationCenter {
 
 abstract interface class Updater {
   String get currentVersion;
+
+  /// AppImage builds replace themselves; `.deb` installs open the download.
+  InstallKind get installKind;
   Future<Release?> latest({bool prerelease = false});
 
-  /// Download progress 0..1; completes after the SHA256 check passes.
+  /// Download progress 0..1; completes after the SHA256 check passes and
+  /// errors (with an [AppFailure]) when it does not.
   Stream<double> download(Release release);
-  Future<void> installAndRestart();
+
+  /// Puts the verified download in place of the running binary. With
+  /// [restart] the new version starts now; otherwise on the next launch.
+  Future<void> install({bool restart = true});
 }
 
 abstract interface class NotesRepo {
