@@ -52,6 +52,9 @@ jobs:
       - name: Build Linux (debug)
         run: flutter build linux --debug
 
+      - name: PTY sessions (needs the built libflutter_pty.so)
+        run: LD_LIBRARY_PATH=build/linux/x64/debug/bundle/lib flutter test test/terminal/pty_session_test.dart
+
   docker-integration:
     # Switches between two tiny compose projects on the runner's real Docker.
     runs-on: ubuntu-24.04

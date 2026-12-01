@@ -14,6 +14,7 @@ import '../features/projects/data/github_project_registry.dart';
 import '../features/projects/data/local_project_registry.dart';
 import '../features/projects/data/workspace_scanner.dart';
 import '../features/pulls/data/github_pull_repo.dart';
+import '../features/terminal/data/pty_session.dart';
 import 'app_settings.dart';
 import 'db/db_runtime_store.dart';
 import 'github/api_cache.dart';
@@ -261,7 +262,9 @@ final autostartProjectProvider = FutureProvider<Project?>((ref) async {
   return switcher.lastProject();
 });
 
-final terminalLauncherProvider = Provider<TerminalLauncher>((_) => FakeTerminalLauncher());
+final terminalLauncherProvider = Provider<TerminalLauncher>(
+  (ref) => ref.watch(githubDemoProvider) ? FakeTerminalLauncher() : PtyTerminalLauncher(),
+);
 
 final vaultRepoProvider = Provider<VaultRepo>(
   (ref) => FakeVaultRepo(latency: ref.watch(demoLatencyProvider)),

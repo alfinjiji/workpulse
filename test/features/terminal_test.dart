@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:workpulse/core/providers.dart';
 import 'package:workpulse/features/terminal/presentation/terminal_controller.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 import 'package:xterm/xterm.dart' show TerminalKey;
@@ -12,7 +13,7 @@ String screen(TerminalTab t) => t.terminal.buffer.getText();
 void main() {
   group('TerminalTabsController', () {
     late ProviderContainer c;
-    setUp(() => c = ProviderContainer());
+    setUp(() => c = ProviderContainer(overrides: [githubDemoProvider.overrideWithValue(true)]));
     tearDown(() => c.dispose());
 
     test('a container tab pipes keystrokes to the session and output back', () async {
@@ -43,6 +44,40 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 10));
       expect(tab.status, TabStatus.closed);
       expect(screen(tab), contains('[session ended]'));
+    });
+
+    test('restarting a container reconnects its tab', () async {
+      final ctl = c.read(terminalTabsProvider.notifier);
+      final ctr = Seed.containers(Seed.nestofar, running: true).first;
+      final tab = await ctl.openContainer(ctr);
+      expect(await ctl.restartContainer(ctr), isNull);
+      await Future<void>.delayed(Duration.zero);
+      expect(tab.status, TabStatus.open);
+      expect(screen(tab), contains('[container restarted · reconnecting…]'));
+      tab.terminal.textInput('pwd');
+      tab.terminal.keyInput(TerminalKey.enter);
+      await Future<void>.delayed(Duration.zero);
+      expect(screen(tab), contains('fake: pwd'));
+    });
+
+    test('a container started outside WorkPulse reconnects its tab', () async {
+      final ctl = c.read(terminalTabsProvider.notifier);
+      final ctr = Seed.containers(Seed.nestofar, running: true).first;
+      final tab = await ctl.openContainer(ctr);
+      final before = tab.connectedAt;
+      (c.read(dockerEngineProvider) as FakeDockerEngine).emit(
+        DockerEvent(
+          kind: DockerEventKind.start,
+          containerId: ctr.id,
+          containerName: ctr.name,
+          project: ctr.project,
+          at: DateTime.now().add(const Duration(seconds: 1)),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(tab.connectedAt.isAfter(before), isTrue);
+      expect(screen(tab), contains('reconnecting'));
+      expect(ctl.liveCount, 1);
     });
 
     test('close and next', () async {

@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/docker/presentation/autostart_toast.dart';
+import '../../features/terminal/presentation/close_sessions_dialog.dart';
 import '../providers.dart';
+import 'window_controls.dart';
 
 import '../theme/app_theme.dart';
 import 'sidebar.dart';
@@ -33,14 +35,18 @@ class _AppShellState extends ConsumerState<AppShell> {
       },
     );
     ref.read(autostartSyncProvider);
+    _window = ref.read(windowControlsProvider)..closeGuard = () => confirmEndSessions(context, ref);
     ref.listenManual(autostartProjectProvider, (_, next) {
       final project = next.value;
       if (project != null && mounted) showAutostartToast(context, ref, project);
     });
   }
 
+  late final WindowControls _window;
+
   @override
   void dispose() {
+    _window.closeGuard = null;
     _lifecycle.dispose();
     super.dispose();
   }

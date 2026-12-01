@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 import 'package:xterm/xterm.dart' as xt;
@@ -44,6 +45,36 @@ Color tabColor(TerminalTab t) => switch (t.kind) {
   TerminalKind.ssh => t.isProd ? AppColors.danger : AppColors.warning,
 };
 
+/// Copy and paste without stealing Ctrl+V / Ctrl+A from the shell.
+final terminalShortcuts = <ShortcutActivator, Intent>{
+  const SingleActivator(LogicalKeyboardKey.keyC, control: true, shift: true): CopySelectionTextIntent.copy,
+  const SingleActivator(LogicalKeyboardKey.keyV, control: true, shift: true): const PasteTextIntent(
+    SelectionChangedCause.keyboard,
+  ),
+  const SingleActivator(LogicalKeyboardKey.insert, shift: true): const PasteTextIntent(
+    SelectionChangedCause.keyboard,
+  ),
+};
+
+class _NewTabIntent extends Intent {
+  const _NewTabIntent();
+}
+
+class _CloseTabIntent extends Intent {
+  const _CloseTabIntent();
+}
+
+class _NextTabIntent extends Intent {
+  const _NextTabIntent();
+}
+
+const _tabShortcuts = <ShortcutActivator, Intent>{
+  SingleActivator(LogicalKeyboardKey.keyT, control: true, shift: true): _NewTabIntent(),
+  SingleActivator(LogicalKeyboardKey.keyW, control: true, shift: true): _CloseTabIntent(),
+  SingleActivator(LogicalKeyboardKey.tab, control: true): _NextTabIntent(),
+  SingleActivator(LogicalKeyboardKey.pageDown, control: true): _NextTabIntent(),
+};
+
 class TerminalPage extends ConsumerWidget {
   const TerminalPage({super.key});
 
@@ -51,6 +82,30 @@ class TerminalPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final tabs = ref.watch(terminalTabsProvider);
     final active = tabs.active;
+    final controller = ref.read(terminalTabsProvider.notifier);
+    // Ctrl+Shift+T new host shell, Ctrl+Shift+W close, Ctrl+Tab / Ctrl+PgDn next.
+    return Shortcuts(
+      shortcuts: _tabShortcuts,
+      child: Actions(
+        actions: {
+          _NewTabIntent: CallbackAction<_NewTabIntent>(
+            onInvoke: (_) {
+              final id = ref.read(selectedProjectProvider);
+              final p = ref.read(projectsProvider).value?.where((p) => p.id == id).firstOrNull;
+              return controller.openHost(p ?? const Project(id: '', name: 'home'));
+            },
+          ),
+          _CloseTabIntent: CallbackAction<_CloseTabIntent>(
+            onInvoke: (_) => active == null ? null : controller.close(active.id),
+          ),
+          _NextTabIntent: CallbackAction<_NextTabIntent>(onInvoke: (_) => controller.next()),
+        },
+        child: _layout(tabs, active),
+      ),
+    );
+  }
+
+  Widget _layout(TerminalTabsState tabs, TerminalTab? active) {
     return LayoutBuilder(
       builder: (context, c) => Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -74,6 +129,8 @@ class TerminalPage extends ConsumerWidget {
                         key: ValueKey(active.id),
                         theme: terminalTheme,
                         autofocus: true,
+                        // The focused terminal sees keys first, so it handles the tab keys too.
+                        shortcuts: {...terminalShortcuts, ..._tabShortcuts},
                         textStyle: const xt.TerminalStyle(fontFamily: AppFonts.mono, fontSize: 13),
                       ),
                     ),
@@ -406,7 +463,12 @@ class _SidePanel extends ConsumerWidget {
                     tooltip: 'Restart ${c.service}-1',
                     iconSize: 16,
                     color: AppColors.textSecondary,
-                    onPressed: () => ref.read(dockerEngineProvider).restart(c.id),
+                    onPressed: () async {
+                      final f = await controller.restartContainer(c);
+                      if (f != null && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(f.message)));
+                      }
+                    },
                     icon: const Icon(Icons.restart_alt),
                   ),
                 ],

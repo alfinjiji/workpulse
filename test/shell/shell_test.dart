@@ -8,6 +8,8 @@ import 'package:workpulse/core/router/routes.dart';
 import 'package:workpulse/core/shell/window_controls.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import 'package:workpulse/features/terminal/presentation/terminal_controller.dart';
+
 import '../helpers/pump_app.dart';
 
 void main() {
@@ -105,6 +107,26 @@ void main() {
     await tester.drag(find.byKey(const Key('titlebar.dragArea')), const Offset(40, 0));
     await tester.pump(const Duration(seconds: 1)); // let the double-tap timer expire
     expect(window.calls, ['minimize', 'toggleMaximize', 'close', 'startDrag']);
+  });
+
+  testWidgets('closing the window with open terminal sessions asks first', (tester) async {
+    final window = NoopWindowControls();
+    final container = await pumpApp(tester, window: window);
+    await container.read(terminalTabsProvider.notifier).openHost(Seed.nestofar);
+    await tester.pump();
+
+    await tester.tap(find.bySemanticsLabel('Close'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('End terminal sessions?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(window.calls, isEmpty);
+
+    await tester.tap(find.bySemanticsLabel('Close'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const Key('end-sessions')));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(window.calls, ['close']);
   });
 
   testWidgets('Android capabilities hide Docker routes and the meter', (tester) async {
