@@ -1,10 +1,24 @@
 name: Tag release
 
-# Actions → Tag release → Run workflow: works out the next version from the
-# existing tags, tags the head of main (after its CI passed), and starts the
-# Release workflow on that tag. A tag pushed with GITHUB_TOKEN does not trigger
-# workflows on its own, so this dispatches Release explicitly.
+# Releases WorkPulse. Two ways in:
+#
+# - Automatic: every time CI passes on a push to main, the bump is picked from
+#   the Conventional Commits since the last tag (packaging/auto-bump.sh:
+#   breaking → major, feat → minor, fix/perf/refactor → patch). Merges with
+#   only docs/ci/test/chore commits, or a commit saying [skip release], do not
+#   release. The release is published straight away, so installed apps pick
+#   it up at their next check.
+# - Manual: Actions → Tag release → Run workflow, choosing the bump, rc and
+#   whether to publish or leave a draft.
+#
+# Either way it tags the commit and starts the Release workflow on the tag.
+# A tag pushed with GITHUB_TOKEN does not trigger workflows on its own, so
+# Release is dispatched explicitly.
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       bump:
@@ -31,50 +45,89 @@ concurrency:
 
 jobs:
   tag:
+    # Automatic runs only for a green CI on a push to main (not pull requests).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-24.04
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
       - name: Only from main
-        if: github.ref != 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
         run: |
           echo "Run this workflow on main (it ran on $GITHUB_REF)." >&2
           exit 1
 
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.SHA }}
           fetch-depth: 0 # all tags
 
+      - name: Still the head of main
+        # A newer push has its own CI run, which will release it instead.
+        if: github.event_name == 'workflow_run'
+        id: head
+        run: |
+          head="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "$head" != "$SHA" ]; then
+            echo "main moved on to $head; skipping $SHA."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: CI passed on this commit
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          result="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" \
+          result="$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs" \
             --jq '[.check_runs[] | select(.name == "check")][0].conclusion // "missing"')"
-          echo "CI check on $GITHUB_SHA: $result"
-          [ "$result" = success ] || { echo "CI has not passed on $GITHUB_SHA yet." >&2; exit 1; }
+          echo "CI check on $SHA: $result"
+          [ "$result" = success ] || { echo "CI has not passed on $SHA yet." >&2; exit 1; }
 
       - name: Next version
         id: next
+        if: steps.head.outputs.skip != 'true'
         env:
+          EVENT: ${{ github.event_name }}
           BUMP: ${{ inputs.bump }}
           RC: ${{ inputs.rc && 'rc' || '' }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
+          if [ "$EVENT" = workflow_run ]; then
+            BUMP="$(packaging/auto-bump.sh "$SHA")"
+            RC=""
+            PUBLISH=true
+            echo "Bump from commits since the last tag: $BUMP"
+            if [ "$BUMP" = none ]; then
+              echo "### Nothing to release (no feat/fix commits since the last tag)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
           if [ "$BUMP" = promote ] && [ -n "$RC" ]; then echo "promote makes a final release; untick rc." >&2; exit 1; fi
+          if git tag --points-at "$SHA" | grep -q '^v'; then
+            echo "$SHA is already tagged ($(git tag --points-at "$SHA" | tr '\n' ' ')); nothing to do."
+            exit 0
+          fi
           tag="$(packaging/next-version.sh "$BUMP" $RC)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "### Tagging $tag" >> "$GITHUB_STEP_SUMMARY"
+          echo "publish=${PUBLISH:-false}" >> "$GITHUB_OUTPUT"
+          echo "### Tagging $tag ($BUMP)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Push the tag
+        if: steps.next.outputs.tag != ''
         env:
           TAG: ${{ steps.next.outputs.tag }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git tag -a "$TAG" -m "WorkPulse ${TAG#v}"
+          git tag -a "$TAG" -m "WorkPulse ${TAG#v}" "$SHA"
           git push origin "refs/tags/$TAG"
 
       - name: Start the Release workflow
+        if: steps.next.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.next.outputs.tag }}
-          PUBLISH: ${{ inputs.publish }}
+          PUBLISH: ${{ steps.next.outputs.publish }}
         run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" -f publish="$PUBLISH"

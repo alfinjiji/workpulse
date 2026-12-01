@@ -123,10 +123,13 @@ WorkPulse with its icon to the app menu. Remove it with `sudo apt remove workpul
   says *Sign in to GitHub to check for updates*.
 - **When a newer version exists**, an Update card appears in the sidebar and
   Settings gets a dot. Dismissing the card hides it until the next version.
-- **AppImage:** *Download and install* fetches the new AppImage next to the
-  running one and checks it against `SHA256SUMS`. A mismatch deletes it and
-  changes nothing. Then choose *Restart now*, or *Install on next launch* to
-  swap the file now and run it next time. Running containers keep running.
+- **AppImage, automatic (default):** a new version downloads in the
+  background, is checked against `SHA256SUMS` (a mismatch deletes it and
+  changes nothing) and replaces the AppImage file. The sidebar then says
+  *Restart to use it*: click *Restart now*, or keep working and the new
+  version runs the next time you open WorkPulse. Running containers keep
+  running. Turn this off in Settings → Updates → *Install updates
+  automatically* to install by hand from the Update screen instead.
 - **.deb:** the app can't replace system files, so *Download .deb* opens the
   release page. Install the new file with
   `sudo apt install ./workpulse_<version>_amd64.deb`.
@@ -144,7 +147,27 @@ Setup, once: in Settings → Secrets and variables → Actions, add the variable
 `WORKPULSE_GOOGLE_CLIENT_SECRET` and (optional) `WORKPULSE_SENTRY_DSN`. They
 are built into the app.
 
-To release, open **Actions → Tag release → Run workflow** on `main` and choose:
+### Automatic (every merge to `main`)
+
+When CI passes on a push to `main`, **Tag release** runs by itself, picks the
+bump from the Conventional Commits since the last tag
+(`packaging/auto-bump.sh`), and **publishes** the release, so installed apps
+update within a day (or at their next start):
+
+| Commits since the last tag | Release |
+| --- | --- |
+| `feat!:` / `fix!:` / a `BREAKING CHANGE:` footer | major (`v1.4.2` → `v2.0.0`) |
+| a `feat:` | minor (`v1.4.2` → `v1.5.0`) |
+| a `fix:`, `perf:` or `refactor:` | patch (`v1.4.2` → `v1.4.3`) |
+| only `docs:`, `ci:`, `test:`, `chore:`, `style:`, `build:` | no release |
+
+Put `[skip release]` in a commit message to merge without releasing. A version
+never goes below an open release candidate: after `v0.1.0-rc.1`, the next
+automatic release is `v0.1.0`.
+
+### By hand
+
+Open **Actions → Tag release → Run workflow** on `main` and choose:
 
 | Bump | rc | Tag (after `v1.0.0`) |
 | --- | --- | --- |
@@ -155,13 +178,15 @@ To release, open **Actions → Tag release → Run workflow** on `main` and choo
 *Publish* releases straight away; otherwise a draft waits for you to review and
 publish it. Installed apps only see published releases.
 
-The workflow checks that CI passed on the head of `main`, works out the tag
-with `packaging/next-version.sh`, pushes it, and starts **Release** on it.
-Release builds on ubuntu-22.04, packs the AppImage and `.deb`
-(`packaging/build-appimage.sh`, `packaging/build-deb.sh`), writes `SHA256SUMS`,
-and creates the GitHub release with notes from Conventional Commits
-(`packaging/release-notes.sh`: `feat:` → Added, `fix:` → Fixed, …). A final
-release's notes cover everything since the previous final release.
+### What happens
+
+The workflow works out the tag with `packaging/next-version.sh`, pushes it,
+and starts **Release** on it. Release builds on ubuntu-22.04, packs the
+AppImage and `.deb` (`packaging/build-appimage.sh`, `packaging/build-deb.sh`),
+writes `SHA256SUMS`, and creates the GitHub release with notes from
+Conventional Commits (`packaging/release-notes.sh`: `feat:` → Added, `fix:` →
+Fixed, …). A final release's notes cover everything since the previous final
+release.
 
 Pushing a `vX.Y.Z` tag yourself does the same, as a draft. Running Release by
 hand on a branch only builds the files as a workflow artifact.

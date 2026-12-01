@@ -30,6 +30,7 @@ class AppSettings {
     this.dndToHour = 8,
     this.includePrereleases = false,
     this.crashReports = false,
+    this.autoUpdate = true,
     this.workspaceRoots = const ['~/projects', '~/work'],
   });
 
@@ -53,6 +54,9 @@ class AppSettings {
 
   /// Opt-in: send scrubbed crash reports to Sentry.
   final bool crashReports;
+
+  /// AppImage: download, verify and install updates in the background.
+  final bool autoUpdate;
   final List<String> workspaceRoots;
 
   bool notifies(NotificationCategory c) => notify[c] ?? true;
@@ -82,6 +86,7 @@ class AppSettings {
     int? dndToHour,
     bool? includePrereleases,
     bool? crashReports,
+    bool? autoUpdate,
     List<String>? workspaceRoots,
   }) => AppSettings(
     confirmProd: confirmProd ?? this.confirmProd,
@@ -98,6 +103,7 @@ class AppSettings {
     dndToHour: dndToHour ?? this.dndToHour,
     includePrereleases: includePrereleases ?? this.includePrereleases,
     crashReports: crashReports ?? this.crashReports,
+    autoUpdate: autoUpdate ?? this.autoUpdate,
     workspaceRoots: workspaceRoots ?? this.workspaceRoots,
   );
 
@@ -116,6 +122,7 @@ class AppSettings {
     'dndToHour': dndToHour,
     'includePrereleases': includePrereleases,
     'crashReports': crashReports,
+    'autoUpdate': autoUpdate,
     'workspaceRoots': workspaceRoots,
   };
 
@@ -142,6 +149,7 @@ class AppSettings {
       dndToHour: pick('dndToHour', d.dndToHour),
       includePrereleases: pick('includePrereleases', d.includePrereleases),
       crashReports: pick('crashReports', d.crashReports),
+      autoUpdate: pick('autoUpdate', d.autoUpdate),
       workspaceRoots: json['workspaceRoots'] is List
           ? (json['workspaceRoots'] as List).whereType<String>().toList()
           : d.workspaceRoots,

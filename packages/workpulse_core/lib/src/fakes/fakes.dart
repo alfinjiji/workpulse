@@ -868,6 +868,9 @@ class FakeUpdater implements Updater {
     installed = true;
     restarted = restart;
   }
+
+  @override
+  Future<void> restart() async => restarted = true;
 }
 
 class FakeNotesRepo implements NotesRepo {

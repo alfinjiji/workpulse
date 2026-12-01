@@ -147,6 +147,14 @@ void main() {
     expect(storage.every((r) => !r.headers.containsKey('Authorization')), isTrue);
   });
 
+  test('restart after install(restart: false) relaunches the AppImage', () async {
+    final u = updater(server(sums: await goodSums()));
+    await u.download((await u.latest())!).drain<void>();
+    await u.install(restart: false);
+    await u.restart();
+    expect(relaunched, [appImage.path]);
+  });
+
   test('install on next launch replaces the file without relaunching', () async {
     final u = updater(server(sums: await goodSums()));
     await u.download((await u.latest())!).drain<void>();

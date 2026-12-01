@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
@@ -8,72 +6,23 @@ import '../../../core/link_opener.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/markdown_view.dart';
+import 'update_controller.dart';
 
-enum _Step { idle, downloading, ready, failed }
-
-/// What's new in the latest release, then download → verify → restart.
-class UpdatePage extends ConsumerStatefulWidget {
+/// What's new in the latest release, then download → verify → install, and
+/// restart when convenient. The work itself lives in [UpdateController] so it
+/// carries on (and can start on its own) when this page is closed.
+class UpdatePage extends ConsumerWidget {
   const UpdatePage({super.key});
-
-  @override
-  ConsumerState<UpdatePage> createState() => _UpdatePageState();
-}
-
-class _UpdatePageState extends ConsumerState<UpdatePage> {
-  _Step _step = _Step.idle;
-  double _progress = 0;
-  String? _error;
-  bool _scheduled = false;
-  StreamSubscription<double>? _sub;
-
-  @override
-  void dispose() {
-    _sub?.cancel();
-    super.dispose();
-  }
-
-  void _download(Release r) {
-    setState(() {
-      _step = _Step.downloading;
-      _progress = 0;
-      _error = null;
-    });
-    _sub = ref
-        .read(updaterProvider)
-        .download(r)
-        .listen(
-          (p) => setState(() => _progress = p),
-          onError: (Object e) => setState(() {
-            _step = _Step.failed;
-            _error = '$e';
-          }),
-          onDone: () {
-            if (mounted && _step == _Step.downloading) setState(() => _step = _Step.ready);
-          },
-        );
-  }
-
-  Future<void> _install({required bool restart}) async {
-    try {
-      await ref.read(updaterProvider).install(restart: restart);
-      if (mounted) setState(() => _scheduled = true);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _step = _Step.failed;
-          _error = '$e';
-        });
-      }
-    }
-  }
 
   static Uri _releasePage(Release r) =>
       Uri.parse('https://github.com/alfinjiji/workpulse/releases/tag/v${r.version}');
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final release = ref.watch(latestReleaseProvider);
     final updater = ref.watch(updaterProvider);
+    final progress = ref.watch(updateControllerProvider);
+    final controller = ref.read(updateControllerProvider.notifier);
     final r = release.value;
 
     return Center(
@@ -156,13 +105,13 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
                   ),
                 ),
                 const Divider(height: 28),
-                ...switch (_step) {
-                  _Step.idle || _Step.failed => [
-                    if (_error != null)
+                ...switch (progress.step) {
+                  UpdateStep.idle || UpdateStep.failed => [
+                    if (progress.error != null)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: Text(
-                          'Update failed: $_error',
+                          'Update failed: ${progress.error}',
                           style: const TextStyle(color: AppColors.dangerText),
                         ),
                       ),
@@ -179,8 +128,8 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
                         ),
                         if (updater.installKind == InstallKind.appImage)
                           FilledButton(
-                            onPressed: () => _download(r),
-                            child: const Text('Download and install'),
+                            onPressed: () => controller.start(r),
+                            child: Text(progress.error == null ? 'Download and install' : 'Try again'),
                           )
                         else
                           FilledButton(
@@ -192,56 +141,37 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
                       ],
                     ),
                   ],
-                  _Step.downloading => [
+                  UpdateStep.downloading => [
                     LinearProgressIndicator(
-                      value: _progress,
+                      value: progress.progress,
                       minHeight: 6,
                       backgroundColor: AppColors.navActive,
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Downloading… ${formatBytes((r.sizeBytes * _progress).round(), decimals: 0)} / ${formatBytes(r.sizeBytes, decimals: 0)}',
+                      'Downloading… ${formatBytes((r.sizeBytes * progress.progress).round(), decimals: 0)} / ${formatBytes(r.sizeBytes, decimals: 0)}',
                       style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                     ),
                   ],
-                  _Step.ready => [
+                  UpdateStep.installed => [
                     Row(
                       children: [
                         const Icon(Icons.verified, size: 18, color: AppColors.success),
                         const SizedBox(width: 8),
-                        const Expanded(
+                        Expanded(
                           child: Text(
-                            'Downloaded and checksum verified',
-                            style: TextStyle(fontSize: 13, color: AppColors.successText),
+                            'Version ${progress.version} is installed (checksum verified). '
+                            'It starts the next time you open WorkPulse.',
+                            style: const TextStyle(fontSize: 13, color: AppColors.successText),
                           ),
-                        ),
-                        Text(
-                          '${formatBytes(r.sizeBytes, decimals: 0)} / ${formatBytes(r.sizeBytes, decimals: 0)}',
-                          style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                         ),
                       ],
                     ),
                     const SizedBox(height: 14),
-                    if (_scheduled)
-                      const Text(
-                        'Installs the next time WorkPulse starts.',
-                        style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-                      )
-                    else
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          OutlinedButton(
-                            onPressed: () => _install(restart: false),
-                            child: const Text('Install on next launch'),
-                          ),
-                          const SizedBox(width: 10),
-                          FilledButton(
-                            onPressed: () => _install(restart: true),
-                            child: const Text('Restart now'),
-                          ),
-                        ],
-                      ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton(onPressed: controller.restart, child: const Text('Restart now')),
+                    ),
                   ],
                 },
               ],

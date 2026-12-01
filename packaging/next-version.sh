@@ -24,6 +24,13 @@ else
     patch) next="v$major.$minor.$((patch + 1))" ;;
     *) echo "Unknown bump: $bump" >&2; exit 1 ;;
   esac
+  # Never go below a release candidate that has no final release yet:
+  # after v0.1.0-rc.1, a patch bump of v0.0.0 gives v0.1.0, not v0.0.1.
+  rc_base="$(git tag --list 'v*-rc.*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$' | sed -E 's/-rc\.[0-9]+$//' | sort -uV | tail -n1 || true)"
+  if [ -n "$rc_base" ] && ! git rev-parse -q --verify "refs/tags/$rc_base" >/dev/null; then
+    higher="$(printf '%s\n%s\n' "${next#v}" "${rc_base#v}" | sort -V | tail -n1)"
+    next="v$higher"
+  fi
   if [ "$pre" = rc ]; then
     n="$(git tag --list "$next-rc.*" | sed -E 's/.*-rc\.([0-9]+)$/\1/' | grep -E '^[0-9]+$' | sort -n | tail -n1 || true)"
     next="$next-rc.$(( ${n:-0} + 1 ))"

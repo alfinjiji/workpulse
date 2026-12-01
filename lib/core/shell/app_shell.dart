@@ -9,6 +9,7 @@ import '../../features/docker/presentation/autostart_toast.dart';
 import '../../features/notifications/data/desktop_notifier.dart';
 import '../../features/notifications/presentation/notification_actions.dart';
 import '../../features/terminal/presentation/close_sessions_dialog.dart';
+import '../../features/update/presentation/update_controller.dart';
 import '../providers.dart';
 import '../router/routes.dart';
 import 'window_controls.dart';
@@ -44,6 +45,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     ref.read(autostartSyncProvider);
     ref.read(notificationSourcesProvider);
     ref.read(crashReportingSyncProvider);
+    // Installs updates in the background when Settings allows it.
+    ref.read(updateControllerProvider);
     _taps = ref.read(desktopNotifierProvider)?.taps.listen(_onDesktopTap);
     _window = ref.read(windowControlsProvider)..closeGuard = () => confirmEndSessions(context, ref);
     ref.listenManual(autostartProjectProvider, (_, next) {

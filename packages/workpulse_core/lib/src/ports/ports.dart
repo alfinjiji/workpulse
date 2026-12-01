@@ -201,6 +201,9 @@ abstract interface class Updater {
   /// Puts the verified download in place of the running binary. With
   /// [restart] the new version starts now; otherwise on the next launch.
   Future<void> install({bool restart = true});
+
+  /// Starts the installed version now (after `install(restart: false)`).
+  Future<void> restart();
 }
 
 abstract interface class NotesRepo {
