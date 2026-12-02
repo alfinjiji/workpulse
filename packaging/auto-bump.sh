@@ -3,8 +3,8 @@
 #   major  a breaking change ("feat!:", "fix(x)!:" or a "BREAKING CHANGE:" footer)
 #   minor  a "feat:"
 #   patch  a "fix:", "perf:" or "refactor:"
-#   none   nothing new, only docs/ci/test/chore/style/build commits,
-#          or a commit that says "[skip release]"
+#   none   nothing new, only docs/ci/test/chore/style/build commits, or a
+#          commit with "[skip release]" in its title or on a line of its own
 # Usage: packaging/auto-bump.sh [rev]   (default HEAD)  → prints the bump
 set -euo pipefail
 rev="${1:-HEAD}"
@@ -13,9 +13,14 @@ range="${last:+$last..}$rev"
 
 log="$(git log --no-merges --format='%s%n%b%n--end--' "$range")"
 if [ -z "$log" ]; then echo none; exit 0; fi
-if grep -qF '[skip release]' <<<"$log"; then echo none; exit 0; fi
-
 subjects="$(git log --no-merges --format='%s' "$range")"
+# Opt out with "[skip release]" in a commit title or on a line of its own;
+# a body that merely mentions it does not count.
+if grep -qF '[skip release]' <<<"$subjects" || grep -qxE '[[:space:]]*\[skip release\][[:space:]]*' <<<"$log"; then
+  echo none
+  exit 0
+fi
+
 if grep -qE '^[a-z]+(\([^)]*\))?!: ' <<<"$subjects" || grep -qE '^BREAKING[ -]CHANGE: ' <<<"$log"; then
   echo major
 elif grep -qE '^feat(\([^)]*\))?: ' <<<"$subjects"; then

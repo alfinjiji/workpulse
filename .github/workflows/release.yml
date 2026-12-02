@@ -1,7 +1,7 @@
 name: Release
 
 # Push a tag vX.Y.Z (or vX.Y.Z-rc.N), or run "Tag release", to build the
-# AppImage and .deb and draft a GitHub release with notes from Conventional
+# .deb and draft a GitHub release with notes from Conventional
 # Commits. Run it by hand on a branch to build the artifacts without a
 # release; run it on a tag (as "Tag release" does) to release that tag.
 on:
@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   package:
-    # 22.04's older glibc keeps the AppImage runnable on 22.04 and newer.
+    # 22.04's older glibc keeps the .deb installable on Ubuntu 22.04 and newer.
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -49,7 +49,7 @@ jobs:
           cache: true
 
       - name: Linux build dependencies
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev libsecret-1-dev libfuse2 file
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev libsecret-1-dev
 
       - name: Get packages
         run: flutter pub get
@@ -76,17 +76,15 @@ jobs:
             --dart-define=GOOGLE_CLIENT_SECRET="$GOOGLE_CLIENT_SECRET" \
             --dart-define=SENTRY_DSN="$SENTRY_DSN"
 
-      - name: AppImage and .deb
+      - name: .deb package
         run: |
-          packaging/build-appimage.sh "${{ steps.v.outputs.version }}"
           packaging/build-deb.sh "${{ steps.v.outputs.version }}"
-          cd dist && sha256sum -- *.AppImage *.deb > SHA256SUMS && cat SHA256SUMS
+          cd dist && sha256sum -- *.deb > SHA256SUMS && cat SHA256SUMS
 
-      - name: Smoke-test the AppImage
+      - name: Check the package
         run: |
-          ./dist/workpulse-*-x86_64.AppImage --appimage-extract >/dev/null
-          test -x squashfs-root/usr/lib/workpulse/workpulse
           dpkg-deb --info dist/workpulse_*_amd64.deb
+          dpkg-deb --contents dist/workpulse_*_amd64.deb | grep -E 'opt/workpulse/workpulse$|dev.workpulse.workpulse.desktop$'
 
       - uses: actions/upload-artifact@v4
         with:
@@ -106,4 +104,4 @@ jobs:
           flags=(--title "WorkPulse ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag)
           [ "$PUBLISH" = true ] || flags+=(--draft)
           [ "$PRERELEASE" = true ] && flags+=(--prerelease)
-          gh release create "$GITHUB_REF_NAME" "${flags[@]}" dist/*.AppImage dist/*.deb dist/SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" dist/*.deb dist/SHA256SUMS

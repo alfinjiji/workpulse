@@ -187,22 +187,22 @@ abstract interface class NotificationCenter {
   Future<void> markAllRead();
 }
 
+/// Finds newer releases and installs them from their `.deb`.
 abstract interface class Updater {
   String get currentVersion;
-
-  /// AppImage builds replace themselves; `.deb` installs open the download.
   InstallKind get installKind;
   Future<Release?> latest({bool prerelease = false});
 
-  /// Download progress 0..1; completes after the SHA256 check passes and
-  /// errors (with an [AppFailure]) when it does not.
+  /// Downloads the release's `.deb`. Progress 0..1; completes once the file
+  /// matches `SHA256SUMS`, and errors (with an [AppFailure]) otherwise.
   Stream<double> download(Release release);
 
-  /// Puts the verified download in place of the running binary. With
-  /// [restart] the new version starts now; otherwise on the next launch.
-  Future<void> install({bool restart = true});
+  /// Installs the downloaded package with apt, asking for the administrator
+  /// password through the system prompt. Fails with an [AppFailure] when the
+  /// prompt is cancelled or apt fails.
+  Future<void> install(Release release);
 
-  /// Starts the installed version now (after `install(restart: false)`).
+  /// Quits and starts the newly installed version.
   Future<void> restart();
 }
 

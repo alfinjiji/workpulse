@@ -415,7 +415,7 @@ final notificationSourcesProvider = Provider<void>((ref) {
 
 final updaterProvider = Provider<Updater>(
   (ref) => ref.watch(githubDemoProvider)
-      ? FakeUpdater(step: ref.watch(demoLatencyProvider) ~/ 3)
+      ? FakeUpdater()
       : GitHubUpdater(
           http: ref.watch(httpClientProvider),
           // The repository is private: releases are read with the sign-in token.

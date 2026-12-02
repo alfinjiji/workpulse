@@ -13,44 +13,52 @@ const kAppVersion = String.fromEnvironment('WORKPULSE_VERSION', defaultValue: '0
 /// Where releases are published.
 const kReleaseRepo = 'alfinjiji/workpulse';
 
-/// How this process was installed: `$APPIMAGE` is set by the AppImage
-/// runtime; the `.deb` puts the bundle under `/opt/workpulse`.
-InstallKind detectInstallKind({Map<String, String>? env, String? executable}) {
-  final e = env ?? Platform.environment;
-  if ((e['APPIMAGE'] ?? '').isNotEmpty) return InstallKind.appImage;
+/// The release page for [version], where its `.deb` is downloaded.
+Uri releasePage(String version) => Uri.parse('https://github.com/$kReleaseRepo/releases/tag/v$version');
+
+/// How this process was installed: the `.deb` puts the bundle under
+/// `/opt/workpulse`; anything else is a development build.
+InstallKind detectInstallKind({String? executable}) {
   final exe = executable ?? Platform.resolvedExecutable;
   if (exe.startsWith('/opt/workpulse/') || exe.startsWith('/usr/')) return InstallKind.deb;
   return InstallKind.dev;
 }
 
-/// Checks GitHub Releases for a newer version and, for AppImage installs,
-/// downloads it next to the running file, verifies it against `SHA256SUMS`,
-/// and swaps it in with a rename (the running copy stays mapped until exit).
+/// Runs a program and waits for it (injected in tests).
+typedef RunProcess = Future<ProcessResult> Function(String executable, List<String> arguments);
+
+/// Checks GitHub Releases for a version newer than the running one, then
+/// installs it: downloads the release's `.deb`, checks it against
+/// `SHA256SUMS`, and runs `apt-get install` through `pkexec`, which shows the
+/// system's administrator password prompt.
 ///
-/// The repository is private, so every request carries the GitHub sign-in
-/// token (it has `repo` scope), and files come through the API's asset
-/// endpoint rather than the browser download link.
+/// The repository is private, so requests carry the GitHub sign-in token (it
+/// has `repo` scope); without it GitHub answers 404. Files come through the
+/// API's asset endpoint, which redirects to a signed storage URL.
 class GitHubUpdater implements Updater {
   GitHubUpdater({
     required http.Client http,
     this.currentVersion = kAppVersion,
     InstallKind? installKind,
-    String? appImagePath,
     Uri? api,
     Future<String?> Function()? token,
-    Future<void> Function(String path)? relaunch,
+    Future<Directory> Function()? downloadDir,
+    RunProcess? run,
+    Future<void> Function()? relaunch,
   }) : _http = http,
+       _downloadDir = downloadDir ?? (() => Directory.systemTemp.createTemp('workpulse-update-')),
+       _run = run ?? Process.run,
+       _relaunch = relaunch ?? _defaultRelaunch,
        _token = token ?? _noToken,
        installKind = installKind ?? detectInstallKind(),
-       _appImage = appImagePath ?? Platform.environment['APPIMAGE'],
-       _api = api ?? Uri.parse('https://api.github.com'),
-       _relaunch = relaunch ?? _defaultRelaunch;
+       _api = api ?? Uri.parse('https://api.github.com');
 
   final http.Client _http;
-  final String? _appImage;
   final Uri _api;
   final Future<String?> Function() _token;
-  final Future<void> Function(String path) _relaunch;
+  final Future<Directory> Function() _downloadDir;
+  final RunProcess _run;
+  final Future<void> Function() _relaunch;
   static final _log = Logger('updater');
 
   @override
@@ -59,10 +67,10 @@ class GitHubUpdater implements Updater {
   @override
   final InstallKind installKind;
 
-  /// The verified download waiting to replace [_appImage].
-  String? _staged;
-
   static Future<String?> _noToken() async => null;
+
+  /// Verified `.deb` files by version, waiting for [install].
+  final _downloaded = <String, String>{};
 
   Future<Map<String, String>> _headers({String accept = 'application/vnd.github+json'}) async {
     final token = await _token();
@@ -72,22 +80,6 @@ class GitHubUpdater implements Updater {
       'X-GitHub-Api-Version': '2022-11-28',
       if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
     };
-  }
-
-  /// GET for a release asset. The API answers with a redirect to a signed
-  /// storage URL, which must be fetched without the GitHub token.
-  Future<http.StreamedResponse> _asset(Uri url) async {
-    final first = http.Request('GET', url)
-      ..followRedirects = false
-      ..headers.addAll(await _headers(accept: 'application/octet-stream'));
-    final res = await _http.send(first);
-    final location = res.headers['location'];
-    if (res.isRedirect || (res.statusCode >= 300 && res.statusCode < 400 && location != null)) {
-      await res.stream.drain<void>();
-      final next = http.Request('GET', url.resolve(location!))..headers['User-Agent'] = 'WorkPulse';
-      return _http.send(next);
-    }
-    return res;
   }
 
   @override
@@ -113,9 +105,24 @@ class GitHubUpdater implements Updater {
     if (res.statusCode != 200) throw NetworkFailure('GitHub releases: HTTP ${res.statusCode}');
     final json = jsonDecode(res.body);
     final page = json is List ? json.whereType<Map<String, Object?>>() : [json as Map<String, Object?>];
-    final r = newestRelease(page, current: currentVersion, kind: installKind, prerelease: prerelease);
+    final r = newestRelease(page, current: currentVersion, prerelease: prerelease);
     _log.info('Latest release: ${r?.version ?? 'none newer than $currentVersion'}');
     return r;
+  }
+
+  /// GET for a release asset. The API answers with a redirect to a signed
+  /// storage URL, which must be fetched without the GitHub token.
+  Future<http.StreamedResponse> _asset(Uri url) async {
+    final first = http.Request('GET', url)
+      ..followRedirects = false
+      ..headers.addAll(await _headers(accept: 'application/octet-stream'));
+    final res = await _http.send(first);
+    final location = res.headers['location'];
+    if (res.statusCode >= 300 && res.statusCode < 400 && location != null) {
+      await res.stream.drain<void>();
+      return _http.send(http.Request('GET', url.resolve(location))..headers['User-Agent'] = 'WorkPulse');
+    }
+    return res;
   }
 
   @override
@@ -126,7 +133,7 @@ class GitHubUpdater implements Updater {
         (_) => out.close(),
         onError: (Object e, StackTrace st) {
           _log.warning('Update download failed: $e');
-          out.addError(e is AppFailure ? e.message : e, st);
+          out.addError(e is AppFailure ? e : UnknownFailure('$e'), st);
           return out.close();
         },
       ),
@@ -135,11 +142,10 @@ class GitHubUpdater implements Updater {
   }
 
   Future<void> _download(Release release, void Function(double) progress) async {
-    final target = _appImage;
-    final name = assetNameFor(installKind, release.version);
-    if (installKind != InstallKind.appImage || target == null || name == null) {
-      throw const UnknownFailure('Only the AppImage updates itself. Download the new version from GitHub.');
+    if (installKind != InstallKind.deb) {
+      throw const UnknownFailure('Development build: install a release package to update.');
     }
+    final name = debAssetName(release.version);
     final asset = release.assetUrl;
     final sumsUrl = release.checksumUrl;
     if (asset == null || sumsUrl == null) {
@@ -147,25 +153,18 @@ class GitHubUpdater implements Updater {
     }
 
     final sumsRes = await _asset(sumsUrl);
-    final sumsText = await sumsRes.stream.bytesToString();
+    final sums = await sumsRes.stream.bytesToString();
     if (sumsRes.statusCode != 200) throw NetworkFailure('$kChecksumAsset: HTTP ${sumsRes.statusCode}');
 
-    // Same directory as the running file so the final rename is atomic.
-    final dir = p.dirname(target);
-    final part = File(p.join(dir, '.workpulse-${release.version}.part'));
     final res = await _asset(asset);
     if (res.statusCode != 200) {
       await res.stream.drain<void>();
       throw NetworkFailure('$name: HTTP ${res.statusCode}');
     }
     final total = res.contentLength ?? release.sizeBytes;
-
-    IOSink sink;
-    try {
-      sink = part.openWrite();
-    } on FileSystemException catch (e) {
-      throw UnknownFailure("Can't write to $dir (${e.osError?.message ?? e.message})");
-    }
+    final dir = await _downloadDir();
+    final file = File(p.join(dir.path, name));
+    final sink = file.openWrite();
     var received = 0;
     try {
       await for (final chunk in res.stream) {
@@ -176,38 +175,58 @@ class GitHubUpdater implements Updater {
       await sink.close();
     } catch (_) {
       await sink.close().catchError((_) {});
-      await _delete(part);
+      await _delete(file);
       rethrow;
     }
 
-    final digest = await sha256Hex(part.openRead());
-    if (verifySha256Sums(sums: sumsText, fileName: name, digestHex: digest) case Err(:final error)) {
-      await _delete(part);
+    final digest = await sha256Hex(file.openRead());
+    if (verifySha256Sums(sums: sums, fileName: name, digestHex: digest) case Err(:final error)) {
+      await _delete(file);
       throw error;
     }
-    final chmod = await Process.run('chmod', ['755', part.path]);
-    if (chmod.exitCode != 0) throw UnknownFailure('chmod failed: ${chmod.stderr}');
-    _staged = part.path;
+    _downloaded[release.version] = file.path;
     progress(1);
   }
 
   @override
-  Future<void> install({bool restart = true}) async {
-    final staged = _staged;
-    final target = _appImage;
-    if (staged == null || target == null) throw const UnknownFailure('Nothing downloaded to install');
-    await File(staged).rename(target);
-    _staged = null;
-    _log.info('Installed update over $target (restart: $restart)');
-    if (restart) await _relaunch(target);
+  Future<void> install(Release release) async {
+    final path = _downloaded[release.version];
+    if (path == null) throw const UnknownFailure('Download the update first');
+    _log.info('Installing ${release.version} from $path');
+    final ProcessResult result;
+    try {
+      // pkexec shows the desktop's password prompt and runs apt as root.
+      result = await _run('pkexec', [
+        '/usr/bin/env',
+        'DEBIAN_FRONTEND=noninteractive',
+        'apt-get',
+        'install',
+        '-y',
+        '--allow-downgrades',
+        path,
+      ]);
+    } on ProcessException {
+      throw UnknownFailure(
+        'pkexec is not available. Install it yourself: ${aptInstallCommand(release.version)}',
+      );
+    }
+    switch (result.exitCode) {
+      case 0:
+        _downloaded.remove(release.version);
+        await _delete(File(path));
+        _log.info('Installed ${release.version}');
+      case 126:
+        throw const AuthFailure('Update cancelled: the password prompt was closed.');
+      case 127:
+        throw const AuthFailure('Update not authorised: the administrator password was not accepted.');
+      default:
+        final detail = '${result.stderr}'.trim().split('\n').where((l) => l.trim().isNotEmpty).lastOrNull;
+        throw UnknownFailure('apt could not install the update${detail == null ? '' : ': $detail'}');
+    }
   }
 
   @override
-  Future<void> restart() async {
-    final target = _appImage;
-    if (target == null) throw const UnknownFailure('Only the AppImage restarts into an update');
-    await _relaunch(target);
-  }
+  Future<void> restart() => _relaunch();
 
   static Future<void> _delete(File f) async {
     try {
@@ -217,8 +236,11 @@ class GitHubUpdater implements Updater {
     }
   }
 
-  static Future<void> _defaultRelaunch(String path) async {
-    await Process.start(path, const [], mode: ProcessStartMode.detached);
+  /// Starts the installed binary (apt replaced it in place) and quits.
+  static Future<void> _defaultRelaunch() async {
+    const installed = '/opt/workpulse/workpulse';
+    final exe = File(installed).existsSync() ? installed : Platform.resolvedExecutable;
+    await Process.start(exe, const [], mode: ProcessStartMode.detached);
     exit(0);
   }
 }

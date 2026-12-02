@@ -9,7 +9,6 @@ import '../router/routes.dart';
 import '../theme/app_theme.dart';
 import '../widgets/status_dot.dart';
 import '../../features/terminal/presentation/terminal_controller.dart';
-import '../../features/update/presentation/update_controller.dart';
 
 /// The screens in the sidebar, in order (Ctrl+1 … Ctrl+9 follow it).
 List<AppRoute> sidebarRoutes(Capabilities caps) =>
@@ -29,8 +28,6 @@ class Sidebar extends ConsumerWidget {
     final openPrs = ref.watch(pullsProvider).value?.where((p) => PrStatusFilter.open.matches(p.state)).length;
     final openTabs = ref.watch(terminalTabsProvider).tabs.length;
     final release = ref.watch(latestReleaseProvider).value;
-    final dismissed = ref.watch(dismissedUpdateProvider);
-    final showUpdate = release != null && dismissed != release.version;
 
     final items = sidebarRoutes(caps);
 
@@ -82,10 +79,6 @@ class Sidebar extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (showUpdate) ...[
-                  _UpdateCard(release: release, current: ref.watch(updaterProvider).currentVersion),
-                  const SizedBox(height: 10),
-                ],
                 if (caps.hasDocker) ...[
                   _ResourceMeter(selected: active == AppRoute.usage),
                   const SizedBox(height: 10),
@@ -243,92 +236,6 @@ class _ProjectList extends ConsumerWidget {
             ),
           ),
       ],
-    );
-  }
-}
-
-class _UpdateCard extends ConsumerWidget {
-  const _UpdateCard({required this.release, required this.current});
-
-  final Release release;
-  final String current;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final progress = ref.watch(updateControllerProvider);
-    final mine = progress.version == release.version;
-    final installed = mine && progress.step == UpdateStep.installed;
-    final downloading = mine && progress.step == UpdateStep.downloading;
-    return Container(
-      key: const Key('sidebar.updateCard'),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF121A2B),
-        border: Border.all(color: const Color(0xFF2B3D66)),
-        borderRadius: BorderRadius.circular(AppRadii.xl),
-      ),
-      child: Stack(
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'UPDATE',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: .9,
-                  color: AppColors.accentSoft,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                installed
-                    ? 'Version ${release.version} is installed. Restart to use it.'
-                    : downloading
-                    ? 'Downloading ${release.version}… ${(progress.progress * 100).round()}%'
-                    : 'Version ${release.version} is available. You have $current.',
-                style: const TextStyle(fontSize: 13, height: 1.4),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.accentSoft,
-                      minimumSize: const Size(0, 30),
-                      shape: const StadiumBorder(),
-                      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                    ),
-                    onPressed: installed
-                        ? ref.read(updateControllerProvider.notifier).restart
-                        : () => context.go(AppRoute.update.path),
-                    child: Text(installed ? 'Restart now' : 'Install'),
-                  ),
-                  const SizedBox(width: 4),
-                  TextButton(
-                    onPressed: () => context.go(AppRoute.update.path),
-                    child: const Text("What's new", style: TextStyle(fontSize: 12)),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          Positioned(
-            top: -6,
-            right: -6,
-            child: IconButton(
-              tooltip: 'Dismiss update',
-              iconSize: 12,
-              visualDensity: VisualDensity.compact,
-              color: AppColors.textFaint,
-              onPressed: () => ref.read(dismissedUpdateProvider.notifier).dismiss(release.version),
-              icon: const Icon(Icons.close),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

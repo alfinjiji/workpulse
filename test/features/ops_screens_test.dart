@@ -7,7 +7,6 @@ import 'package:workpulse/core/providers.dart';
 import 'package:workpulse/core/router/router.dart';
 import 'package:workpulse/core/router/routes.dart';
 import 'package:workpulse/core/settings_store.dart';
-import 'package:workpulse/features/update/presentation/update_controller.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../helpers/pump_app.dart';
@@ -142,64 +141,76 @@ void main() {
   });
 
   group('Update', () {
-    testWidgets('download → verified → installed → restart', (tester) async {
+    testWidgets('top banner: Update downloads, installs with apt, then offers a restart', (tester) async {
       final updater = FakeUpdater();
       await pumpApp(tester, overrides: [updaterProvider.overrideWithValue(updater)]);
-      await tester.tap(find.text('Install'));
+      expect(find.text('WorkPulse 1.2.0 is available. You have 1.1.3.'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('update.banner.update')));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+      expect(updater.downloaded, isTrue);
+      expect(updater.installed, isTrue);
+      expect(find.text('WorkPulse 1.2.0 is installed. Restart to start using it.'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('update.banner.restart')));
+      await tester.pumpAndSettle();
+      expect(updater.restarted, isTrue);
+    });
+
+    testWidgets('a cancelled password prompt shows why and offers Try again', (tester) async {
+      final updater = FakeUpdater()
+        ..installFailure = const AuthFailure('Update cancelled: the password prompt was closed.');
+      await pumpApp(tester, overrides: [updaterProvider.overrideWithValue(updater)]);
+      await tester.tap(find.byKey(const Key('update.banner.update')));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Update to 1.2.0 failed: Update cancelled: the password prompt was closed.'),
+        findsOneWidget,
+      );
+      expect(updater.installed, isFalse);
+
+      updater.installFailure = null;
+      await tester.tap(find.widgetWithText(FilledButton, 'Try again').first);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+      expect(updater.installed, isTrue);
+    });
+
+    testWidgets('Update page: notes, Update button, and the manual apt steps', (tester) async {
+      final links = RecordingLinkOpener();
+      final updater = FakeUpdater();
+      await pumpApp(tester, links: links, overrides: [updaterProvider.overrideWithValue(updater)]);
+      await tester.tap(find.text("What's new"));
       await tester.pumpAndSettle();
       expect(find.text('WorkPulse 1.2.0'), findsOneWidget);
       expect(find.text('Sticky board due dates'), findsOneWidget); // release notes rendered
-      await tester.tap(find.text('Download and install'));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pumpAndSettle();
-      // Installed in place: it runs next launch even without a restart.
-      expect(updater.installed, isTrue);
-      expect(updater.restarted, isFalse);
-      expect(find.textContaining('Version 1.2.0 is installed (checksum verified)'), findsOneWidget);
-      expect(find.text('Version 1.2.0 is installed. Restart to use it.'), findsOneWidget); // sidebar
-      await tester.tap(find.text('Restart now').first);
-      await tester.pumpAndSettle();
-      expect(updater.restarted, isTrue);
-    });
+      expect(find.text('sudo apt install ./workpulse_1.2.0_amd64.deb'), findsOneWidget);
 
-    testWidgets('auto-update installs a found release in the background', (tester) async {
-      final updater = FakeUpdater();
-      await pumpApp(
-        tester,
-        overrides: [updaterProvider.overrideWithValue(updater), autoUpdateProvider.overrideWithValue(true)],
-      );
+      await tester.tap(find.text('Download workpulse_1.2.0_amd64.deb'));
+      await tester.pumpAndSettle();
+      expect(links.opened.single.toString(), 'https://github.com/alfinjiji/workpulse/releases/tag/v1.2.0');
+
+      await tester.tap(find.byTooltip('Copy command'));
+      await tester.pumpAndSettle();
+      expect(links.copied.single, 'sudo apt install ./workpulse_1.2.0_amd64.deb');
+
+      await tester.tap(find.byKey(const Key('update.page.update')));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pumpAndSettle();
       expect(updater.installed, isTrue);
-      expect(updater.restarted, isFalse);
-      expect(find.text('Version 1.2.0 is installed. Restart to use it.'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Restart now'));
-      await tester.pumpAndSettle();
-      expect(updater.restarted, isTrue);
+      expect(find.text('Version 1.2.0 is installed.'), findsOneWidget);
     });
 
-    testWidgets('auto-update leaves .deb installs alone', (tester) async {
-      final updater = FakeUpdater()..installKind = InstallKind.deb;
-      await pumpApp(
-        tester,
-        overrides: [updaterProvider.overrideWithValue(updater), autoUpdateProvider.overrideWithValue(true)],
-      );
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    testWidgets('a development build only points at GitHub', (tester) async {
+      final updater = FakeUpdater()..installKind = InstallKind.dev;
+      await pumpApp(tester, overrides: [updaterProvider.overrideWithValue(updater)]);
+      expect(find.byKey(const Key('update.banner.update')), findsNothing);
+      await tester.tap(find.text("What's new"));
       await tester.pumpAndSettle();
-      expect(updater.installed, isFalse);
-      expect(find.text('Version 1.2.0 is available. You have 1.1.3.'), findsOneWidget);
-    });
-
-    testWidgets('.deb installs open the download instead', (tester) async {
-      final links = RecordingLinkOpener();
-      final updater = FakeUpdater()..installKind = InstallKind.deb;
-      await pumpApp(tester, links: links, overrides: [updaterProvider.overrideWithValue(updater)]);
-      await tester.tap(find.text('Install'));
-      await tester.pumpAndSettle();
-      expect(find.text('Download and install'), findsNothing);
-      await tester.tap(find.text('Download .deb'));
-      await tester.pumpAndSettle();
-      expect(links.opened.single.toString(), contains('releases/tag/v1.2.0'));
+      expect(find.textContaining('Development build'), findsOneWidget);
+      expect(find.byKey(const Key('update.command')), findsNothing);
     });
 
     testWidgets('a failed check shows the error and retries', (tester) async {

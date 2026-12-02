@@ -611,15 +611,6 @@ class _Updates extends ConsumerWidget {
                 onChanged: (v) => controller.update((s) => s.copyWith(includePrereleases: v)),
               ),
             ),
-            SettingsRow(
-              title: 'Install updates automatically',
-              subtitle: 'AppImage: downloads and verifies new versions in the background. Restart when it suits you.',
-              trailing: SettingsSwitch(
-                label: 'Install updates automatically',
-                value: settings.autoUpdate,
-                onChanged: (v) => controller.update((s) => s.copyWith(autoUpdate: v)),
-              ),
-            ),
           ],
         ),
         const SizedBox(height: 18),

@@ -7,64 +7,75 @@ import 'package:http/testing.dart';
 import 'package:workpulse/features/update/data/github_updater.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
-const _v = '1.0.0';
-const _asset = 'workpulse-$_v-x86_64.AppImage';
-final _payload = utf8.encode('new appimage bytes');
-
-Map<String, Object?> _release({String tag = 'v$_v', bool prerelease = false}) => {
-  'tag_name': tag,
-  'prerelease': prerelease,
-  'body': 'notes',
-  'published_at': '2026-12-01T00:00:00Z',
-  'assets': [
-    {
-      'name': 'workpulse-${tag.substring(1)}-x86_64.AppImage',
-      'size': _payload.length,
-      'url': 'https://api.github.com/repos/alfinjiji/workpulse/releases/assets/1',
-      'browser_download_url': 'https://github.com/x/$_asset',
-    },
-    {
-      'name': 'SHA256SUMS',
-      'size': 100,
-      'url': 'https://api.github.com/repos/alfinjiji/workpulse/releases/assets/2',
-      'browser_download_url': 'https://github.com/x/SHA256SUMS',
-    },
-  ],
-};
-
 const _token = 'gho_test';
+final _payload = utf8.encode('deb bytes');
+
+Map<String, Object?> _release({String tag = 'v1.0.0', bool prerelease = false}) {
+  final v = tag.substring(1);
+  return {
+    'tag_name': tag,
+    'prerelease': prerelease,
+    'body': 'notes',
+    'published_at': '2026-12-01T00:00:00Z',
+    'assets': [
+      {
+        'name': 'workpulse_${v}_amd64.deb',
+        'size': _payload.length,
+        'url': 'https://api.github.com/repos/alfinjiji/workpulse/releases/assets/1',
+        'browser_download_url': 'https://github.com/x/workpulse_${v}_amd64.deb',
+      },
+      {
+        'name': 'SHA256SUMS',
+        'size': 100,
+        'url': 'https://api.github.com/repos/alfinjiji/workpulse/releases/assets/2',
+        'browser_download_url': 'https://github.com/x/SHA256SUMS',
+      },
+    ],
+  };
+}
 
 void main() {
-  late Directory dir;
-  late File appImage;
-  late List<String> relaunched;
   var signedIn = true;
+  late Directory dir;
+  late List<List<String>> ran;
+  late int pkexecExit;
+  var relaunched = 0;
 
   setUp(() async {
-    dir = await Directory.systemTemp.createTemp('wp-update');
-    appImage = File('${dir.path}/WorkPulse.AppImage')..writeAsStringSync('old');
-    relaunched = [];
     signedIn = true;
+    dir = await Directory.systemTemp.createTemp('wp-update');
+    ran = [];
+    pkexecExit = 0;
+    relaunched = 0;
   });
   tearDown(() => dir.delete(recursive: true));
 
   GitHubUpdater updater(
     http.Client client, {
     String current = '1.0.0-rc.1',
-    InstallKind kind = InstallKind.appImage,
+    InstallKind kind = InstallKind.deb,
   }) => GitHubUpdater(
     http: client,
     currentVersion: current,
     installKind: kind,
-    appImagePath: appImage.path,
     token: () async => signedIn ? _token : null,
-    relaunch: (p) async => relaunched.add(p),
+    downloadDir: () async => dir,
+    run: (exe, args) async {
+      ran.add([exe, ...args]);
+      return ProcessResult(
+        1,
+        pkexecExit,
+        '',
+        pkexecExit == 100 ? 'E: Sub-process /usr/bin/dpkg returned an error code (1)\n' : '',
+      );
+    },
+    relaunch: () async => relaunched++,
   );
 
   /// A private repository: API calls without the token get 404; assets
   /// redirect to signed storage URLs that must be fetched without it.
   late List<http.BaseRequest> seen;
-  MockClient server({required String sums, Object? releases}) {
+  MockClient server({String sums = '', Object? releases}) {
     seen = [];
     return MockClient((req) async {
       seen.add(req);
@@ -72,7 +83,7 @@ void main() {
       if (req.url.host == 'objects.githubusercontent.com') {
         if (req.headers.containsKey('Authorization')) return http.Response('two auth mechanisms', 400);
         if (path == '/sums') return http.Response(sums, 200);
-        if (path == '/appimage') return http.Response.bytes(_payload, 200);
+        if (path == '/deb') return http.Response.bytes(_payload, 200);
         return http.Response('', 404);
       }
       if (req.headers['Authorization'] != 'Bearer $_token') {
@@ -80,9 +91,8 @@ void main() {
       }
       if (path.endsWith('/releases/latest')) return http.Response(jsonEncode(releases ?? _release()), 200);
       if (path.endsWith('/releases')) return http.Response(jsonEncode(releases ?? [_release()]), 200);
-      if (req.headers['Accept'] != 'application/octet-stream') return http.Response('json', 200);
       final to = switch (path.split('/').last) {
-        '1' => 'https://objects.githubusercontent.com/appimage',
+        '1' => 'https://objects.githubusercontent.com/deb',
         '2' => 'https://objects.githubusercontent.com/sums',
         _ => null,
       };
@@ -90,17 +100,84 @@ void main() {
     });
   }
 
-  Future<String> goodSums() async => '${await sha256Hex(Stream.value(_payload))}  $_asset\n';
+  Future<String> goodSums() async =>
+      '${await sha256Hex(Stream.value(_payload))}  workpulse_1.0.0_amd64.deb\n';
 
-  test('latest: 1.0.0-rc.1 sees 1.0.0; 1.0.0 sees nothing', () async {
-    final client = server(sums: '');
-    expect((await updater(client).latest())!.version, _v);
-    expect(await updater(client, current: _v).latest(), isNull);
+  test('download checks the .deb, install runs apt through pkexec, restart relaunches', () async {
+    final u = updater(server(sums: await goodSums()));
+    final r = (await u.latest())!;
+    final progress = await u.download(r).toList();
+    expect(progress.last, 1.0);
+    expect(File('${dir.path}/workpulse_1.0.0_amd64.deb').readAsBytesSync(), _payload);
+
+    await u.install(r);
+    expect(ran.single, [
+      'pkexec',
+      '/usr/bin/env',
+      'DEBIAN_FRONTEND=noninteractive',
+      'apt-get',
+      'install',
+      '-y',
+      '--allow-downgrades',
+      '${dir.path}/workpulse_1.0.0_amd64.deb',
+    ]);
+    expect(File('${dir.path}/workpulse_1.0.0_amd64.deb').existsSync(), isFalse); // cleaned up
+
+    await u.restart();
+    expect(relaunched, 1);
+
+    // Assets went through the API with the token, then storage without it.
+    final storage = seen.where((r) => r.url.host == 'objects.githubusercontent.com');
+    expect(storage.map((r) => r.url.path), containsAll(['/sums', '/deb']));
+    expect(storage.every((r) => !r.headers.containsKey('Authorization')), isTrue);
+  });
+
+  test('a bad checksum fails the download, deletes it, and nothing installs', () async {
+    final u = updater(server(sums: '${'0' * 64}  workpulse_1.0.0_amd64.deb\n'));
+    final r = (await u.latest())!;
+    await expectLater(
+      u.download(r).drain<void>(),
+      throwsA(isA<AppFailure>().having((f) => f.message, 'message', contains('Checksum mismatch'))),
+    );
+    expect(dir.listSync(), isEmpty);
+    await expectLater(u.install(r), throwsA(isA<UnknownFailure>()));
+    expect(ran, isEmpty);
+  });
+
+  test('pkexec: a closed prompt, a refused password and an apt error each say so', () async {
+    final u = updater(server(sums: await goodSums()));
+    final r = (await u.latest())!;
+    await u.download(r).drain<void>();
+    for (final (code, text) in [
+      (126, 'password prompt was closed'),
+      (127, 'not accepted'),
+      (100, 'dpkg returned an error'),
+    ]) {
+      pkexecExit = code;
+      await expectLater(
+        u.install(r),
+        throwsA(isA<AppFailure>().having((f) => f.message, 'message', contains(text))),
+      );
+    }
+    // Still downloaded: Try again does not need a new download.
+    pkexecExit = 0;
+    await u.install(r);
+  });
+
+  test('development builds do not download', () async {
+    final u = updater(server(sums: await goodSums()), kind: InstallKind.dev);
+    await expectLater(u.download((await u.latest())!).drain<void>(), throwsA(isA<AppFailure>()));
+  });
+
+  test('latest: 1.0.0-rc.1 sees 1.0.0 and its .deb; 1.0.0 sees nothing', () async {
+    final r = (await updater(server()).latest())!;
+    expect(r.version, '1.0.0');
+    expect(r.assetUrl.toString(), endsWith('/releases/assets/1'));
+    expect(await updater(server(), current: '1.0.0').latest(), isNull);
   });
 
   test('latest with pre-releases lists /releases and picks the newest', () async {
     final client = server(
-      sums: '',
       releases: [
         _release(),
         _release(tag: 'v1.1.0-rc.1', prerelease: true),
@@ -117,7 +194,7 @@ void main() {
   test('signed out, the private repository hides releases → asks to sign in', () async {
     signedIn = false;
     await expectLater(
-      updater(server(sums: '')).latest(),
+      updater(server()).latest(),
       throwsA(isA<AuthFailure>().having((f) => f.message, 'message', contains('Sign in to GitHub'))),
     );
   });
@@ -127,67 +204,10 @@ void main() {
     await expectLater(updater(client).latest(), throwsA(isA<AuthFailure>()));
   });
 
-  test('download verifies, install replaces the AppImage and relaunches it', () async {
-    final client = server(sums: await goodSums());
-    final u = updater(client);
-    final release = (await u.latest())!;
-    final progress = await u.download(release).toList();
-    expect(progress.last, 1.0);
-    expect(appImage.readAsStringSync(), 'old'); // nothing replaced until install
-
-    await u.install();
-    expect(appImage.readAsBytesSync(), _payload);
-    expect(relaunched, [appImage.path]);
-    expect(appImage.statSync().modeString(), 'rwxr-xr-x');
-    expect(dir.listSync().length, 1); // no leftover .part file
-
-    // Assets went through the API with the token, then storage without it.
-    final storage = seen.where((r) => r.url.host == 'objects.githubusercontent.com');
-    expect(storage.map((r) => r.url.path), containsAll(['/sums', '/appimage']));
-    expect(storage.every((r) => !r.headers.containsKey('Authorization')), isTrue);
-  });
-
-  test('restart after install(restart: false) relaunches the AppImage', () async {
-    final u = updater(server(sums: await goodSums()));
-    await u.download((await u.latest())!).drain<void>();
-    await u.install(restart: false);
-    await u.restart();
-    expect(relaunched, [appImage.path]);
-  });
-
-  test('install on next launch replaces the file without relaunching', () async {
-    final u = updater(server(sums: await goodSums()));
-    await u.download((await u.latest())!).drain<void>();
-    await u.install(restart: false);
-    expect(appImage.readAsBytesSync(), _payload);
-    expect(relaunched, isEmpty);
-  });
-
-  test('a bad checksum fails the download and deletes it', () async {
-    final u = updater(server(sums: '${'0' * 64}  $_asset\n'));
-    final release = (await u.latest())!;
-    await expectLater(u.download(release).drain<void>(), throwsA(contains('Checksum mismatch')));
-    expect(appImage.readAsStringSync(), 'old');
-    expect(dir.listSync().length, 1);
-    await expectLater(u.install(), throwsA(isA<UnknownFailure>()));
-  });
-
-  test('.deb installs never download', () async {
-    final u = updater(server(sums: await goodSums()), kind: InstallKind.deb);
-    await expectLater(u.download((await u.latest())!).drain<void>(), throwsA(contains('Only the AppImage')));
-  });
-
   test('detectInstallKind', () {
+    expect(detectInstallKind(executable: '/opt/workpulse/workpulse'), InstallKind.deb);
     expect(
-      detectInstallKind(
-        env: {'APPIMAGE': '/home/me/WorkPulse.AppImage'},
-        executable: '/tmp/.mount/workpulse',
-      ),
-      InstallKind.appImage,
-    );
-    expect(detectInstallKind(env: {}, executable: '/opt/workpulse/workpulse'), InstallKind.deb);
-    expect(
-      detectInstallKind(env: {}, executable: '/home/me/src/build/linux/x64/debug/bundle/workpulse'),
+      detectInstallKind(executable: '/home/me/src/build/linux/x64/debug/bundle/workpulse'),
       InstallKind.dev,
     );
   });

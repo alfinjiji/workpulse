@@ -8,9 +8,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/markdown_view.dart';
 import 'update_controller.dart';
 
-/// What's new in the latest release, then download → verify → install, and
-/// restart when convenient. The work itself lives in [UpdateController] so it
-/// carries on (and can start on its own) when this page is closed.
+/// What's new in the latest release, and Update (download, check, apt behind
+/// the system password prompt, restart), or the manual apt steps.
 class UpdatePage extends ConsumerWidget {
   const UpdatePage({super.key});
 
@@ -88,7 +87,7 @@ class UpdatePage extends ConsumerWidget {
                 Text(
                   [
                     'You have ${updater.currentVersion}',
-                    ?assetNameFor(updater.installKind, r.version),
+                    debAssetName(r.version),
                     if (r.sizeBytes > 0) formatBytes(r.sizeBytes, decimals: 0),
                   ].join(' · '),
                   style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
@@ -105,75 +104,66 @@ class UpdatePage extends ConsumerWidget {
                   ),
                 ),
                 const Divider(height: 28),
-                ...switch (progress.step) {
-                  UpdateStep.idle || UpdateStep.failed => [
-                    if (progress.error != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
+                if (updater.installKind == InstallKind.dev)
+                  const Text(
+                    'Development build: install a release from GitHub to get updates.',
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                  )
+                else ...[
+                  Row(
+                    children: [
+                      Expanded(
                         child: Text(
-                          'Update failed: ${progress.error}',
-                          style: const TextStyle(color: AppColors.dangerText),
+                          switch (progress.step) {
+                            UpdateStep.idle =>
+                              'Downloads the package, checks it, and installs it with apt. '
+                                  'Ubuntu asks for your password once.',
+                            UpdateStep.downloading => 'Downloading… ${(progress.progress * 100).round()}%',
+                            UpdateStep.installing => 'Installing. Enter your password in the system prompt.',
+                            UpdateStep.installed => 'Version ${progress.version} is installed.',
+                            UpdateStep.failed => 'Update failed: ${progress.error}',
+                          },
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: progress.step == UpdateStep.failed
+                                ? AppColors.dangerText
+                                : AppColors.textMuted,
+                          ),
                         ),
                       ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(switch (updater.installKind) {
-                            InstallKind.appImage =>
-                              'Your running containers keep running during the restart.',
-                            InstallKind.deb =>
-                              'Installed from the .deb: download it from the release page, then install it.',
-                            InstallKind.dev => 'Development build: updates are not installed.',
-                          }, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                      const SizedBox(width: 12),
+                      if (progress.step == UpdateStep.installed)
+                        FilledButton(onPressed: controller.restart, child: const Text('Restart now'))
+                      else
+                        FilledButton(
+                          key: const Key('update.page.update'),
+                          onPressed: progress.busy ? null : () => controller.start(r),
+                          child: Text(progress.step == UpdateStep.failed ? 'Try again' : 'Update'),
                         ),
-                        if (updater.installKind == InstallKind.appImage)
-                          FilledButton(
-                            onPressed: () => controller.start(r),
-                            child: Text(progress.error == null ? 'Download and install' : 'Try again'),
-                          )
-                        else
-                          FilledButton(
-                            onPressed: () => ref.read(linkOpenerProvider).open(_releasePage(r)),
-                            child: Text(
-                              updater.installKind == InstallKind.deb ? 'Download .deb' : 'Open on GitHub',
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                  UpdateStep.downloading => [
+                    ],
+                  ),
+                  if (progress.step == UpdateStep.downloading) ...[
+                    const SizedBox(height: 8),
                     LinearProgressIndicator(
                       value: progress.progress,
                       minHeight: 6,
                       backgroundColor: AppColors.navActive,
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Downloading… ${formatBytes((r.sizeBytes * progress.progress).round(), decimals: 0)} / ${formatBytes(r.sizeBytes, decimals: 0)}',
-                      style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                    ),
                   ],
-                  UpdateStep.installed => [
-                    Row(
-                      children: [
-                        const Icon(Icons.verified, size: 18, color: AppColors.success),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Version ${progress.version} is installed (checksum verified). '
-                            'It starts the next time you open WorkPulse.',
-                            style: const TextStyle(fontSize: 13, color: AppColors.successText),
-                          ),
-                        ),
-                      ],
+                  const SizedBox(height: 20),
+                  const Text('OR INSTALL IT YOURSELF', style: AppText.overline),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () => ref.read(linkOpenerProvider).open(_releasePage(r)),
+                      icon: const Icon(Icons.download, size: 16),
+                      label: Text('Download ${debAssetName(r.version)}'),
                     ),
-                    const SizedBox(height: 14),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: FilledButton(onPressed: controller.restart, child: const Text('Restart now')),
-                    ),
-                  ],
-                },
+                  ),
+                  const SizedBox(height: 8),
+                  _Command(aptInstallCommand(r.version)),
+                ],
               ],
             ),
           },
@@ -181,4 +171,40 @@ class UpdatePage extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// A shell command with a copy button.
+class _Command extends ConsumerWidget {
+  const _Command(this.command);
+
+  final String command;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Container(
+    key: const Key('update.command'),
+    padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+    decoration: BoxDecoration(
+      color: AppColors.background,
+      border: Border.all(color: AppColors.borderStrong),
+      borderRadius: BorderRadius.circular(AppRadii.md),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: SelectableText(command, style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12)),
+        ),
+        IconButton(
+          tooltip: 'Copy command',
+          iconSize: 16,
+          onPressed: () async {
+            await ref.read(linkOpenerProvider).copy(command);
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Command copied')));
+            }
+          },
+          icon: const Icon(Icons.copy),
+        ),
+      ],
+    ),
+  );
 }
