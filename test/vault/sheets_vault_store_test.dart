@@ -29,8 +29,16 @@ class FakeGoogle {
       });
     }
     if (path == '/v4/spreadsheets' && req.method == 'POST') {
+      final sheets = (body()['sheets']! as List).cast<Map<String, Object?>>();
+      // Like Google: at least one tab must be visible.
+      if (sheets.every((s) => (s['properties']! as Map)['hidden'] == true)) {
+        return http.Response(
+          '{"error":{"code":400,"message":"You can\'t hide all the sheets in a document."}}',
+          400,
+        );
+      }
       sheetId = 'S1';
-      for (final s in body()['sheets']! as List) {
+      for (final s in sheets) {
         final p = (s as Map)['properties'] as Map;
         _addTab(p['title'] as String);
         if (p['hidden'] == true) hidden.add(p['title'] as String);
@@ -142,6 +150,8 @@ void main() {
       const NewSecret(env: VaultEnv.prod, label: 'Stripe', kind: SecretKind.apiKey, secret: 'sk_live_PLAIN'),
     );
     expect(google.hidden, {'_meta'});
+    expect(google.tabs['README']!.first, ['WorkPulse Vault']); // the visible tab Google requires
+    expect(await store().projects(), ['shop']);
     expect(google.tabs['_meta']!.map((r) => r.first), ['version', 'kdf', 'verifier_ct', 'verifier_nonce']);
     expect(google.tabs['shop']!.first, VaultRow.columns);
     final row = google.tabs['shop']![1];

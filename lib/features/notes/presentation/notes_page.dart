@@ -13,6 +13,39 @@ import '../../pulls/presentation/project_filter.dart';
 import 'notes_controller.dart';
 import 'sticky_dialog.dart';
 
+/// Asks, then deletes [note]; the snackbar offers Undo.
+Future<void> deleteNoteWithConfirm(BuildContext context, WidgetRef ref, Note note) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Delete note?'),
+      content: Text(
+        '"${note.title.trim().isEmpty ? 'Untitled note' : note.title}" will be removed from all your devices.',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(
+          key: const Key('note.confirmDelete'),
+          style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Delete'),
+        ),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  final repo = ref.read(notesRepoProvider);
+  ref.read(noteAutosaveProvider).discard(note.id);
+  await repo.deleteNote(note.id);
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: const Text('Note deleted'),
+      action: SnackBarAction(label: 'Undo', onPressed: () => repo.upsertNote(note)),
+    ),
+  );
+}
+
 /// Notes (Markdown, autosaved) and the sticky board.
 class NotesPage extends ConsumerStatefulWidget {
   const NotesPage({super.key});
@@ -180,15 +213,49 @@ class _NotesViewState extends ConsumerState<_NotesView> {
           borderRadius: BorderRadius.circular(AppRadii.md),
           onTap: () => widget.onSelect(n.id),
           child: Padding(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  n.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        n.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 24,
+                      height: 20,
+                      child: PopupMenuButton<String>(
+                        key: Key('note.menu.${n.id}'),
+                        tooltip: 'Note actions',
+                        padding: EdgeInsets.zero,
+                        iconSize: 16,
+                        color: AppColors.surface,
+                        icon: const Icon(Icons.more_horiz, color: AppColors.textFaint),
+                        onSelected: (v) async {
+                          final repo = ref.read(notesRepoProvider);
+                          if (v == 'pin') {
+                            await ref.read(noteAutosaveProvider).flush();
+                            await repo.upsertNote(n.copyWith(pinned: !n.pinned));
+                          } else if (context.mounted) {
+                            await deleteNoteWithConfirm(context, ref, n);
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          PopupMenuItem(value: 'pin', child: Text(n.pinned ? 'Unpin' : 'Pin to top')),
+                          const PopupMenuItem(
+                            value: 'delete',
+                            child: Text('Delete note', style: TextStyle(color: AppColors.dangerText)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 3),
                 Text(
@@ -364,19 +431,29 @@ class _NoteEditorState extends ConsumerState<_NoteEditor> {
           ),
           child: Row(
             children: [
-              tool('Bold', Icons.format_bold, () => _wrap('**', '**')),
-              tool('Italic', Icons.format_italic, () => _wrap('_', '_')),
-              tool('Heading', Icons.title, () => _linePrefix('## ')),
-              tool('Checklist', Icons.checklist, () => _linePrefix('- [ ] ')),
-              tool('Code', Icons.code, () => _wrap('`', '`')),
-              tool('Link a task', Icons.tag, () => _wrap('#')),
-              const SizedBox(width: 8),
-              Segmented<bool>(
-                options: const {false: 'Write', true: 'Preview'},
-                value: _preview,
-                onChanged: (v) => setState(() => _preview = v),
+              // Formatting scrolls when the window is narrow; actions stay put.
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      tool('Bold', Icons.format_bold, () => _wrap('**', '**')),
+                      tool('Italic', Icons.format_italic, () => _wrap('_', '_')),
+                      tool('Heading', Icons.title, () => _linePrefix('## ')),
+                      tool('Checklist', Icons.checklist, () => _linePrefix('- [ ] ')),
+                      tool('Code', Icons.code, () => _wrap('`', '`')),
+                      tool('Link a task', Icons.tag, () => _wrap('#')),
+                      const SizedBox(width: 8),
+                      Segmented<bool>(
+                        options: const {false: 'Write', true: 'Preview'},
+                        value: _preview,
+                        onChanged: (v) => setState(() => _preview = v),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               Text(
                 _saving ? 'Saving…' : 'Saved',
                 key: const Key('note.saveState'),
@@ -392,7 +469,10 @@ class _NoteEditorState extends ConsumerState<_NoteEditor> {
                 },
                 icon: Icon(_pinned ? Icons.push_pin : Icons.push_pin_outlined),
               ),
-              OutlinedButton(
+              IconButton(
+                tooltip: 'Pin to sticky board',
+                iconSize: 18,
+                color: AppColors.textSecondary,
                 onPressed: () async {
                   final count = (ref.read(stickiesProvider).value ?? const []).length;
                   await ref
@@ -412,13 +492,23 @@ class _NoteEditorState extends ConsumerState<_NoteEditor> {
                         .showSnackBar(const SnackBar(content: Text('Pinned to the sticky board')));
                   }
                 },
-                child: const Text('Pin to sticky board'),
+                icon: const Icon(Icons.sticky_note_2_outlined),
               ),
               IconButton(
+                key: const Key('note.delete'),
                 tooltip: 'Delete note',
                 iconSize: 18,
-                color: AppColors.textSecondary,
-                onPressed: () => ref.read(notesRepoProvider).deleteNote(widget.note.id),
+                color: AppColors.dangerText,
+                onPressed: () => deleteNoteWithConfirm(
+                  context,
+                  ref,
+                  widget.note.copyWith(
+                    title: _title.text,
+                    body: _body.text,
+                    pinned: _pinned,
+                    updatedAt: DateTime.now(),
+                  ),
+                ),
                 icon: const Icon(Icons.delete_outline),
               ),
             ],
@@ -561,10 +651,40 @@ class _StickyBoard extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: Text(
-                s.text,
-                overflow: TextOverflow.fade,
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.35),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      s.text,
+                      overflow: TextOverflow.fade,
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.35),
+                    ),
+                  ),
+                  if (!dragging)
+                    Tooltip(
+                      message: 'Delete sticky',
+                      child: InkWell(
+                        key: Key('sticky.delete.${s.id}'),
+                        customBorder: const CircleBorder(),
+                        onTap: () async {
+                          final repo = ref.read(notesRepoProvider);
+                          final messenger = ScaffoldMessenger.of(context);
+                          await repo.deleteSticky(s.id);
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: const Text('Sticky deleted'),
+                              action: SnackBarAction(label: 'Undo', onPressed: () => repo.upsertSticky(s)),
+                            ),
+                          );
+                        },
+                        child: const Padding(
+                          padding: EdgeInsets.all(2),
+                          child: Icon(Icons.close, size: 16, color: Color(0x991A1D23)),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
             if (s.noteId != null)

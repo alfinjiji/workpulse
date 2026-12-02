@@ -7,6 +7,7 @@ import 'package:workpulse/core/providers.dart';
 import 'package:workpulse/core/router/router.dart';
 import 'package:workpulse/core/router/routes.dart';
 import 'package:workpulse/core/settings_store.dart';
+import 'package:workpulse/features/notes/presentation/notes_controller.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../helpers/pump_app.dart';
@@ -249,6 +250,61 @@ void main() {
       expect(find.text('S3 multipart uploads for videos'), findsWidgets);
     });
 
+    testWidgets('delete asks first, removes the note, and Undo brings it back', (tester) async {
+      final c = await pumpApp(tester, size: const Size(1100, 860));
+      await go(tester, 'notes');
+      Future<List<Note>> notes() async =>
+          (await tester.runAsync(() => c.read(notesRepoProvider).watchNotes().first))!;
+      final before = await notes();
+      final first = sortNotes(before).first;
+
+      // Typing then deleting must not let autosave write the note back.
+      await tester.enterText(find.byKey(const Key('note.title')), 'About to go');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('note.delete')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect((await notes()).length, before.length);
+
+      await tester.tap(find.byKey(const Key('note.delete')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('note.confirmDelete')));
+      await tester.pumpAndSettle();
+      expect((await notes()).any((n) => n.id == first.id), isFalse);
+      expect(find.text('Note deleted'), findsOneWidget);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect((await notes()).firstWhere((n) => n.id == first.id).title, 'About to go');
+
+      // The list's ⋯ menu deletes too.
+      final other = before.firstWhere((n) => n.id != first.id);
+      await tester.tap(find.byKey(Key('note.menu.${other.id}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete note').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('note.confirmDelete')));
+      await tester.pumpAndSettle();
+      expect((await notes()).any((n) => n.id == other.id), isFalse);
+    });
+
+    testWidgets('a sticky can be deleted from its card', (tester) async {
+      final c = await pumpApp(tester);
+      await go(tester, 'notes');
+      await tester.tap(find.text('Sticky board'));
+      await tester.pumpAndSettle();
+      final stickies = (await tester.runAsync(() => c.read(notesRepoProvider).watchStickies().first))!;
+      final s = stickies.first;
+      await tester.tap(find.byKey(Key('sticky.delete.${s.id}')));
+      await tester.pump(const Duration(milliseconds: 400)); // double-tap-to-edit window
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pumpAndSettle();
+      final after = (await tester.runAsync(() => c.read(notesRepoProvider).watchStickies().first))!;
+      expect(after.any((x) => x.id == s.id), isFalse);
+      expect(find.text('Sticky deleted'), findsOneWidget);
+    });
+
     testWidgets('toolbar inserts Markdown; Preview renders it', (tester) async {
       await pumpApp(tester);
       await go(tester, 'notes');
@@ -267,7 +323,7 @@ void main() {
     testWidgets('Pin to sticky board, then edit a sticky and reorder by drag', (tester) async {
       final c = await pumpApp(tester);
       await go(tester, 'notes');
-      await tester.tap(find.text('Pin to sticky board'));
+      await tester.tap(find.byTooltip('Pin to sticky board'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Sticky board'));
       await tester.pumpAndSettle();

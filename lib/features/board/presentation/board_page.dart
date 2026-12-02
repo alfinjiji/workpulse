@@ -85,6 +85,13 @@ class _BoardViewState extends ConsumerState<_BoardView> {
   bool _refreshing = false;
   bool _showAllDone = false;
   String? _hoverColumn;
+  final _hScroll = ScrollController();
+
+  @override
+  void dispose() {
+    _hScroll.dispose();
+    super.dispose();
+  }
 
   Board get board => widget.board;
 
@@ -163,17 +170,23 @@ class _BoardViewState extends ConsumerState<_BoardView> {
         Expanded(
           child: LayoutBuilder(
             builder: (context, c) {
-              const gap = 16.0;
+              const gap = 14.0;
+              const pad = 24.0;
               final n = board.columns.length;
-              final colWidth = math.max(250.0, (c.maxWidth - 48 - gap * (n - 1)) / n);
-              return Scrollbar(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SingleChildScrollView(
+              final colWidth = math.max(272.0, (c.maxWidth - pad * 2 - gap * (n - 1)) / n);
+              // Lanes fill the height; each lane scrolls its own cards.
+              final laneHeight = math.max(320.0, c.maxHeight - 20 - 34);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Scrollbar(
+                      controller: _hScroll,
+                      thumbVisibility: colWidth * n + gap * (n - 1) + pad * 2 > c.maxWidth,
+                      child: SingleChildScrollView(
+                        controller: _hScroll,
                         scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.fromLTRB(pad, 20, pad, 0),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -181,6 +194,7 @@ class _BoardViewState extends ConsumerState<_BoardView> {
                               if (i > 0) const SizedBox(width: gap),
                               SizedBox(
                                 width: colWidth,
+                                height: laneHeight,
                                 child: _column(
                                   col,
                                   visible.where((x) => x.statusOptionId == col.id).toList(),
@@ -191,14 +205,16 @@ class _BoardViewState extends ConsumerState<_BoardView> {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 16),
-                      const Text(
-                        'Drag a card to another column to move it on GitHub.',
-                        style: TextStyle(fontSize: 12, color: AppColors.textFaint),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(pad, 10, pad, 10),
+                    child: Text(
+                      'Drag a card to another column to move it on GitHub.',
+                      style: TextStyle(fontSize: 12, color: AppColors.textFaint),
+                    ),
+                  ),
+                ],
               );
             },
           ),
@@ -211,74 +227,113 @@ class _BoardViewState extends ConsumerState<_BoardView> {
     final projects = ref.watch(projectsProvider).value ?? const <Project>[];
     final synced = board.syncedAt;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 14),
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.border)),
       ),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        runSpacing: 12,
-        spacing: 16,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+          // Title + board switcher on the left, sync and actions on the right.
+          Row(
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(widget.project?.name ?? board.repo.name, style: AppText.pageTitle),
-                  const SizedBox(width: 10),
-                  PopupMenuButton<String>(
-                    tooltip: 'Switch board',
-                    color: AppColors.surface,
-                    onSelected: (id) => ref.read(selectedProjectProvider.notifier).select(id),
-                    itemBuilder: (_) => [
-                      for (final p in projects)
-                        CheckedPopupMenuItem(
-                          value: p.id,
-                          checked: p.id == board.projectId,
-                          child: Text(
-                            '${p.boardTitle ?? p.name}  ·  ${p.name}',
-                            style: const TextStyle(fontSize: 13),
-                          ),
+              Flexible(
+                child: Text(
+                  widget.project?.name ?? board.repo.name,
+                  style: AppText.pageTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Flexible(
+                child: PopupMenuButton<String>(
+                  tooltip: 'Switch board',
+                  color: AppColors.surface,
+                  onSelected: (id) => ref.read(selectedProjectProvider.notifier).select(id),
+                  itemBuilder: (_) => [
+                    for (final p in projects)
+                      CheckedPopupMenuItem(
+                        value: p.id,
+                        checked: p.id == board.projectId,
+                        child: Text(
+                          '${p.boardTitle ?? p.name}  ·  ${p.name}',
+                          style: const TextStyle(fontSize: 13),
                         ),
-                    ],
-                    child: Container(
-                      height: 28,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(7),
-                        border: Border.all(color: AppColors.borderStrong),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
+                  ],
+                  child: Container(
+                    height: 28,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(7),
+                      border: Border.all(color: AppColors.borderStrong),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
                             '${board.title} · Projects v2',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w500,
                               color: AppColors.textBody,
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          const Icon(Icons.expand_more, size: 14, color: AppColors.textBody),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: 6),
+                        const Icon(Icons.expand_more, size: 14, color: AppColors.textBody),
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
-              const SizedBox(height: 4),
+              const Spacer(),
+              const SizedBox(width: 16),
+              const StatusDot(AppColors.success),
+              const SizedBox(width: 6),
               Text(
-                'github.com/${board.repo.fullName}',
-                style: AppText.mono.copyWith(color: AppColors.textMuted),
+                synced == null ? 'Not synced yet' : 'Synced ${formatRelative(synced)}',
+                style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+              ),
+              const SizedBox(width: 10),
+              Tooltip(
+                message: 'Refresh from GitHub',
+                child: _IconBox(
+                  onPressed: _refreshing
+                      ? null
+                      : () async {
+                          setState(() => _refreshing = true);
+                          final f = await ref.read(boardActionsProvider).refresh(board.projectId);
+                          if (mounted) setState(() => _refreshing = false);
+                          await _report(f);
+                        },
+                  child: _refreshing
+                      ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.refresh, size: 16),
+                ),
+              ),
+              const SizedBox(width: 10),
+              FilledButton.icon(
+                onPressed: _newTask,
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('New task'),
               ),
             ],
           ),
+          const SizedBox(height: 2),
+          Text(
+            'github.com/${board.repo.fullName}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.mono.copyWith(color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 12),
+          // Filters on their own row so they never collide with the title.
           Wrap(
             spacing: 10,
             runSpacing: 10,
@@ -286,6 +341,7 @@ class _BoardViewState extends ConsumerState<_BoardView> {
             children: [
               SearchField(
                 hint: 'Filter tasks, #number, label',
+                width: 280,
                 onChanged: ref.read(boardFilterProvider.notifier).setQuery,
               ),
               _FilterButton(
@@ -308,38 +364,6 @@ class _BoardViewState extends ConsumerState<_BoardView> {
                     onPressed: () {},
                   ),
                 ),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const StatusDot(AppColors.success),
-                  const SizedBox(width: 6),
-                  Text(
-                    synced == null ? 'Not synced yet' : 'Synced ${formatRelative(synced)}',
-                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                  ),
-                ],
-              ),
-              Tooltip(
-                message: 'Refresh from GitHub',
-                child: _IconBox(
-                  onPressed: _refreshing
-                      ? null
-                      : () async {
-                          setState(() => _refreshing = true);
-                          final f = await ref.read(boardActionsProvider).refresh(board.projectId);
-                          if (mounted) setState(() => _refreshing = false);
-                          await _report(f);
-                        },
-                  child: _refreshing
-                      ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.refresh, size: 16),
-                ),
-              ),
-              FilledButton.icon(
-                onPressed: _newTask,
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('New task'),
               ),
             ],
           ),
@@ -365,83 +389,115 @@ class _BoardViewState extends ConsumerState<_BoardView> {
         // A failed move is shown on the card itself (with Retry), not as a toast.
         await actions.move(board.projectId, d.data, col.id);
       },
-      builder: (context, candidates, _) => Semantics(
-        label: '${col.name} column, ${items.length} cards',
-        container: true,
-        child: Container(
-          key: Key('column.${col.id}'),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: AppColors.column,
-            borderRadius: BorderRadius.circular(AppRadii.xl),
-            border: Border.all(
-              color: hovering && candidates.isNotEmpty ? AppColors.accent : AppColors.border,
+      builder: (context, candidates, _) {
+        final accent = columnColor(col.color);
+        final dropping = hovering && candidates.isNotEmpty;
+        return Semantics(
+          label: '${col.name} column, ${items.length} cards',
+          container: true,
+          child: Container(
+            key: Key('column.${col.id}'),
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: dropping ? AppColors.accentBg : AppColors.lane,
+              borderRadius: BorderRadius.circular(AppRadii.xl),
+              border: Border.all(color: dropping ? AppColors.accent : AppColors.borderInput),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Coloured strip marks each lane, like a Kanban column header.
+                Container(height: 3, color: accent),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+                  decoration: const BoxDecoration(
+                    border: Border(bottom: BorderSide(color: AppColors.borderStrong)),
+                  ),
+                  child: Row(
+                    children: [
+                      StatusDot(accent),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          col.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.borderStrong),
+                        ),
+                        child: Text(
+                          '${items.length}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      if (!isDone)
+                        Tooltip(
+                          message: 'Add task to ${col.name}',
+                          child: _IconBox(
+                            size: 26,
+                            onPressed: () => _newTask(col.id),
+                            child: const Icon(Icons.add, size: 14),
+                          ),
+                        )
+                      else
+                        const SizedBox(height: 26),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final item in shown) ...[
+                          const SizedBox(height: 10),
+                          _draggable(item, actions, dimmed: isDone),
+                        ],
+                        if (collapsed) ...[
+                          const SizedBox(height: 10),
+                          OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: Colors.transparent,
+                              minimumSize: const Size.fromHeight(34),
+                              foregroundColor: AppColors.textMuted,
+                              textStyle: const TextStyle(fontSize: 12),
+                            ),
+                            onPressed: () => setState(() => _showAllDone = true),
+                            child: Text('Show ${items.length - 2} more'),
+                          ),
+                        ],
+                        if (items.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 24),
+                            child: Text(
+                              'No cards',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 12, color: AppColors.textFaint),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4, 2, 0, 4),
-                child: Row(
-                  children: [
-                    StatusDot(columnColor(col.color)),
-                    const SizedBox(width: 8),
-                    Text(col.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    const SizedBox(width: 8),
-                    Text(
-                      '${items.length}',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.textFaint,
-                      ),
-                    ),
-                    const Spacer(),
-                    if (!isDone)
-                      Tooltip(
-                        message: 'Add task to ${col.name}',
-                        child: _IconBox(
-                          size: 26,
-                          onPressed: () => _newTask(col.id),
-                          child: const Icon(Icons.add, size: 14),
-                        ),
-                      )
-                    else
-                      const SizedBox(height: 26),
-                  ],
-                ),
-              ),
-              for (final item in shown) ...[
-                const SizedBox(height: 10),
-                _draggable(item, actions, dimmed: isDone),
-              ],
-              if (collapsed) ...[
-                const SizedBox(height: 10),
-                OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: Colors.transparent,
-                    minimumSize: const Size.fromHeight(34),
-                    foregroundColor: AppColors.textMuted,
-                    textStyle: const TextStyle(fontSize: 12),
-                  ),
-                  onPressed: () => setState(() => _showAllDone = true),
-                  child: Text('Show ${items.length - 2} more'),
-                ),
-              ],
-              if (items.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Text(
-                    'No cards',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: AppColors.textFaint),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
+        );
+      },
     );
   }
 
