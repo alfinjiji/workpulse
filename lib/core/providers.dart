@@ -521,17 +521,31 @@ final resourcesProvider = StreamProvider<ResourceSnapshot>(
 );
 
 /// The newest release above the running version: checked at startup, then
-/// daily (real updater only; the fake never re-checks).
-final latestReleaseProvider = FutureProvider<Release?>((ref) {
+/// daily, or after 30 minutes when a check fails (real updater only; the
+/// fake never re-checks).
+final latestReleaseProvider = FutureProvider<Release?>((ref) async {
   final updater = ref.watch(updaterProvider);
   // Re-check after signing in or out: the token decides what GitHub shows.
   ref.watch(accountProvider.select((a) => a.value?.login));
-  if (updater is GitHubUpdater) {
-    final timer = Timer(ref.watch(updateCheckIntervalProvider), ref.invalidateSelf);
+  final prerelease = ref.watch(appSettingsProvider.select((s) => s.includePrereleases));
+  final real = updater is GitHubUpdater;
+  final interval = ref.watch(updateCheckIntervalProvider);
+  void recheckIn(Duration d) {
+    if (!real) return;
+    final timer = Timer(d, ref.invalidateSelf);
     ref.onDispose(timer.cancel);
   }
-  return updater.latest(prerelease: ref.watch(appSettingsProvider.select((s) => s.includePrereleases)));
-  // No automatic retry: the daily check and "Try again" cover a failed check.
+
+  try {
+    final r = await updater.latest(prerelease: prerelease);
+    recheckIn(interval);
+    return r;
+  } catch (_) {
+    // A failed check would otherwise hide an update until tomorrow.
+    recheckIn(interval < const Duration(minutes: 30) ? interval : const Duration(minutes: 30));
+    rethrow;
+  }
+  // No automatic retry: the re-check timer and "Try again" cover a failed check.
 }, retry: (_, _) => null);
 
 /// The project whose board (and vault tab, terminal, …) is in focus.

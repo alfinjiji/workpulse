@@ -22,7 +22,10 @@ class GoogleAuth {
     required SecureStore store,
     required Future<void> Function(Uri) openBrowser,
   }) : _id = ClientId(clientId, clientSecret.isEmpty ? null : clientSecret),
-       _http = http,
+       // googleapis_auth closes the base client when its auth client is
+       // closed (on reconnect and disconnect). The base is the app-wide
+       // client GitHub and the updater also use, so it must stay open.
+       _http = _KeepOpen(http),
        _store = store,
        _open = openBrowser;
 
@@ -111,4 +114,17 @@ class GoogleAuth {
   }
 
   Future<void> _save(AccessCredentials c) => _store.write(SecureKeys.googleToken, jsonEncode(c.toJson()));
+}
+
+/// Forwards requests to [_inner] but ignores [close], so closing an auth
+/// client built on it cannot close the shared app client.
+class _KeepOpen extends http.BaseClient {
+  _KeepOpen(this._inner);
+  final http.Client _inner;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) => _inner.send(request);
+
+  @override
+  void close() {}
 }
