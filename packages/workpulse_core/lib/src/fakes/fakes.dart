@@ -522,8 +522,10 @@ class FakeProjectSwitcher implements ProjectSwitcher {
   Future<AppResult<void>> stopActive() async {
     final s = _state.value;
     if (s is! SwitchActive) return const Ok(null);
+    final total = (await compose.engine.watchProject(s.project.composeProject).first).length;
+    _state.value = SwitchStopping(from: s.project, total: total);
     final r = await compose.down(s.project);
-    if (r.isOk) _state.value = const SwitchIdle();
+    _state.value = r.isOk ? const SwitchIdle() : SwitchFailed(project: s.project, failure: r.errorOrNull!);
     return r;
   }
 }

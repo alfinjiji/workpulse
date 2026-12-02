@@ -68,7 +68,7 @@ class ProjectSwitchService implements ProjectSwitcher {
   Future<AppResult<void>> stopActive() => _serial(() async {
     final owner = _owner;
     if (owner == null) return const Ok(null);
-    final down = await _compose.down(owner);
+    final down = await _down(owner);
     if (down case Err(:final error)) {
       _state.value = SwitchFailed(project: owner, failure: error);
       return down;
@@ -136,6 +136,29 @@ class ProjectSwitchService implements ProjectSwitcher {
     return const Ok(null);
   });
 
+  /// `docker compose down` on [from], reporting how many of its containers
+  /// have stopped as [SwitchStopping] while it runs.
+  Future<AppResult<void>> _down(Project from, {Project? to}) async {
+    _state.value = SwitchStopping(from: from, to: to);
+    var total = 0;
+    final progress = _engine.watchProject(from.composeProject).listen((cs) {
+      if (_state.value is! SwitchStopping) return;
+      // `down` removes containers, so the list shrinks; the first read is the total.
+      if (cs.length > total) total = cs.length;
+      _state.value = SwitchStopping(
+        from: from,
+        to: to,
+        done: total - cs.where((c) => c.isRunning).length,
+        total: total,
+      );
+    });
+    try {
+      return await _compose.down(from);
+    } finally {
+      await progress.cancel();
+    }
+  }
+
   Future<AppResult<void>> _serial(Future<AppResult<void>> Function() run) {
     if (_inFlight != null) return Future.value(const Err(ConflictFailure('A switch is already running')));
     final f = run();
@@ -152,8 +175,7 @@ class ProjectSwitchService implements ProjectSwitcher {
     await _store.write(switchKey, jsonEncode({'from': from?.id, 'to': next.id}));
 
     if (from != null && from != next) {
-      _state.value = SwitchStopping(from: from, to: next);
-      final down = await _compose.down(from);
+      final down = await _down(from, to: next);
       if (down case Err(:final error)) {
         await _store.delete(switchKey);
         _state.value = SwitchFailed(project: from, failure: error);

@@ -176,10 +176,15 @@ final class SwitchIdle extends SwitchState {
   const SwitchIdle();
 }
 
+/// [from] is going down: to start [to], or on its own (Down) when [to] is null.
 final class SwitchStopping extends SwitchState {
-  const SwitchStopping({required this.from, required this.to});
+  const SwitchStopping({required this.from, this.to, this.done = 0, this.total = 0});
   final Project from;
-  final Project to;
+  final Project? to;
+
+  /// Containers of [from] no longer running, out of [total] (0 = not known yet).
+  final int done;
+  final int total;
 }
 
 final class SwitchStarting extends SwitchState {

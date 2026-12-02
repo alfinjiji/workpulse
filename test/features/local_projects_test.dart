@@ -1,5 +1,6 @@
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:workpulse_core/workpulse_core.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:workpulse/core/providers.dart';
 import 'package:workpulse/core/router/router.dart';
 import 'package:workpulse/core/router/routes.dart';
@@ -166,6 +167,43 @@ void main() {
       expect(find.text('3/3 containers running'), findsOneWidget);
       await scrollTo(tester, find.text('~/work/lula-core-be · 0 services'));
     });
+  });
+
+  testWidgets('Down shows progress while it runs, then says it is done', (tester) async {
+    final engine = FakeDockerEngine();
+    final compose = FakeComposeRunner(engine, latency: const Duration(seconds: 1));
+    await pumpApp(
+      tester,
+      overrides: [
+        dockerEngineProvider.overrideWithValue(engine),
+        projectSwitcherProvider.overrideWithValue(FakeProjectSwitcher(compose, active: Seed.nestofar)),
+      ],
+    );
+    await openLocal(tester);
+    await tester.tap(find.byKey(const Key('local.down')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Taking down…'), findsOneWidget);
+    expect(inActive(find.text('STOPPING 0/4')), findsOneWidget);
+    expect(inActive(find.byType(LinearProgressIndicator)), findsOneWidget);
+    final restart = tester.widget<OutlinedButton>(find.byKey(const Key('local.restartAll')));
+    expect(restart.onPressed, isNull, reason: 'other actions wait while Down runs');
+
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('nestofar is down · 4 containers removed'), findsOneWidget);
+    expect(find.text('No project is running. Start one below.'), findsOneWidget);
+    expect(find.text('Taking down…'), findsNothing);
+  });
+
+  testWidgets('Stop keeps the containers and says so', (tester) async {
+    await pumpApp(tester);
+    await openLocal(tester);
+    await tester.tap(find.byKey(const Key('local.stop')));
+    await tester.pumpAndSettle();
+    expect(find.text('Stopped 4 containers of nestofar; they are kept'), findsOneWidget);
+    expect(find.text('0/4 containers running'), findsOneWidget);
   });
 
   testWidgets('Logs opens the container log', (tester) async {
