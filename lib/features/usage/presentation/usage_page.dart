@@ -42,13 +42,12 @@ class _UsagePageState extends ConsumerState<UsagePage> {
     final engine = ref.read(dockerEngineProvider);
     final state = ref.watch(switchStateProvider).value;
     final running = state is SwitchActive ? state.project : null;
-    final containers =
-        running == null
-              ? const <ContainerInfo>[]
-              : (ref.watch(containersProvider(running.composeProject)).value ?? const <ContainerInfo>[])
-                    .where((c) => c.isRunning)
-                    .toList()
-          ..sort((a, b) => b.memoryBytes.compareTo(a.memoryBytes));
+    // Built in two steps on purpose: a cascade `..sort` after the ternary
+    // would sort the const empty list when nothing runs, and throw.
+    final containers = <ContainerInfo>[
+      if (running != null)
+        ...?ref.watch(containersProvider(running.composeProject)).value?.where((c) => c.isRunning),
+    ]..sort((a, b) => b.memoryBytes.compareTo(a.memoryBytes));
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 24),
@@ -245,6 +244,9 @@ class _Card extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A failed reading can report 0 or negative numbers; never let the bar's
+    // `clamp(1, total)` see an upper bound below its lower one.
+    final total = this.total < 1 ? 1 : this.total;
     final free = (total - docker - other).clamp(0, total);
     Widget legend(Color c, String label, int bytes, {String? detail}) => Padding(
       padding: const EdgeInsets.only(top: 10),

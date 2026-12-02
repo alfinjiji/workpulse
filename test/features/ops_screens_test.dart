@@ -117,6 +117,22 @@ void main() {
       expect(find.text('Clean up safe items · 0 B'), findsOneWidget);
     });
 
+    testWidgets('opens with no project running (regression: grey screen)', (tester) async {
+      final engine = FakeDockerEngine(running: const {});
+      await pumpApp(
+        tester,
+        overrides: [
+          projectSwitcherProvider.overrideWithValue(FakeProjectSwitcher(FakeComposeRunner(engine))),
+        ],
+      );
+      await tester.tap(find.byKey(const Key('sidebar.resources')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('RAM and storage'), findsOneWidget);
+      expect(find.text('Docker'), findsWidgets);
+      expect(find.text('Docker disk usage'), findsOneWidget);
+    });
+
     testWidgets('volumes are reviewed one by one; in-use ones are kept', (tester) async {
       await pumpApp(tester);
       await tester.tap(find.byKey(const Key('sidebar.resources')));
