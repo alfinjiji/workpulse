@@ -33,6 +33,13 @@ class NoteAutosave {
     _timer = Timer(_ref.read(autosaveDelayProvider), () => flush().then((_) => saved()));
   }
 
+  /// Drops a pending save for [noteId] so a deleted note is not written back.
+  void discard(String noteId) {
+    if (_pending?.id != noteId) return;
+    _timer?.cancel();
+    _pending = null;
+  }
+
   Future<void> flush() async {
     _timer?.cancel();
     final n = _pending;

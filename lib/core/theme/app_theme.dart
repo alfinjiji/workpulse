@@ -9,6 +9,9 @@ abstract final class AppColors {
   static const background = Color(0xFF0E1116);
   static const input = Color(0xFF10151C);
   static const column = Color(0xFF121720);
+
+  /// Kanban lane: a step lighter than the page so columns read as separate.
+  static const lane = Color(0xFF141A23);
   static const surface = Color(0xFF151A21);
   static const card = Color(0xFF181E27);
   static const navActive = Color(0xFF1A2333);

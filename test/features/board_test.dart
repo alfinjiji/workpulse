@@ -113,6 +113,8 @@ void main() {
 
   testWidgets('Convert to issue turns a draft into a numbered issue', (tester) async {
     await pumpApp(tester);
+    await tester.ensureVisible(find.text('Convert to issue')); // lanes scroll on their own
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Convert to issue'));
     await tester.pumpAndSettle();
     expect(find.text('Convert to issue'), findsNothing);
