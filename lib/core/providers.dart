@@ -502,6 +502,11 @@ final containersProvider = StreamProvider.family<List<ContainerInfo>, String>(
   (ref, project) => ref.watch(dockerEngineProvider).watchProject(project),
 );
 
+/// Stopped containers of every compose project (linked or not), live.
+final stoppedContainersProvider = StreamProvider<List<ContainerInfo>>(
+  (ref) => ref.watch(dockerEngineProvider).watchStopped(),
+);
+
 final serversProvider = StreamProvider<List<ServerProfile>>(
   (ref) => ref.watch(serverRepoProvider).watchServers(),
 );

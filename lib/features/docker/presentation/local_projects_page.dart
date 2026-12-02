@@ -16,6 +16,7 @@ import '../../terminal/presentation/terminal_controller.dart';
 import 'container_role_icon.dart';
 import 'local_projects_controller.dart';
 import 'logs_dialog.dart';
+import 'remove_containers_dialog.dart';
 import 'workspace_roots_dialog.dart';
 
 /// Local Docker Compose projects. One runs at a time.
@@ -152,6 +153,7 @@ class LocalProjectsPage extends ConsumerWidget {
             children: [for (final p in others) _ProjectCard(project: p, disabled: busy)],
           ),
         ),
+        _StoppedContainers(activeProject: focus?.composeProject),
         const _ComposeLogPanel(),
         if (unlinked.isNotEmpty) ...[
           const Padding(
@@ -577,6 +579,13 @@ class _ContainerTable extends ConsumerWidget {
                             builder: (_) => LogsDialog(container: c),
                           ),
                         ),
+                        if (c.isStopped)
+                          _SmallButton(
+                            key: Key('container.${c.id}.remove'),
+                            icon: Icons.delete_outline,
+                            label: 'Remove',
+                            onPressed: () => _confirmAndRemove(context, ref, [c], activeProject: c.project),
+                          ),
                       ],
                     ),
                   ),
@@ -669,8 +678,190 @@ class _ProjectCard extends ConsumerWidget {
   }
 }
 
+/// Confirms, then `docker rm`s [containers] and reports how it went.
+Future<void> _confirmAndRemove(
+  BuildContext context,
+  WidgetRef ref,
+  List<ContainerInfo> containers, {
+  required String? activeProject,
+}) async {
+  if (!await confirmRemoveContainers(context, containers: containers, activeProject: activeProject)) return;
+  final r = await removeContainers(ref, containers);
+  if (!context.mounted) return;
+  final n = containers.length;
+  final what = n == 1 ? containers.single.name : '$n containers';
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(switch (r.failure) {
+        null => 'Removed $what',
+        final f when r.removed == 0 => 'Could not remove $what: ${f.message}',
+        final f => 'Removed ${r.removed} of $n. ${f.message}',
+      }),
+    ),
+  );
+}
+
+/// Exited, dead and never-started containers of every compose project, with
+/// per-row Logs / Remove and a Remove all.
+class _StoppedContainers extends ConsumerStatefulWidget {
+  const _StoppedContainers({required this.activeProject});
+
+  /// Compose project name of the running project, to warn before removing its containers.
+  final String? activeProject;
+
+  @override
+  ConsumerState<_StoppedContainers> createState() => _StoppedContainersState();
+}
+
+class _StoppedContainersState extends ConsumerState<_StoppedContainers> {
+  bool _removingAll = false;
+
+  Future<void> _removeAll(List<ContainerInfo> all) async {
+    setState(() => _removingAll = true);
+    try {
+      await _confirmAndRemove(context, ref, all, activeProject: widget.activeProject);
+    } finally {
+      if (mounted) setState(() => _removingAll = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stopped = ref.watch(stoppedContainersProvider).value ?? const <ContainerInfo>[];
+    if (stopped.isEmpty) return const SizedBox.shrink();
+    final byProject = <String, List<ContainerInfo>>{};
+    for (final c in stopped) {
+      (byProject[c.project] ??= []).add(c);
+    }
+
+    return Padding(
+      key: const Key('local.stopped'),
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text('STOPPED CONTAINERS · ${stopped.length}', style: AppText.overline)),
+              OutlinedButton.icon(
+                key: const Key('stopped.removeAll'),
+                onPressed: _removingAll ? null : () => _removeAll(stopped),
+                icon: _removingAll
+                    ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.delete_sweep_outlined, size: 16),
+                label: Text(_removingAll ? 'Removing…' : 'Remove all'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Left behind by Stop, a failed start, or a one-off command. `docker rm` keeps their volumes.',
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            decoration: BoxDecoration(
+              color: AppColors.column,
+              border: Border.all(color: AppColors.border),
+              borderRadius: BorderRadius.circular(AppRadii.xl),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, MapEntry(key: project, value: list)) in byProject.entries.indexed) ...[
+                  if (i > 0) const Divider(),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, bottom: 4),
+                    child: Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          project.isEmpty ? 'No project' : project,
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                        ),
+                        if (project == widget.activeProject)
+                          const StatusPill(
+                            label: 'RUNNING PROJECT',
+                            fg: AppColors.successText,
+                            bg: AppColors.successBg,
+                          ),
+                      ],
+                    ),
+                  ),
+                  for (final c in list) _StoppedRow(container: c, activeProject: widget.activeProject),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StoppedRow extends ConsumerWidget {
+  const _StoppedRow({required this.container, required this.activeProject});
+
+  final ContainerInfo container;
+  final String? activeProject;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = container;
+    return Padding(
+      key: Key('stopped.${c.id}'),
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Icon(containerRoleIcon(ContainerRole.of(c)), size: 16, color: AppColors.textMuted),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              c.name,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.mono.copyWith(fontSize: 13, color: AppColors.text),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(
+              '${c.image} · ${c.state.name}',
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
+          ),
+          const SizedBox(width: 8),
+          PopupMenuButton<VoidCallback>(
+            key: Key('stopped.${c.id}.menu'),
+            tooltip: 'Actions for ${c.name}',
+            color: AppColors.surface,
+            icon: const Icon(Icons.more_vert, size: 18, color: AppColors.textSecondary),
+            onSelected: (run) => run(),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => LogsDialog(container: c),
+                ),
+                child: const Text('Logs', style: TextStyle(fontSize: 13)),
+              ),
+              PopupMenuItem(
+                key: Key('stopped.${c.id}.remove'),
+                value: () => _confirmAndRemove(context, ref, [c], activeProject: activeProject),
+                child: const Text('Remove', style: TextStyle(fontSize: 13, color: AppColors.dangerText)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SmallButton extends StatelessWidget {
-  const _SmallButton({required this.icon, required this.label, required this.onPressed});
+  const _SmallButton({super.key, required this.icon, required this.label, required this.onPressed});
 
   final IconData icon;
   final String label;

@@ -43,6 +43,10 @@ class ContainerInfo {
 
   bool get isRunning => state == ContainerState.running;
 
+  /// Not running and not about to: `docker rm` can remove it as it is.
+  bool get isStopped =>
+      state == ContainerState.exited || state == ContainerState.dead || state == ContainerState.created;
+
   ContainerInfo copyWith({ContainerState? state, ContainerHealth? health, DateTime? startedAt}) =>
       ContainerInfo(
         id: id,

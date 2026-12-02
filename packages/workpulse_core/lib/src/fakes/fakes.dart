@@ -247,32 +247,43 @@ class FakeDockerEngine implements DockerEngine {
       for (final p in Seed.projects)
         if (running.contains(p.id)) p.composeProject,
     });
+    _syncStopped();
   }
 
   final Duration latency;
   final _containers = <String, ValueStream<List<ContainerInfo>>>{};
   late final ValueStream<Set<String>> _running;
+  final _stopped = ValueStream<List<ContainerInfo>>(const []);
   final _events = StreamController<DockerEvent>.broadcast();
 
   ValueStream<List<ContainerInfo>> _project(String name) =>
       _containers.putIfAbsent(name, () => ValueStream(const []));
 
+  /// Every write to a project's containers goes through here, so
+  /// [watchStopped] stays in step.
+  void _set(String project, List<ContainerInfo> containers) {
+    _project(project).value = containers;
+    _syncStopped();
+  }
+
+  void _syncStopped() =>
+      _stopped.value = [for (final list in _containers.values) ...list.value.where((c) => c.isStopped)];
+
   /// Used by [FakeComposeRunner] to bring a whole stack up or down.
   void setProjectRunning(String project, bool running) {
-    final c = _project(project);
-    c.value = [
-      for (final x in c.value)
+    _set(project, [
+      for (final x in _project(project).value)
         x.copyWith(
           state: running ? ContainerState.running : ContainerState.exited,
           health: running ? ContainerHealth.healthy : ContainerHealth.none,
           startedAt: running ? DateTime.now() : null,
         ),
-    ];
+    ]);
     _running.value = {..._running.value.where((p) => p != project), if (running) project};
   }
 
   /// Replaces the containers of [project] (tests).
-  void seed(String project, List<ContainerInfo> containers) => _project(project).value = containers;
+  void seed(String project, List<ContainerInfo> containers) => _set(project, containers);
 
   /// Simulates a container event (tests and demo).
   void emit(DockerEvent event) => _events.add(event);
@@ -356,9 +367,9 @@ class FakeDockerEngine implements DockerEngine {
       final list = entry.value.value;
       if (list.any((c) => c.id == containerId)) {
         await Future<void>.delayed(latency);
-        entry.value.value = [
+        _set(entry.key, [
           for (final c in list) c.id == containerId ? c.copyWith(state: state, startedAt: DateTime.now()) : c,
-        ];
+        ]);
         final up = entry.value.value.any((c) => c.isRunning);
         _running.value = {..._running.value.where((p) => p != entry.key), if (up) entry.key};
         return const Ok(null);
@@ -372,6 +383,22 @@ class FakeDockerEngine implements DockerEngine {
 
   @override
   Future<AppResult<void>> stop(String containerId) => _setState(containerId, ContainerState.exited);
+
+  @override
+  Stream<List<ContainerInfo>> watchStopped() => _stopped.stream;
+
+  @override
+  Future<AppResult<void>> remove(String containerId) async {
+    for (final entry in _containers.entries) {
+      final c = entry.value.value.where((c) => c.id == containerId).firstOrNull;
+      if (c == null) continue;
+      await Future<void>.delayed(latency);
+      if (!c.isStopped) return Err(DockerFailure('${c.name} is running; stop it first'));
+      _set(entry.key, [...entry.value.value.where((x) => x.id != containerId)]);
+      return const Ok(null);
+    }
+    return const Err(NotFoundFailure('No such container'));
+  }
 
   @override
   Stream<String> logs(String containerId, {int tail = 200}) => Stream.fromIterable([

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:workpulse/core/providers.dart';
 import 'package:workpulse/core/router/router.dart';
 import 'package:workpulse/core/router/routes.dart';
 import 'package:workpulse/features/docker/presentation/switch_warning_dialog.dart';
@@ -14,6 +15,15 @@ void main() {
   }
 
   Finder inActive(Finder f) => find.descendant(of: find.byKey(const Key('local.active')), matching: f);
+
+  /// The page is a lazy ListView: scroll so [f] is built and on screen.
+  Future<void> scrollTo(WidgetTester tester, Finder f, {double by = 300}) async {
+    await tester.scrollUntilVisible(f, by, scrollable: find.byType(Scrollable).last);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> scrollToTop(WidgetTester tester) =>
+      scrollTo(tester, find.byKey(const Key('local.active')), by: -300);
 
   testWidgets('shows the active project with containers, roles and actions', (tester) async {
     await pumpApp(tester);
@@ -72,6 +82,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
+    await scrollToTop(tester);
     expect(inActive(find.text('nestofar')), findsOneWidget);
     expect(find.text('4/4 running'), findsOneWidget);
   });
@@ -90,6 +101,71 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Switch to nestofar?'), findsNothing);
     expect(inActive(find.text('ACTIVE')), findsOneWidget);
+  });
+
+  group('stopped containers', () {
+    Finder stopped(String id) => find.byKey(Key('stopped.$id'));
+
+    testWidgets('lists every compose project; the menu removes one after confirming', (tester) async {
+      await pumpApp(tester);
+      await openLocal(tester);
+      await scrollTo(tester, find.byKey(const Key('stopped.core-be-redis.menu')));
+      expect(find.text('STOPPED CONTAINERS · 8'), findsOneWidget); // core-be 5 + expense-tracker 3
+      expect(stopped('core-be-redis'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('stopped.core-be-redis.menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('stopped.core-be-redis.remove')));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Remove core-be-redis-1?'), findsOneWidget);
+      expect(find.textContaining('Volumes are kept'), findsOneWidget);
+      expect(find.byKey(const Key('remove.activeWarning')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('remove.confirm')));
+      await tester.pumpAndSettle();
+      expect(stopped('core-be-redis'), findsNothing);
+      expect(find.text('Removed core-be-redis-1'), findsOneWidget);
+      expect(find.text('STOPPED CONTAINERS · 7'), findsOneWidget);
+    });
+
+    testWidgets('cancelling keeps the container', (tester) async {
+      await pumpApp(tester);
+      await openLocal(tester);
+      await scrollTo(tester, find.byKey(const Key('stopped.core-be-api.menu')));
+      await tester.tap(find.byKey(const Key('stopped.core-be-api.menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('stopped.core-be-api.remove')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(stopped('core-be-api'), findsOneWidget);
+    });
+
+    testWidgets('Remove all warns about the running project, then empties the list', (tester) async {
+      final c = await pumpApp(tester);
+      await openLocal(tester);
+      // A container of the running project that has stopped (e.g. a finished one-off job).
+      await tester.runAsync(() => c.read(dockerEngineProvider).stop('nestofar-redis'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('container.nestofar-redis.remove')), findsOneWidget);
+      await scrollTo(tester, find.byKey(const Key('stopped.removeAll')));
+      expect(find.text('STOPPED CONTAINERS · 9'), findsOneWidget);
+      await scrollTo(tester, find.text('RUNNING PROJECT'));
+      await scrollTo(tester, find.byKey(const Key('stopped.removeAll')), by: -300);
+      await tester.tap(find.byKey(const Key('stopped.removeAll')));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Remove 9 stopped containers?'), findsOneWidget);
+      expect(find.byKey(const Key('remove.activeWarning')), findsOneWidget);
+      expect(find.textContaining('1 of them belong to nestofar, the running project'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('remove.confirm')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('local.stopped')), findsNothing);
+      expect(find.text('Removed 9 containers'), findsOneWidget);
+      await scrollToTop(tester);
+      expect(find.text('3/3 containers running'), findsOneWidget);
+      await scrollTo(tester, find.text('~/work/lula-core-be · 0 services'));
+    });
   });
 
   testWidgets('Logs opens the container log', (tester) async {
