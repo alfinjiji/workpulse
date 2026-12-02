@@ -24,6 +24,15 @@ class SheetsVaultStore implements VaultStore {
 
   static const title = 'WorkPulse Vault';
   static const metaTab = '_meta';
+
+  /// Visible first tab. Google rejects a spreadsheet whose tabs are all
+  /// hidden, and `_meta` must stay hidden.
+  static const readmeTab = 'README';
+  static const _readme = [
+    ['WorkPulse Vault'],
+    ['Managed by the WorkPulse app. Secrets are encrypted on your device before they are stored here.'],
+    ['Edit entries in WorkPulse, not in this sheet. Do not rename or delete tabs.'],
+  ];
   static const _mime = 'application/vnd.google-apps.spreadsheet';
 
   final Future<http.Client> Function() _client;
@@ -66,7 +75,7 @@ class SheetsVaultStore implements VaultStore {
   Future<List<String>> projects() async {
     final id = await _sheetId(create: false);
     if (id == null) return const [];
-    return (await _tabIds(id)).keys.where((t) => t != metaTab).toList();
+    return (await _tabIds(id)).keys.where((t) => t != metaTab && t != readmeTab).toList();
   }
 
   @override
@@ -181,13 +190,18 @@ class SheetsVaultStore implements VaultStore {
         'properties': {'title': title},
         'sheets': [
           {
+            'properties': {'title': readmeTab, 'index': 0},
+          },
+          {
             'properties': {'title': metaTab, 'hidden': true},
           },
         ],
       },
     );
     _tabs = null;
-    return j['spreadsheetId'] as String;
+    final id = j['spreadsheetId'] as String;
+    await _put(id, '$readmeTab!A1:A3', _readme);
+    return id;
   }
 
   Future<Map<String, int>> _tabIds(String id) async {
