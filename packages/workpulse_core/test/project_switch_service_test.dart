@@ -33,6 +33,8 @@ class _Compose implements ComposeRunner {
   Future<AppResult<void>> down(Project p) async {
     calls.add('down ${p.id}');
     if (failDown.contains(p.id)) return const Err(DockerFailure('down failed'));
+    // Like the real command, finishing takes at least a turn of the event loop.
+    await Future<void>.delayed(Duration.zero);
     engine.setProjectRunning(p.composeProject, false);
     return const Ok(null);
   }
@@ -151,6 +153,32 @@ void main() {
     expect(svc.current, isA<SwitchIdle>());
     expect(await running(), isEmpty);
     expect(store.values[ProjectSwitchService.lastKey], 'alpha');
+  });
+
+  test('stopActive reports Stopping (with progress) before Idle', () async {
+    make();
+    await svc.activate(a);
+    final states = <SwitchState>[];
+    final sub = svc.state.listen(states.add);
+    await Future<void>.delayed(Duration.zero); // subscribed, as the UI is long before Down
+    await svc.stopActive();
+    await Future<void>.delayed(Duration.zero);
+    await sub.cancel();
+
+    final stopping = states.whereType<SwitchStopping>().toList();
+    expect(stopping, isNotEmpty);
+    expect(stopping.every((s) => s.from == a && s.to == null), isTrue);
+    expect(stopping.last.total, 1);
+    expect(states.last, isA<SwitchIdle>());
+    expect(states.indexOf(stopping.first), lessThan(states.length - 1));
+  });
+
+  test('a failed stopActive leaves the project failed, not stopping', () async {
+    make();
+    await svc.activate(a);
+    compose.failDown.add('alpha');
+    expect((await svc.stopActive()).isOk, isFalse);
+    expect(svc.current, isA<SwitchFailed>());
   });
 
   test('stopOthers stops every stack except the active one', () async {

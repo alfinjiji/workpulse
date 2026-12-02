@@ -39,3 +39,19 @@ Future<AppFailure?> stopAll(WidgetRef ref, List<ContainerInfo> containers) async
   }
   return null;
 }
+
+/// `docker rm` on each container, in order. Stops at the first failure and
+/// returns it with how many were removed before it.
+Future<({int removed, AppFailure? failure})> removeContainers(
+  WidgetRef ref,
+  List<ContainerInfo> containers,
+) async {
+  final engine = ref.read(dockerEngineProvider);
+  var removed = 0;
+  for (final c in containers) {
+    final r = await engine.remove(c.id);
+    if (r case Err(:final error)) return (removed: removed, failure: error);
+    removed++;
+  }
+  return (removed: removed, failure: null);
+}

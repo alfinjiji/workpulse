@@ -124,6 +124,38 @@ class DockerEngineClient implements DockerEngine {
   Future<AppResult<void>> stop(String containerId) => _action('/containers/$containerId/stop');
 
   @override
+  Stream<List<ContainerInfo>> watchStopped() => _poll(() async {
+    final list = await _json(
+      'GET',
+      '/containers/json',
+      query: {
+        'all': '1',
+        'filters': jsonEncode({
+          'label': [_projectLabel],
+          'status': ['exited', 'dead', 'created'],
+        }),
+      },
+    ) as List;
+    return [for (final raw in list.cast<Map<String, Object?>>()) parseContainer(raw)]
+      ..sort((a, b) => a.project == b.project ? a.name.compareTo(b.name) : a.project.compareTo(b.project));
+  }, const <ContainerInfo>[]);
+
+  /// `DELETE /containers/{id}` without `v=1`, so anonymous volumes are kept.
+  @override
+  Future<AppResult<void>> remove(String containerId) async {
+    try {
+      final res = await _send('DELETE', '/containers/$containerId');
+      if (res.statusCode == 404) return const Err(NotFoundFailure('No such container'));
+      return const Ok(null);
+    } on HttpException catch (e) {
+      // 409: the container is running (or being removed already).
+      return Err(DockerFailure(e.message.replaceFirst(RegExp(r'^Docker \d+: '), '')));
+    } on Object catch (e) {
+      return Err(_failure(e));
+    }
+  }
+
+  @override
   Stream<String> logs(String containerId, {int tail = 200}) async* {
     final info = await _json('GET', '/containers/$containerId/json') as Map;
     final tty = (info['Config'] as Map?)?['Tty'] == true;

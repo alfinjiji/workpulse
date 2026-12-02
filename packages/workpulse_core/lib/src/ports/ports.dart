@@ -90,6 +90,14 @@ abstract interface class DockerEngine {
 
   /// Removes one volume (reviewed by the user). Fails while a container uses it.
   Future<AppResult<void>> removeVolume(String name);
+
+  /// Stopped containers ([ContainerInfo.isStopped]) of every compose project,
+  /// linked in WorkPulse or not. Plain `docker run` containers are left out.
+  Stream<List<ContainerInfo>> watchStopped();
+
+  /// `docker rm`: removes one stopped container. Its volumes are kept.
+  /// Fails while the container is running.
+  Future<AppResult<void>> remove(String containerId);
 }
 
 abstract interface class ComposeRunner {
