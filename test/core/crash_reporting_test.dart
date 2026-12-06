@@ -25,6 +25,9 @@ class FakeGitHub {
   final issues = <Map<String, Object?>>[];
   final comments = <String>[];
   final calls = <String>[];
+
+  /// Tag → publishedAt.
+  final releases = <String, String>{};
   String? labelId;
   String? status;
 
@@ -44,9 +47,29 @@ class FakeGitHub {
         'repository': {
           'id': 'R1',
           'label': labelId == null ? null : {'id': labelId},
-          'issues': {'nodes': issues},
+          'issues': {
+            'nodes': [
+              for (final i in issues)
+                if (i['closedAt'] == null) i,
+            ],
+          },
+          'closed': {
+            'nodes': [
+              for (final i in issues)
+                if (i['closedAt'] != null) i,
+            ],
+          },
+          'release': releases[v['tag']] == null ? null : {'publishedAt': releases[v['tag']]},
         },
       },
+      'CrashReopen' => () {
+        issues.firstWhere((i) => i['id'] == v['issue']).remove('closedAt');
+        return <String, Object?>{
+          'reopenIssue': {
+            'issue': {'id': v['issue']},
+          },
+        };
+      }(),
       'CrashIssue' => () {
         final issue = {
           'id': 'I${issues.length + 1}',
@@ -218,4 +241,48 @@ void main() {
     expect(gh.issues, hasLength(1));
     expect(gh.comments.single, contains('Happened again'));
   });
+
+  test(
+    'GitHub: a repeat of a closed crash comments there; reopens only from a build released after the close',
+    () async {
+      final gh = FakeGitHub()
+        ..labelId = 'L1'
+        ..releases.addAll({'v0.6.0': '2026-12-06T14:33:19Z', 'v0.6.2': '2026-12-07T09:00:00Z'});
+      final filer = GitHubCrashFiler(
+        GitHubClient(http: gh.client, token: () async => 't'),
+        owner: 'o',
+        repo: 'r',
+      );
+      CrashReport report(String version) => buildCrashReport(
+        StateError('x'),
+        _trace(),
+        version: version,
+        channel: 'deb',
+        at: DateTime.utc(2026),
+      );
+      await filer.file(report('0.5.0'));
+      gh.issues.single['closedAt'] = '2026-12-06T15:06:00Z'; // fixed in 0.6.1
+
+      // 0.6.0 was out before the fix: comment, stay closed, no new issue.
+      gh.calls.clear();
+      final old = await filer.file(report('0.6.0'));
+      expect(old, const Ok<String, AppFailure>('https://x/1'));
+      expect(gh.calls, ['CrashTarget', 'CrashComment']);
+      expect(gh.issues, hasLength(1));
+      expect(gh.issues.single['closedAt'], isNotNull);
+      expect(gh.comments.last, contains('0.6.0 predates the fix'));
+
+      // A dev build with no release: same.
+      gh.calls.clear();
+      await filer.file(report('0.7.0-dev'));
+      expect(gh.calls, ['CrashTarget', 'CrashComment']);
+
+      // 0.6.2 came out after the close: the fix did not hold, so reopen.
+      gh.calls.clear();
+      await filer.file(report('0.6.2'));
+      expect(gh.calls, ['CrashTarget', 'CrashReopen', 'CrashComment']);
+      expect(gh.issues.single['closedAt'], isNull);
+      expect(gh.comments.last, contains('Reopened'));
+    },
+  );
 }
