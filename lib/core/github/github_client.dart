@@ -101,6 +101,12 @@ class GitHubClient {
     return _send(used, () => _http.get(_api.resolve(path), headers: _headers(used)));
   }
 
+  /// `POST` on the REST API with a JSON body, e.g. `/repos/o/r/labels`.
+  Future<AppResult<Object?>> post(String path, Map<String, Object?> body, {String? token}) async {
+    final used = token ?? await _token();
+    return _send(used, () => _http.post(_api.resolve(path), headers: _headers(used), body: jsonEncode(body)));
+  }
+
   Future<AppResult<Object?>> _send(String? token, Future<http.Response> Function() request) async {
     final http.Response res;
     try {

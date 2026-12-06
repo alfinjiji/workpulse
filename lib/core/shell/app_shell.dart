@@ -45,6 +45,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     ref.read(autostartSyncProvider);
     ref.read(notificationSourcesProvider);
     ref.read(crashReportingSyncProvider);
+    // The screen a crash happened on goes into its report.
+    ref.read(crashReporterProvider).screen = () => mounted ? GoRouter.maybeOf(context)?.state.uri.path : null;
     _taps = ref.read(desktopNotifierProvider)?.taps.listen(_onDesktopTap);
     _window = ref.read(windowControlsProvider)..closeGuard = () => confirmEndSessions(context, ref);
     ref.listenManual(autostartProjectProvider, (_, next) {

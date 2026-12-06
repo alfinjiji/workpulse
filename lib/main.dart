@@ -15,8 +15,9 @@ Future<void> main(List<String> args) async {
   setupLogging();
   final log = Logger('main')..info('WorkPulse $kAppVersion starting');
 
-  // Uncaught errors go to the log, and to Sentry only if the user opted in.
-  final crashes = CrashReporter(release: kAppVersion);
+  // Uncaught errors go to the log, and become a GitHub `crash` issue only if
+  // the user opted in (Settings → Updates → Send crash reports).
+  final crashes = CrashReporter(release: kAppVersion, channel: detectInstallKind().name);
   final flutterError = FlutterError.onError;
   FlutterError.onError = (details) {
     log.severe('Flutter error', details.exception, details.stack);
