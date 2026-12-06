@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:workpulse/core/providers.dart';
+import 'package:workpulse/features/board/presentation/board_controller.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../helpers/pump_app.dart';
@@ -60,6 +61,41 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('S3 multipart uploads for videos'), findsOneWidget);
     expect(find.text('Guest upload size limit per tenant'), findsNothing);
+  });
+
+  testWidgets('Clear filters resets the field and shows every card again', (tester) async {
+    final container = await pumpApp(tester);
+    expect(find.byKey(const Key('board.clearFilters')), findsNothing);
+    // Set from elsewhere (a note's task chip): the field shows it.
+    container.read(boardFilterProvider.notifier).setQuery('#58');
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: find.byKey(const Key('board.filter')), matching: find.text('#58')),
+      findsOneWidget,
+    );
+    expect(find.text('Guest upload size limit per tenant'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('board.clearFilters')));
+    await tester.pumpAndSettle();
+    expect(find.text('Guest upload size limit per tenant'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byKey(const Key('board.filter')), matching: find.text('#58')),
+      findsNothing,
+    );
+    expect(find.byKey(const Key('board.clearFilters')), findsNothing);
+  });
+
+  testWidgets('dropping a card on another puts it right before that card', (tester) async {
+    final repo = FakeGitHubBoardRepo();
+    await pumpApp(tester, overrides: [boardRepoProvider.overrideWithValue(repo)]);
+    const moved = 'Email digest of new photos';
+    const target = 'Guest upload size limit per tenant';
+
+    await dragOnto(tester, find.text(moved), find.text(target));
+
+    final titles = [for (final i in (await repo.watchBoard('nestofar').first).items) i.title];
+    expect(titles.indexOf(moved), titles.indexOf(target) - 1);
+    expect(tester.getTopLeft(find.text(moved)).dy, lessThan(tester.getTopLeft(find.text(target)).dy));
   });
 
   testWidgets('Done shows two cards and "Show N more"', (tester) async {

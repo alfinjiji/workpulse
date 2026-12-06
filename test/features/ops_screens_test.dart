@@ -368,6 +368,11 @@ void main() {
       final after = (await tester.runAsync(() => c.read(notesRepoProvider).watchStickies().first))!;
       expect(after.any((x) => x.id == s.id), isFalse);
       expect(find.text('Sticky deleted'), findsOneWidget);
+      // The Undo toast can be closed, and goes away on its own.
+      expect(find.byIcon(Icons.close), findsWidgets);
+      await tester.pump(const Duration(seconds: 7));
+      await tester.pumpAndSettle();
+      expect(find.text('Sticky deleted'), findsNothing);
     });
 
     testWidgets('list buttons bullet and number lines', (tester) async {

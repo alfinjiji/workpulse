@@ -92,9 +92,14 @@ class _BoardViewState extends ConsumerState<_BoardView> {
   String? _hoverColumn;
   final _hScroll = ScrollController();
 
+  /// Mirrors the filter's query, so a filter set elsewhere (a note's task
+  /// chip) shows in the field and can be cleared.
+  late final _query = TextEditingController(text: ref.read(boardFilterProvider).query);
+
   @override
   void dispose() {
     _hScroll.dispose();
+    _query.dispose();
     super.dispose();
   }
 
@@ -166,6 +171,9 @@ class _BoardViewState extends ConsumerState<_BoardView> {
   @override
   Widget build(BuildContext context) {
     final filter = ref.watch(boardFilterProvider);
+    ref.listen(boardFilterProvider, (_, f) {
+      if (_query.text != f.query) _query.text = f.query;
+    });
     final me = ref.watch(accountProvider).value?.login;
     final actions = ref.read(boardActionsProvider);
     final visible = board.items.where((i) => filter.matches(i, me: me)).toList();
@@ -219,7 +227,7 @@ class _BoardViewState extends ConsumerState<_BoardView> {
                   const Padding(
                     padding: EdgeInsets.fromLTRB(pad, 10, pad, 10),
                     child: Text(
-                      'Drag a card to another column to move it on GitHub.',
+                      'Drag a card to another column, or onto another card to reorder; changes sync to GitHub.',
                       style: TextStyle(fontSize: 12, color: AppColors.textFaint),
                     ),
                   ),
@@ -262,7 +270,7 @@ class _BoardViewState extends ConsumerState<_BoardView> {
                     const SizedBox(width: 10),
                     Flexible(
                       child: PopupMenuButton<String>(
-                        tooltip: 'Switch board',
+                        tooltip: 'Switch board · GitHub board: ${board.title}',
                         color: AppColors.surface,
                         onSelected: (id) => ref.read(selectedProjectProvider.notifier).select(id),
                         itemBuilder: (_) => [
@@ -277,7 +285,7 @@ class _BoardViewState extends ConsumerState<_BoardView> {
                                     const SizedBox(width: 10),
                                     Flexible(
                                       child: Text(
-                                        '${p.boardTitle ?? g.name}  ·  ${g.name}',
+                                        g.name,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(fontSize: 13),
                                       ),
@@ -294,23 +302,23 @@ class _BoardViewState extends ConsumerState<_BoardView> {
                             borderRadius: BorderRadius.circular(7),
                             border: Border.all(color: AppColors.borderStrong),
                           ),
-                          child: Row(
+                          child: const Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Flexible(
                                 child: Text(
-                                  '${board.title} · Projects v2',
+                                  'Switch board',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w500,
                                     color: AppColors.textBody,
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 6),
-                              const Icon(Icons.expand_more, size: 14, color: AppColors.textBody),
+                              SizedBox(width: 6),
+                              Icon(Icons.expand_more, size: 14, color: AppColors.textBody),
                             ],
                           ),
                         ),
@@ -369,8 +377,10 @@ class _BoardViewState extends ConsumerState<_BoardView> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               SearchField(
+                key: const Key('board.filter'),
                 hint: 'Filter tasks, #number, label',
                 width: 280,
+                controller: _query,
                 onChanged: ref.read(boardFilterProvider.notifier).setQuery,
               ),
               _FilterButton(
@@ -379,10 +389,17 @@ class _BoardViewState extends ConsumerState<_BoardView> {
                 onPressed: ref.read(boardFilterProvider.notifier).toggleMine,
               ),
               PopupMenuButton<String>(
+                key: const Key('board.labels'),
                 tooltip: 'Filter by label',
                 color: AppColors.surface,
                 onSelected: ref.read(boardFilterProvider.notifier).toggleLabel,
                 itemBuilder: (_) => [
+                  // An empty menu doesn't open at all, which looks broken.
+                  if (allLabels.isEmpty)
+                    const PopupMenuItem(
+                      enabled: false,
+                      child: Text("No labels on this board's cards", style: TextStyle(fontSize: 13)),
+                    ),
                   for (final l in allLabels)
                     CheckedPopupMenuItem(value: l, checked: filter.labels.contains(l), child: Text(l)),
                 ],
@@ -394,6 +411,13 @@ class _BoardViewState extends ConsumerState<_BoardView> {
                   ),
                 ),
               ),
+              if (filter.isActive)
+                TextButton.icon(
+                  key: const Key('board.clearFilters'),
+                  onPressed: ref.read(boardFilterProvider.notifier).clear,
+                  icon: const Icon(Icons.close, size: 16),
+                  label: const Text('Clear filters'),
+                ),
             ],
           ),
         ],
@@ -410,13 +434,20 @@ class _BoardViewState extends ConsumerState<_BoardView> {
     return DragTarget<BoardItem>(
       onWillAcceptWithDetails: (d) {
         setState(() => _hoverColumn = col.id);
-        return d.data.statusOptionId != col.id;
+        // Within its own column, the empty space below the cards = the end.
+        return d.data.statusOptionId != col.id || items.lastOrNull?.id != d.data.id;
       },
       onLeave: (_) => setState(() => _hoverColumn = null),
       onAcceptWithDetails: (d) async {
         setState(() => _hoverColumn = null);
+        final last = items.where((i) => i.id != d.data.id).lastOrNull;
         // A failed move is shown on the card itself (with Retry), not as a toast.
-        await actions.move(board.projectId, d.data, col.id);
+        await actions.move(
+          board.projectId,
+          d.data,
+          col.id,
+          position: d.data.statusOptionId == col.id && last != null ? CardPosition.after(last.id) : null,
+        );
       },
       builder: (context, candidates, _) {
         final accent = columnColor(col.color);
@@ -494,7 +525,7 @@ class _BoardViewState extends ConsumerState<_BoardView> {
                       children: [
                         for (final item in shown) ...[
                           const SizedBox(height: 10),
-                          _draggable(item, actions, dimmed: isDone),
+                          _dropBefore(item, col, actions, child: _draggable(item, actions, dimmed: isDone)),
                         ],
                         if (collapsed) ...[
                           const SizedBox(height: 10),
@@ -527,6 +558,50 @@ class _BoardViewState extends ConsumerState<_BoardView> {
           ),
         );
       },
+    );
+  }
+
+  /// Dropping a card on [item] puts it right before [item] (drag to
+  /// reorder). GitHub keeps one order for the whole board, so the card goes
+  /// after whatever card precedes [item] there (or to the top).
+  Widget _dropBefore(BoardItem item, BoardColumn col, BoardActions actions, {required Widget child}) {
+    CardPosition? before(BoardItem dragged) {
+      final others = board.items.where((i) => i.id != dragged.id).toList();
+      final at = others.indexWhere((i) => i.id == item.id);
+      if (at < 0) return null;
+      return at == 0 ? const CardPosition.top() : CardPosition.after(others[at - 1].id);
+    }
+
+    return DragTarget<BoardItem>(
+      key: Key('dropBefore.${item.id}'),
+      onWillAcceptWithDetails: (d) {
+        if (d.data.id == item.id) return false;
+        // Already right before this card in this column: nothing to do.
+        final all = board.items;
+        final i = all.indexWhere((x) => x.id == d.data.id);
+        final j = all.indexWhere((x) => x.id == item.id);
+        return !(d.data.statusOptionId == col.id &&
+            i >= 0 &&
+            i < j &&
+            all.sublist(i + 1, j).every((x) => x.statusOptionId != col.id));
+      },
+      onAcceptWithDetails: (d) async {
+        setState(() => _hoverColumn = null);
+        await actions.move(board.projectId, d.data, col.id, position: before(d.data));
+      },
+      builder: (context, candidates, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (candidates.isNotEmpty)
+            Container(
+              key: const Key('board.dropLine'),
+              height: 3,
+              margin: const EdgeInsets.only(bottom: 6),
+              decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(2)),
+            ),
+          child,
+        ],
+      ),
     );
   }
 

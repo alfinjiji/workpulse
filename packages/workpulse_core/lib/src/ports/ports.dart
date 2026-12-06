@@ -49,7 +49,15 @@ abstract interface class GitHubBoardRepo {
   /// Cached board with queued local changes applied, refreshed by polling.
   Stream<Board> watchBoard(String projectId);
   Future<AppResult<void>> refresh(String projectId);
-  Future<AppResult<void>> moveItem(String projectId, String itemId, String toStatusOptionId);
+
+  /// Sets the card's Status and, with [position], its place in the board's
+  /// manual order (drag to reorder).
+  Future<AppResult<void>> moveItem(
+    String projectId,
+    String itemId,
+    String toStatusOptionId, {
+    CardPosition? position,
+  });
 
   /// Returns the created item once GitHub confirms it, or the queued local
   /// item (`number` null, [BoardItem.isLocal]) if GitHub can't be reached yet.

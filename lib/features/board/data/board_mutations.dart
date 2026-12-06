@@ -5,6 +5,13 @@ import '../../../core/github/github_client.dart';
 // Optional fields are left out of `variables` when unchanged; GraphQL then
 // leaves that input field unset (an explicit null would clear it).
 
+const itemPositionMutation = r'''
+mutation ItemPosition($project: ID!, $item: ID!, $after: ID) {
+  updateProjectV2ItemPosition(input: {projectId: $project, itemId: $item, afterId: $after}) {
+    clientMutationId
+  }
+}''';
+
 const moveItemMutation = r'''
 mutation MoveItem($project: ID!, $item: ID!, $field: ID!, $option: String!) {
   updateProjectV2ItemFieldValue(input: {projectId: $project, itemId: $item, fieldId: $field, value: {singleSelectOptionId: $option}}) {
@@ -199,7 +206,24 @@ class BoardWriter {
     final p = op.payload;
     switch (op.type) {
       case OutboxOpType.moveItem:
-        return _setStatus(c, op.itemId, p['statusOptionId'] as String? ?? '');
+        final option = p['statusOptionId'] as String? ?? '';
+        final position = BoardOps.positionOf(p);
+        // A reorder within the column needs no Status write.
+        final sameStatus = BoardOps.baseOf(op)?['statusOptionId'] == option;
+        Map<String, Object?> result = {'itemId': op.itemId};
+        if (position == null || !sameStatus) {
+          final r = await _setStatus(c, op.itemId, option);
+          if (r case Err(:final error)) return Err(error);
+          result = r.valueOrNull!;
+        }
+        if (position != null) {
+          final r = await client.graphql(
+            itemPositionMutation,
+            variables: {'project': c.project.boardId, 'item': op.itemId, 'after': position.afterId},
+          );
+          if (r case Err(:final error)) return Err(error);
+        }
+        return Ok(result);
 
       case OutboxOpType.createIssue:
         final task = BoardOps.taskOf(p, draft: false);

@@ -13,6 +13,10 @@ void showAutostartToast(BuildContext context, WidgetRef ref, Project project) {
   final controller = ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       duration: delay,
+      // Times out (then starts the project) even though it has an action; no
+      // close icon, so the only choices are Cancel or waiting.
+      persist: false,
+      showCloseIcon: false,
       content: _Countdown(name: project.name, from: delay.inSeconds),
       action: SnackBarAction(label: 'Cancel', onPressed: () {}),
     ),

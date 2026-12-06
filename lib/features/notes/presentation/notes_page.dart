@@ -42,6 +42,9 @@ Future<void> deleteNoteWithConfirm(BuildContext context, WidgetRef ref, Note not
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       content: const Text('Note deleted'),
+      // With an action a SnackBar stays until dismissed; Undo times out.
+      persist: false,
+      duration: const Duration(seconds: 6),
       action: SnackBarAction(label: 'Undo', onPressed: () => repo.upsertNote(note)),
     ),
   );
@@ -683,6 +686,8 @@ class _StickyBoard extends ConsumerWidget {
                           messenger.showSnackBar(
                             SnackBar(
                               content: const Text('Sticky deleted'),
+                              persist: false,
+                              duration: const Duration(seconds: 6),
                               action: SnackBarAction(label: 'Undo', onPressed: () => repo.upsertSticky(s)),
                             ),
                           );

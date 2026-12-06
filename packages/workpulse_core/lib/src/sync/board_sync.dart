@@ -18,12 +18,36 @@ abstract final class BoardOps {
     'kind': item.kind.name,
   };
 
-  static Map<String, Object?> move(String projectId, BoardItem item, String toStatusOptionId) => {
+  static Map<String, Object?> move(
+    String projectId,
+    BoardItem item,
+    String toStatusOptionId, {
+    CardPosition? position,
+  }) => {
     'projectId': projectId,
     'itemId': item.id,
     'statusOptionId': toStatusOptionId,
+    if (position != null) 'position': {'afterId': position.afterId},
     'base': base(item),
   };
+
+  /// The manual-order change a move carries, if any.
+  static CardPosition? positionOf(Map<String, Object?> payload) => switch (payload['position']) {
+    final Map<Object?, Object?> m => CardPosition.after(m['afterId'] as String?),
+    _ => null,
+  };
+
+  /// [items] with [id] moved to [position] (unchanged if [id] is missing; to
+  /// the end if the card it goes after is missing).
+  static List<BoardItem> place(List<BoardItem> items, String id, CardPosition position) {
+    final i = items.indexWhere((x) => x.id == id);
+    if (i < 0 || position.afterId == id) return items;
+    final out = [...items];
+    final card = out.removeAt(i);
+    if (position.afterId == null) return out..insert(0, card);
+    final after = out.indexWhere((x) => x.id == position.afterId);
+    return out..insert(after < 0 ? out.length : after + 1, card);
+  }
 
   static Map<String, Object?> edit(String projectId, BoardItem item, TaskPatch patch) => {
     'projectId': projectId,
@@ -123,9 +147,9 @@ abstract final class BoardOps {
   }
 
   /// The board as the user should see it: GitHub's copy plus every queued
-  /// op, in order. New local cards go on top.
+  /// op, in order. New local cards go at the bottom, where GitHub puts them.
   static Board apply(Board remote, Iterable<OutboxOp> ops) {
-    final items = [...remote.items];
+    var items = [...remote.items];
     final created = <BoardItem>[];
     for (final op in ops) {
       if (op.projectId != remote.projectId) continue;
@@ -133,18 +157,20 @@ abstract final class BoardOps {
         // Already on GitHub (confirmed by a poll before the op left the queue).
         final real = op.payload['projectItemId'] as String?;
         if (real != null && items.any((i) => i.id == real)) continue;
-        created.insert(0, applyOne(op, null)!);
+        created.add(applyOne(op, null)!);
         continue;
       }
       final i = items.indexWhere((x) => x.id == op.itemId);
       if (i >= 0) {
         items[i] = applyOne(op, items[i]) ?? items[i];
+        final pos = op.type == OutboxOpType.moveItem ? positionOf(op.payload) : null;
+        if (pos != null) items = place(items, op.itemId, pos);
         continue;
       }
       final c = created.indexWhere((x) => x.id == op.itemId);
       if (c >= 0) created[c] = applyOne(op, created[c]) ?? created[c];
     }
-    return remote.copyWith(items: [...created, ...items]);
+    return remote.copyWith(items: [...items, ...created]);
   }
 }
 

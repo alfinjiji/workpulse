@@ -54,6 +54,11 @@ class FakeGitHub {
       },
     },
     'MoveItem': (v) => _data('updateProjectV2ItemFieldValue', 'projectV2Item', v['item']),
+    'ItemPosition': (_) => {
+      'data': {
+        'updateProjectV2ItemPosition': {'clientMutationId': null},
+      },
+    },
     'ClearStatus': (v) => _data('clearProjectV2ItemFieldValue', 'projectV2Item', v['item']),
     'CreateIssue': (_) => {
       'data': {
@@ -158,6 +163,29 @@ void main() {
       expect(c.query, contains('value: {singleSelectOptionId: \$option}'));
       expect(c.vars, {'project': 'PVT_1', 'item': 'PVTI_58', 'field': 'F1', 'option': 'o2'});
       expect(store.ops, isEmpty);
+    });
+
+    test('board items are read in the board\'s manual order', () async {
+      await loaded();
+      expect(gh.last('Board').query, contains('orderBy: {field: POSITION, direction: ASC}'));
+    });
+
+    test('reorder within a column: only updateProjectV2ItemPosition, shown at once', () async {
+      await loaded();
+      await repo.moveItem('nestofar', 'PVTI_d', 'o1', position: const CardPosition.top());
+      expect((await repo.watchBoard('nestofar').first).items.map((i) => i.id), ['PVTI_d', 'PVTI_58']);
+      await repo.worker.drain();
+      expect(gh.last('ItemPosition').vars, {'project': 'PVT_1', 'item': 'PVTI_d', 'after': null});
+      expect(gh.calls.where((c) => c.op == 'MoveItem'), isEmpty);
+      expect((await repo.watchBoard('nestofar').first).items.map((i) => i.id), ['PVTI_d', 'PVTI_58']);
+    });
+
+    test('move to another column at a place: Status, then position', () async {
+      await loaded();
+      await repo.moveItem('nestofar', 'PVTI_58', 'o2', position: const CardPosition.after('PVTI_d'));
+      await repo.worker.drain();
+      expect(gh.last('MoveItem').vars['option'], 'o2');
+      expect(gh.last('ItemPosition').vars['after'], 'PVTI_d');
     });
 
     test('move to No Status clears the field', () async {
@@ -290,8 +318,8 @@ void main() {
       expect(local.number, isNull);
       await repo.moveItem('nestofar', local.id, 'o2');
       var board = await repo.watchBoard('nestofar').first;
-      expect(board.items.first.title, 'Offline task');
-      expect(board.items.first.statusOptionId, 'o2');
+      expect(board.items.last.title, 'Offline task');
+      expect(board.items.last.statusOptionId, 'o2');
 
       gh.offline = false;
       await repo.retrySync('nestofar', local.id);

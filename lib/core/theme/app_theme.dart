@@ -188,6 +188,9 @@ abstract final class AppTheme {
         // The default (inverse primary) is dark on this dark surface.
         actionTextColor: AppColors.accentSoft,
         behavior: SnackBarBehavior.floating,
+        // Every toast can be closed by hand.
+        showCloseIcon: true,
+        closeIconColor: AppColors.textMuted,
       ),
       scrollbarTheme: const ScrollbarThemeData(
         thumbColor: WidgetStatePropertyAll(AppColors.borderInput),

@@ -46,7 +46,7 @@ void main() {
       expect(view.items.single.syncError, "Move didn't sync to GitHub");
     });
 
-    test('a new card shows on top, and later ops of it apply to it', () {
+    test('a new card shows at the bottom (like GitHub), and later ops of it apply to it', () {
       final create = op(
         OutboxOpType.createIssue,
         BoardOps.create(
@@ -60,11 +60,33 @@ void main() {
         create,
         op(OutboxOpType.moveItem, BoardOps.move('p', local, 'doing')),
       ]);
-      expect(view.items.first.id, 'local:a');
-      expect(view.items.first.isLocal, isTrue);
-      expect(view.items.first.title, 'Retry');
-      expect(view.items.first.statusOptionId, 'doing');
-      expect(view.items.first.number, isNull);
+      expect(view.items.last.id, 'local:a');
+      expect(view.items.last.isLocal, isTrue);
+      expect(view.items.last.title, 'Retry');
+      expect(view.items.last.statusOptionId, 'doing');
+      expect(view.items.last.number, isNull);
+    });
+
+    test('place moves a card to the top, after another, or to the end', () {
+      BoardItem c(String id) => item.copyWith(id: id);
+      final items = [c('a'), c('b'), c('c')];
+      List<String> ids(List<BoardItem> l) => [for (final i in l) i.id];
+      expect(ids(BoardOps.place(items, 'c', const CardPosition.top())), ['c', 'a', 'b']);
+      expect(ids(BoardOps.place(items, 'a', const CardPosition.after('b'))), ['b', 'a', 'c']);
+      expect(ids(BoardOps.place(items, 'a', const CardPosition.after('gone'))), ['b', 'c', 'a']);
+      expect(ids(BoardOps.place(items, 'x', const CardPosition.top())), ['a', 'b', 'c']);
+    });
+
+    test('a move with a position reorders the view', () {
+      final b = item.copyWith(id: 'b');
+      final view = BoardOps.apply(board([item, b]), [
+        op(
+          OutboxOpType.moveItem,
+          BoardOps.move('p', b, b.statusOptionId, position: const CardPosition.top()),
+        ),
+      ]);
+      expect(view.items.map((i) => i.id), ['b', item.id]);
+      expect(BoardOps.positionOf(BoardOps.move('p', b, 'x')), isNull);
     });
 
     test('a created card already in the poll is not shown twice', () {
