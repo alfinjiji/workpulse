@@ -59,20 +59,58 @@ class DartSsh2Connector implements SshConnector {
   }
 
   @override
+  Future<AppResult<HostKey>> test(ServerProfile server, String secret) async {
+    HostKey? seen;
+    final r = await _login(server, secret, acceptUnpinned: true, onHostKey: (k) => seen = k);
+    switch (r) {
+      case Err(:final error):
+        return Err(error);
+      case Ok(:final value):
+        unawaited(value.close());
+        return Ok(seen!);
+    }
+  }
+
+  @override
   Future<AppResult<TerminalSession>> open(ServerProfile server) async {
     if (!_vault.isUnlocked) {
       return const Err(VaultFailure('Unlock the vault to connect: the key is stored there'));
     }
     final secret = await _secret(server);
     if (secret case Err(:final error)) return Err(error);
-    final value = secret.valueOrNull!;
+    final login = await _login(server, secret.valueOrNull!, acceptUnpinned: false);
+    if (login case Err(:final error)) return Err(error);
+    final client = login.valueOrNull!;
+    try {
+      final command = server.startupCommand?.trim() ?? '';
+      // `ssh -t host "<command>"`: a pty plus the command instead of a shell.
+      final session = command.isEmpty
+          ? await client.shell(pty: const SSHPtyConfig())
+          : await client.execute(command, pty: const SSHPtyConfig());
+      return Ok(SshTerminalSession(client, session, log: _openLog(server)));
+    } on Object catch (e) {
+      unawaited(client.close());
+      return Err(SshFailure("Signed in to ${server.address} but couldn't start the terminal: ${_short(e)}"));
+    }
+  }
 
+  /// Connects and authenticates. The host key must match the pinned one;
+  /// with [acceptUnpinned] (Test connection) any key is accepted while
+  /// nothing is pinned yet.
+  Future<AppResult<SSHClient>> _login(
+    ServerProfile server,
+    String secret, {
+    required bool acceptUnpinned,
+    void Function(HostKey)? onHostKey,
+  }) async {
     List<SSHKeyPair>? identities;
     if (server.authKind == SshAuthKind.key) {
       try {
-        identities = SSHKeyPair.fromPem(value);
+        identities = SSHKeyPair.fromPem(secret);
       } on Object {
-        return const Err(SshFailure("The stored key can't be read; add the server again"));
+        return const Err(
+          SshFailure("The stored key isn't a readable private key; edit the server and pick the key again"),
+        );
       }
     }
 
@@ -89,16 +127,20 @@ class DartSsh2Connector implements SshConnector {
       keepAliveInterval: keepAlive,
       authTimeout: timeout,
       identities: identities,
-      onPasswordRequest: server.authKind == SshAuthKind.password ? () => value : null,
-      onVerifyHostKey: (_, fp) {
-        presented = utf8.decode(fp);
-        return checkHostKey(server.hostKeyFingerprint, presented!) == HostKeyCheck.match;
+      onPasswordRequest: server.authKind == SshAuthKind.password ? () => secret : null,
+      onVerifyHostKey: (type, fp) {
+        final shown = presented = utf8.decode(fp);
+        onHostKey?.call(HostKey(type: type, fingerprint: shown));
+        return switch (checkHostKey(server.hostKeyFingerprint, shown)) {
+          HostKeyCheck.match => true,
+          HostKeyCheck.notPinned => acceptUnpinned,
+          HostKeyCheck.mismatch => false,
+        };
       },
     );
     try {
       await client.authenticated.timeout(timeout * 2);
-      final session = await client.shell(pty: const SSHPtyConfig());
-      return Ok(SshTerminalSession(client, session, log: _openLog(server)));
+      return Ok(client);
     } on Object catch (e) {
       unawaited(client.close());
       final shown = presented;
@@ -106,28 +148,49 @@ class DartSsh2Connector implements SshConnector {
         switch (checkHostKey(server.hostKeyFingerprint, shown)) {
           case HostKeyCheck.mismatch:
             return Err(SshFailure(hostKeyChangedMessage(server, shown)));
-          case HostKeyCheck.notPinned:
-            return const Err(SshFailure('No pinned host key: test the connection and save the server again'));
-          case HostKeyCheck.match:
+          case HostKeyCheck.notPinned when !acceptUnpinned:
+            return const Err(
+              SshFailure('No pinned host key: edit the server and test the connection to pin it'),
+            );
+          case _:
             break;
         }
       }
       if (e is SSHAuthError) {
         return Err(
-          SshFailure('${server.address} rejected the ${server.authKind.name} (authentication failed)'),
+          SshFailure(
+            server.authKind == SshAuthKind.key
+                ? '${server.address} rejected the SSH key (authentication failed). Check the user name and '
+                      "that this key is in the server's ~/.ssh/authorized_keys"
+                : '${server.address} rejected the password (authentication failed)',
+          ),
         );
       }
+      if (e is TimeoutException) return Err(SshFailure('Signing in to ${server.address} timed out'));
       return Err(SshFailure('SSH to ${server.address} failed: ${_short(e)}'));
     }
   }
 
+  /// The key or password from the vault. Says what went wrong instead of
+  /// guessing: a missing entry, an undecryptable one or an unreachable Sheet
+  /// need different fixes.
   Future<AppResult<String>> _secret(ServerProfile server) async {
     // `reveal` needs the row loaded; listing the project loads it.
     final listed = await _vault.list(server.projectId);
-    if (listed case Err(:final error)) return Err(error);
+    if (listed case Err(:final error)) {
+      return Err(VaultFailure("Couldn't read the vault for ${server.projectId}: ${error.message}"));
+    }
+    if (!listed.valueOrNull!.any((e) => e.id == server.vaultRef)) {
+      return Err(
+        NotFoundFailure(
+          'The ${server.authKind == SshAuthKind.key ? 'SSH key' : 'password'} for ${server.name} is not in '
+          'the vault (project ${server.projectId}). Edit the server and pick the key again to store it.',
+        ),
+      );
+    }
     final r = await _vault.reveal(server.vaultRef);
-    if (r is Err) {
-      return const Err(NotFoundFailure('The vault entry for this server is gone; add the server again'));
+    if (r case Err(:final error)) {
+      return Err(VaultFailure("Couldn't open the vault entry for ${server.name}: ${error.message}"));
     }
     return r;
   }

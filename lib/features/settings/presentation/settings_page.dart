@@ -23,6 +23,7 @@ import '../../../core/widgets/settings_row.dart';
 import '../../projects/presentation/link_repo_dialog.dart';
 import '../../projects/presentation/project_dialogs.dart';
 import '../../servers/presentation/add_server_dialog.dart';
+import '../../servers/presentation/server_menu.dart';
 
 enum SettingsTab {
   accounts('Accounts & projects'),
@@ -508,8 +509,9 @@ class _Servers extends ConsumerWidget {
               '${s.user}@${s.host}:${s.port}',
               s.authKind == SshAuthKind.key ? 'SSH key' : 'password',
               if (s.hostKeyFingerprint != null) 'host key pinned',
+              if (s.startupCommand != null) 'runs: ${s.startupCommand}',
             ].join(' · '),
-            trailing: const SizedBox.shrink(),
+            trailing: ServerMenu(s),
           ),
         SettingsRow(
           title: 'Ask before connecting to prod',

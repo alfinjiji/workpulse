@@ -17,6 +17,7 @@ class ServerProfile {
     required this.vaultRef,
     this.port = 22,
     this.hostKeyFingerprint,
+    this.startupCommand,
   });
   final String id;
   final String projectId;
@@ -32,6 +33,35 @@ class ServerProfile {
 
   /// Pinned SHA256 fingerprint; null until first saved.
   final String? hostKeyFingerprint;
+
+  /// Runs instead of the login shell (like `ssh -t host "<command>"`), e.g.
+  /// `cd /srv/app/current && exec bash`. Null or blank → the login shell.
+  final String? startupCommand;
+
+  ServerProfile copyWith({
+    String? projectId,
+    String? name,
+    VaultEnv? env,
+    String? host,
+    int? port,
+    String? user,
+    SshAuthKind? authKind,
+    String? vaultRef,
+    String? hostKeyFingerprint,
+    String? startupCommand,
+  }) => ServerProfile(
+    id: id,
+    projectId: projectId ?? this.projectId,
+    name: name ?? this.name,
+    env: env ?? this.env,
+    host: host ?? this.host,
+    port: port ?? this.port,
+    user: user ?? this.user,
+    authKind: authKind ?? this.authKind,
+    vaultRef: vaultRef ?? this.vaultRef,
+    hostKeyFingerprint: hostKeyFingerprint ?? this.hostKeyFingerprint,
+    startupCommand: startupCommand ?? this.startupCommand,
+  );
 
   bool get isProd => env == VaultEnv.prod;
   String get address => port == 22 ? '$user@$host' : '$user@$host:$port';

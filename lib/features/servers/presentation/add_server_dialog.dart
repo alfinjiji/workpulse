@@ -9,12 +9,15 @@ import '../../vault/presentation/vault_controller.dart';
 import '../../vault/presentation/vault_page.dart' show VaultUnlockCard;
 import '../../vault/presentation/vault_ui.dart';
 
-/// Add a server (Settings → Servers, or "+ Add server" in Terminal). The key
-/// or password is encrypted into the vault; SQLite keeps only a reference.
-/// Pops with the saved [ServerProfile].
+/// Add a server (Settings → Servers, or "+ Add server" in Terminal), or edit
+/// [existing]. The key or password is encrypted into the vault; SQLite keeps
+/// only a reference. Pops with the saved [ServerProfile].
 class AddServerDialog extends ConsumerStatefulWidget {
-  const AddServerDialog({super.key, required this.projectId});
+  const AddServerDialog({super.key, required this.projectId, this.existing});
+
+  /// The project a new server goes to unless another is picked.
   final String projectId;
+  final ServerProfile? existing;
 
   @override
   ConsumerState<AddServerDialog> createState() => _AddServerDialogState();
@@ -27,37 +30,71 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
   final _user = TextEditingController(text: 'deploy');
   final _keyPass = TextEditingController();
   final _password = TextEditingController();
+  final _startup = TextEditingController();
+  late String _projectId = widget.existing?.projectId ?? widget.projectId;
   VaultEnv _env = VaultEnv.prod;
   SshAuthKind _auth = SshAuthKind.key;
   List<LocalSshKey> _keys = const [];
   LocalSshKey? _key;
+
+  /// Editing and still using the key or password already in the vault.
+  bool _keepStored = false;
   HostKey? _tested;
   String? _testError;
   bool _testing = false;
   bool _saving = false;
   String? _error;
 
+  ServerProfile? get _existing => widget.existing;
+  bool get _editing => _existing != null;
+
   @override
   void initState() {
     super.initState();
-    for (final c in [_name, _host, _port, _user, _password]) {
+    final e = _existing;
+    if (e != null) {
+      _name.text = e.name;
+      _host.text = e.host;
+      _port.text = '${e.port}';
+      _user.text = e.user;
+      _startup.text = e.startupCommand ?? '';
+      _env = e.env;
+      _auth = e.authKind;
+      _keepStored = true;
+    }
+    for (final c in [_name, _host, _port, _user, _password, _keyPass]) {
       c.addListener(() => setState(() {}));
     }
-    for (final c in [_host, _port]) {
+    // Test connection logs in, so anything it used must be tested again.
+    for (final c in [_host, _port, _user, _password, _keyPass]) {
       c.addListener(() => _tested = null);
     }
     ref.read(serverRepoProvider).listLocalKeys().then((keys) {
-      if (mounted) setState(() => (_keys = keys, _key = keys.firstOrNull));
+      if (mounted) setState(() => (_keys = keys, _key = _keepStored ? null : keys.firstOrNull));
     });
   }
 
   @override
   void dispose() {
-    for (final c in [_name, _host, _port, _user, _keyPass, _password]) {
+    for (final c in [_name, _host, _port, _user, _keyPass, _password, _startup]) {
       c.dispose();
     }
     super.dispose();
   }
+
+  /// Whether the connection details differ from the saved server (a new
+  /// server always does), so Save needs a passing test first.
+  bool get _needsTest {
+    final e = _existing;
+    if (e == null || !_keepStored || _auth != e.authKind) return true;
+    return _host.text.trim() != e.host || _portNumber != e.port || _user.text.trim() != e.user;
+  }
+
+  void _pickKey(LocalSshKey? k) => setState(() {
+    _key = k;
+    _keepStored = k == null;
+    _tested = null;
+  });
 
   int? get _portNumber {
     final p = int.tryParse(_port.text.trim());
@@ -69,7 +106,52 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
       _host.text.trim().isNotEmpty &&
       _portNumber != null &&
       _user.text.trim().isNotEmpty &&
-      (_auth == SshAuthKind.key ? _key != null : _password.text.isNotEmpty);
+      (_usingStored || (_auth == SshAuthKind.key ? _key != null : _password.text.isNotEmpty));
+
+  /// Editing with the same sign-in kind and no new key or password given.
+  bool get _usingStored =>
+      _editing &&
+      _auth == _existing!.authKind &&
+      (_auth == SshAuthKind.key ? _keepStored : _password.text.isEmpty);
+
+  /// The key (PEM) or password the form points at: a new one, or the one
+  /// already in the vault when editing.
+  Future<AppResult<String>> _secret() async {
+    if (_usingStored) {
+      final vault = ref.read(vaultRepoProvider);
+      if (!vault.isUnlocked) {
+        return const Err(VaultFailure('Unlock the vault first: the stored key is in there'));
+      }
+      final listed = await vault.list(_existing!.projectId);
+      if (listed case Err(:final error)) return Err(error);
+      final r = await vault.reveal(_existing!.vaultRef);
+      if (r is Err) {
+        return const Err(NotFoundFailure('The stored key is no longer in the vault: pick the key again'));
+      }
+      return r;
+    }
+    if (_auth == SshAuthKind.password) return Ok(_password.text);
+    // The key is read (and decrypted with its passphrase) here; from then on
+    // only the vault holds it.
+    return ref
+        .read(serverRepoProvider)
+        .readPrivateKey(_key!.path, passphrase: _key!.hasPassphrase ? _keyPass.text : null);
+  }
+
+  ServerProfile _profile({required String id, required String vaultRef, String? fingerprint}) =>
+      ServerProfile(
+        id: id,
+        projectId: _projectId,
+        name: _name.text.trim(),
+        env: _env,
+        host: _host.text.trim(),
+        port: _portNumber ?? 22,
+        user: _user.text.trim(),
+        authKind: _auth,
+        vaultRef: vaultRef,
+        hostKeyFingerprint: fingerprint,
+        startupCommand: _startup.text.trim().isEmpty ? null : _startup.text.trim(),
+      );
 
   Future<void> _test() async {
     setState(() {
@@ -77,7 +159,14 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
       _testError = null;
       _tested = null;
     });
-    final r = await ref.read(sshConnectorProvider).probe(_host.text.trim(), _portNumber ?? 22);
+    final secret = await _secret();
+    if (!mounted) return;
+    final AppResult<HostKey> r = switch (secret) {
+      // Unpinned on purpose: the test is what pins (or re-pins) the key.
+      Ok(:final value) =>
+        await ref.read(sshConnectorProvider).test(_profile(id: _existing?.id ?? 'test', vaultRef: ''), value),
+      Err(:final error) => Err(error),
+    };
     if (!mounted) return;
     setState(() {
       _testing = false;
@@ -90,79 +179,76 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
     });
   }
 
+  String _newId() {
+    final base = '$_projectId-${_name.text.trim().toLowerCase().replaceAll(RegExp('[^a-z0-9]+'), '-')}';
+    final taken = {for (final s in ref.read(serversProvider).value ?? const <ServerProfile>[]) s.id};
+    var id = base;
+    for (var n = 2; taken.contains(id); n++) {
+      id = '$base-$n';
+    }
+    return id;
+  }
+
+  void _fail(AppFailure f) => setState(() {
+    _saving = false;
+    _error = f.message;
+  });
+
   Future<void> _save() async {
     final name = _name.text.trim();
+    final old = _existing;
     setState(() {
       _saving = true;
       _error = null;
     });
-    // The key is read (and decrypted with its passphrase) once, here; from
-    // then on only the vault holds it.
-    final String secret;
-    if (_auth == SshAuthKind.key) {
-      final read = await ref
-          .read(serverRepoProvider)
-          .readPrivateKey(_key!.path, passphrase: _key!.hasPassphrase ? _keyPass.text : null);
+    final vault = ref.read(vaultRepoProvider);
+    // The vault entry is bound to its project, env and label, so changing
+    // any of them (or the secret) stores a fresh entry.
+    final label = _auth == SshAuthKind.key ? '$name SSH key' : '$name password';
+    final reuse =
+        old != null && _usingStored && old.projectId == _projectId && old.env == _env && old.name == name;
+    var vaultRef = old?.vaultRef ?? '';
+    if (!reuse) {
+      final secret = await _secret();
       if (!mounted) return;
-      if (read case Err(:final error)) {
-        setState(() {
-          _saving = false;
-          _error = error.message;
-        });
-        return;
-      }
-      secret = read.valueOrNull!;
-    } else {
-      secret = _password.text;
+      if (secret case Err(:final error)) return _fail(error);
+      final stored = await vault.add(
+        _projectId,
+        NewSecret(
+          env: _env,
+          label: label,
+          kind: _auth == SshAuthKind.key ? SecretKind.sshKey : SecretKind.password,
+          secret: secret.valueOrNull!,
+          username: _user.text.trim(),
+          hint: _key == null ? null : '${_key!.type.toLowerCase()} · ${_key!.fingerprint}',
+        ),
+      );
+      if (!mounted) return;
+      if (stored case Err(:final error)) return _fail(error);
+      vaultRef = stored.valueOrNull!.id;
+      ref.invalidate(vaultEntriesProvider(_projectId));
     }
-    final stored = await ref
-        .read(vaultRepoProvider)
-        .add(
-          widget.projectId,
-          NewSecret(
-            env: _env,
-            label: _auth == SshAuthKind.key ? '$name SSH key' : '$name password',
-            kind: _auth == SshAuthKind.key ? SecretKind.sshKey : SecretKind.password,
-            secret: secret,
-            username: _user.text.trim(),
-            hint: _auth == SshAuthKind.key ? '${_key!.type.toLowerCase()} · ${_key!.fingerprint}' : null,
-          ),
-        );
-    if (!mounted) return;
-    if (stored case Err(:final error)) {
-      setState(() {
-        _saving = false;
-        _error = error.message;
-      });
-      return;
-    }
-    ref.invalidate(vaultEntriesProvider(widget.projectId));
     final saved = await ref
         .read(serverRepoProvider)
         .save(
-          ServerProfile(
-            id: '${widget.projectId}-${name.toLowerCase().replaceAll(RegExp('[^a-z0-9]+'), '-')}',
-            projectId: widget.projectId,
-            name: name,
-            env: _env,
-            host: _host.text.trim(),
-            port: _portNumber!,
-            user: _user.text.trim(),
-            authKind: _auth,
-            vaultRef: stored.valueOrNull!.id,
-            hostKeyFingerprint: _tested?.fingerprint,
+          _profile(
+            id: old?.id ?? _newId(),
+            vaultRef: vaultRef,
+            fingerprint: _tested?.fingerprint ?? old?.hostKeyFingerprint,
           ),
         );
     if (!mounted) return;
-    switch (saved) {
-      case Ok(:final value):
-        Navigator.of(context).pop(value);
-      case Err(:final error):
-        setState(() {
-          _saving = false;
-          _error = error.message;
-        });
+    if (saved case Err(:final error)) return _fail(error);
+    final shared = (ref.read(serversProvider).value ?? const <ServerProfile>[]).any(
+      (s) => s.id != old?.id && s.vaultRef == old?.vaultRef,
+    );
+    if (old != null && vaultRef != old.vaultRef && !shared) {
+      // The old entry is replaced; a failure here only leaves a stray row.
+      await vault.delete(old.vaultRef);
+      ref.invalidate(vaultEntriesProvider(old.projectId));
+      if (!mounted) return;
     }
+    Navigator.of(context).pop(saved.valueOrNull);
   }
 
   @override
@@ -175,12 +261,31 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
       children: [FieldLabel(label), child],
     );
 
+    final projects = ref.watch(projectsProvider).value ?? const <Project>[];
+    final projectIds = {_projectId, for (final p in projects) p.id};
+    String projectName(String id) => projects.where((p) => p.id == id).firstOrNull?.name ?? id;
+    final pinned = _existing?.hostKeyFingerprint;
+
     return AppDialog(
-      title: 'Add server',
-      subtitle: Text(widget.projectId, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+      title: _editing ? 'Edit server' : 'Add server',
+      subtitle: _editing
+          ? Text(_existing!.name, style: const TextStyle(fontSize: 12, color: AppColors.textMuted))
+          : null,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          field(
+            'Project',
+            DropdownButtonFormField<String>(
+              key: const Key('server.project'),
+              initialValue: _projectId,
+              dropdownColor: AppColors.surface,
+              style: const TextStyle(fontSize: 14, color: AppColors.text),
+              items: [for (final id in projectIds) DropdownMenuItem(value: id, child: Text(projectName(id)))],
+              onChanged: (v) => setState(() => _projectId = v ?? _projectId),
+            ),
+          ),
+          const SizedBox(height: 16),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -225,55 +330,31 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
               semanticLabel: 'Authentication',
               options: const {SshAuthKind.key: 'SSH key', SshAuthKind.password: 'Password'},
               value: _auth,
-              onChanged: (v) => setState(() => _auth = v),
+              onChanged: (v) => setState(() {
+                _auth = v;
+                _tested = null;
+              }),
             ),
           ),
           const SizedBox(height: 14),
           if (_auth == SshAuthKind.key) ...[
             const FieldLabel('Keys found in ~/.ssh'),
+            if (_editing && _existing!.authKind == SshAuthKind.key)
+              _KeyOption(
+                key: const Key('server.key.stored'),
+                selected: _keepStored,
+                title: 'Keep the stored key',
+                detail: 'the key already in the vault for this server',
+                onTap: () => _pickKey(null),
+              ),
             for (final k in _keys)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Semantics(
-                  inMutuallyExclusiveGroup: true,
-                  checked: k == _key,
-                  button: true,
-                  child: InkWell(
-                    key: Key('server.key.${k.path}'),
-                    borderRadius: BorderRadius.circular(AppRadii.md),
-                    onTap: () => setState(() => _key = k),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: k == _key ? AppColors.accentBg : AppColors.input,
-                        borderRadius: BorderRadius.circular(AppRadii.md),
-                        border: Border.all(color: k == _key ? AppColors.accent : AppColors.borderInput),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            k == _key ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                            size: 16,
-                            color: k == _key ? AppColors.accent : AppColors.textFaint,
-                          ),
-                          const SizedBox(width: 10),
-                          Text(
-                            k.path.split('/').last,
-                            style: AppText.mono.copyWith(fontSize: 13, color: AppColors.text),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              '${k.type.toLowerCase()} · ${k.fingerprint} · ${k.hasPassphrase ? 'has passphrase' : 'no passphrase'}',
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+              _KeyOption(
+                key: Key('server.key.${k.path}'),
+                selected: k == _key,
+                title: k.path.split('/').last,
+                detail:
+                    '${k.type.toLowerCase()} · ${k.fingerprint} · ${k.hasPassphrase ? 'has passphrase' : 'no passphrase'}',
+                onTap: () => _pickKey(k),
               ),
             const Row(
               children: [
@@ -297,8 +378,35 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
           ] else
             field(
               'Password',
-              TextField(key: const Key('server.password'), controller: _password, obscureText: true),
+              TextField(
+                key: const Key('server.password'),
+                controller: _password,
+                obscureText: true,
+                decoration: InputDecoration(
+                  hintText: _editing && _existing!.authKind == SshAuthKind.password
+                      ? 'Leave empty to keep the stored password'
+                      : null,
+                ),
+              ),
             ),
+          const SizedBox(height: 16),
+          field(
+            'Run on connect (optional)',
+            TextField(
+              key: const Key('server.startup'),
+              controller: _startup,
+              style: AppText.mono.copyWith(fontSize: 13, color: AppColors.text),
+              decoration: const InputDecoration(hintText: 'cd /srv/project/current && exec bash'),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text(
+              'Runs instead of the login shell, like  ssh -t host "<command>". End it with  exec bash  to '
+              'keep a shell open.',
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
+          ),
           const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.all(12),
@@ -328,8 +436,13 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
                 Expanded(
                   child: Text(
                     _tested != null
-                        ? 'Connection test passed · Host key ${_tested!.type.replaceFirst('ssh-', '').toUpperCase()} ${_tested!.fingerprint} will be pinned'
-                        : _testError ?? 'Test the connection to see and pin the server host key.',
+                        ? 'Connection test passed: signed in as ${_user.text.trim()} · Host key '
+                              '${_tested!.type.replaceFirst('ssh-', '').toUpperCase()} ${_tested!.fingerprint} '
+                              '${_tested!.fingerprint == pinned ? 'matches the pinned key' : (pinned == null ? 'will be pinned' : 'will replace the pinned $pinned')}'
+                        : _testError ??
+                              (_needsTest
+                                  ? 'Test the connection: it signs in with this key and pins the server host key.'
+                                  : 'Connection details unchanged; the pinned host key stays.'),
                     style: TextStyle(
                       fontSize: 13,
                       color: _tested != null
@@ -389,15 +502,70 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
           OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
           const SizedBox(width: 10),
           Tooltip(
-            message: _tested == null ? 'Test the connection first' : '',
+            message: _needsTest && _tested == null ? 'Test the connection first' : '',
             child: FilledButton(
               key: const Key('server.save'),
-              onPressed: _formOk && _tested != null && unlocked && !_saving ? _save : null,
-              child: Text(_saving ? 'Saving…' : 'Save server'),
+              onPressed: _formOk && (!_needsTest || _tested != null) && unlocked && !_saving ? _save : null,
+              child: Text(_saving ? 'Saving…' : (_editing ? 'Save changes' : 'Save server')),
             ),
           ),
         ],
       ),
     );
   }
+}
+
+class _KeyOption extends StatelessWidget {
+  const _KeyOption({
+    super.key,
+    required this.selected,
+    required this.title,
+    required this.detail,
+    required this.onTap,
+  });
+  final bool selected;
+  final String title;
+  final String detail;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Semantics(
+      inMutuallyExclusiveGroup: true,
+      checked: selected,
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.accentBg : AppColors.input,
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            border: Border.all(color: selected ? AppColors.accent : AppColors.borderInput),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                size: 16,
+                color: selected ? AppColors.accent : AppColors.textFaint,
+              ),
+              const SizedBox(width: 10),
+              Text(title, style: AppText.mono.copyWith(fontSize: 13, color: AppColors.text)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  detail,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }

@@ -61,19 +61,25 @@ void main() {
 
   tearDownAll(() => logs.delete(recursive: true));
 
-  ServerProfile server({SshAuthKind auth = SshAuthKind.key, String? fp, String user = 'wptest'}) =>
-      ServerProfile(
-        id: 'it-local',
-        projectId: 'it',
-        name: 'local',
-        env: auth == SshAuthKind.key ? VaultEnv.prod : VaultEnv.dev,
-        host: _host,
-        port: _port,
-        user: user,
-        authKind: auth,
-        vaultRef: auth == SshAuthKind.key ? keyRef : passRef,
-        hostKeyFingerprint: fp ?? pinned,
-      );
+  ServerProfile server({
+    SshAuthKind auth = SshAuthKind.key,
+    String? fp,
+    String user = 'wptest',
+    String? startup,
+    String? vaultRef,
+  }) => ServerProfile(
+    id: 'it-local',
+    projectId: 'it',
+    name: 'local',
+    env: auth == SshAuthKind.key ? VaultEnv.prod : VaultEnv.dev,
+    host: _host,
+    port: _port,
+    user: user,
+    authKind: auth,
+    vaultRef: vaultRef ?? (auth == SshAuthKind.key ? keyRef : passRef),
+    hostKeyFingerprint: fp ?? pinned,
+    startupCommand: startup,
+  );
 
   Future<String> run(TerminalSession s, String command, Pattern until) async {
     final buf = StringBuffer();
@@ -146,6 +152,30 @@ void main() {
     final file = logs.listSync().whereType<File>().single;
     expect(file.readAsStringSync(), contains('logged-line'));
     expect(file.statSync().modeString(), 'rw-------');
+  });
+
+  test('Test connection signs in and returns the host key, even before it is pinned', () async {
+    final pem = SshKeyScanner().readPrivateKey('test/fixtures/ssh/id_ed25519').valueOrNull!;
+    final r = await ssh.test(server(fp: ''), pem);
+    expect(r.valueOrNull?.fingerprint, pinned);
+  });
+
+  test('Test connection fails when the server rejects the key', () async {
+    final other = SshKeyScanner().readPrivateKey('test/fixtures/ssh/legacy_rsa').valueOrNull!;
+    final r = await ssh.test(server(fp: ''), other);
+    expect(r.errorOrNull?.message, contains('rejected the SSH key'));
+  });
+
+  test('Run on connect: the command runs in a pty instead of the login shell', () async {
+    final s = (await ssh.open(server(startup: 'cd /tmp && exec bash'))).valueOrNull!;
+    expect(await run(s, 'echo dir=\$(pwd) tty=\$(tty)', 'tty=/dev/pts'), contains('dir=/tmp'));
+    s.write(Uint8List.fromList(utf8.encode('exit 0\n')));
+    expect(await s.exitCode.timeout(const Duration(seconds: 10)), 0);
+  });
+
+  test('a missing vault entry says so instead of failing to log in', () async {
+    final r = await ssh.open(server(vaultRef: 'it/not-there'));
+    expect(r.errorOrNull?.message, contains('is not in the vault (project it)'));
   });
 
   test('a locked vault refuses to connect', () async {
