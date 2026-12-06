@@ -80,9 +80,11 @@ class CrashReport {
     ].join('\n\n'),
   );
 
-  String commentBody() => _cap(
+  /// [note] goes under the heading, e.g. why a closed issue stays closed.
+  String commentBody({String? note}) => _cap(
     [
       'Happened again.',
+      ?note,
       _details(),
       if (message.isNotEmpty) _fence('$type: $message'),
       '<details><summary>Stack trace</summary>\n',
@@ -188,14 +190,16 @@ String crashFingerprint(String type, List<String> frames) {
 
 /// Where crash reports go.
 abstract interface class CrashFiler {
-  /// Files [report] (a new issue, or a comment on the open one with the same
+  /// Files [report] (a new issue, or a comment on the issue with the same
   /// fingerprint) and returns the issue URL.
   Future<AppResult<String>> file(CrashReport report);
 }
 
 /// Files crashes as GitHub issues labelled `crash` in [owner]/[repo] and adds
-/// new ones to project [projectNumber] in its Backlog column. Repeats of an
-/// open crash become comments.
+/// new ones to project [projectNumber] in its Backlog column. Repeats of a
+/// known crash become comments on its issue, open or closed. A closed issue is
+/// reopened only when the crashing version was published after it was closed
+/// (the fix did not hold); older builds just lack the fix.
 class GitHubCrashFiler implements CrashFiler {
   GitHubCrashFiler(this._api, {required this.owner, required this.repo, this.projectNumber = 10});
 
@@ -207,22 +211,36 @@ class GitHubCrashFiler implements CrashFiler {
 
   @override
   Future<AppResult<String>> file(CrashReport report) async {
-    final target = await _api.graphql(_targetQuery, variables: {'owner': owner, 'name': repo});
+    final target = await _api.graphql(
+      _targetQuery,
+      variables: {'owner': owner, 'name': repo, 'tag': 'v${report.version}'},
+    );
     if (target case Err(:final error)) return Err(error);
     final repository = (target as Ok<Map<String, Object?>, AppFailure>).value.obj('repository');
     final repoId = repository?.str('id');
     if (repository == null || repoId == null) return Err(NotFoundFailure('$owner/$repo not found'));
 
     final marker = CrashReport.marker(report.fingerprint);
-    final open = repository.obj('issues')?.list('nodes') ?? const [];
-    final existing = open.where((i) => (i.str('body') ?? '').contains(marker)).firstOrNull;
-    if (existing != null) {
-      final r = await _api.graphql(
-        _commentMutation,
-        variables: {'subject': existing.str('id'), 'body': report.commentBody()},
+    bool same(Map<String, Object?> i) => (i.str('body') ?? '').contains(marker);
+    final existing = (repository.obj('issues')?.list('nodes') ?? const []).where(same).firstOrNull;
+    if (existing != null) return _comment(existing, report.commentBody());
+
+    final closed = (repository.obj('closed')?.list('nodes') ?? const []).where(same).firstOrNull;
+    if (closed != null) {
+      final closedAt = DateTime.tryParse(closed.str('closedAt') ?? '');
+      final published = DateTime.tryParse(repository.obj('release')?.str('publishedAt') ?? '');
+      if (closedAt != null && published != null && published.isAfter(closedAt)) {
+        final r = await _api.graphql(_reopenMutation, variables: {'issue': closed.str('id')});
+        if (r case Err(:final error)) return Err(error);
+        return _comment(
+          closed,
+          report.commentBody(note: 'Reopened: ${report.version} came out after this was closed.'),
+        );
+      }
+      return _comment(
+        closed,
+        report.commentBody(note: '${report.version} predates the fix for this issue, so it stays closed.'),
       );
-      if (r case Err(:final error)) return Err(error);
-      return Ok(existing.str('url') ?? '');
     }
 
     final labelId = repository.obj('label')?.str('id') ?? await _createLabel();
@@ -240,6 +258,12 @@ class GitHubCrashFiler implements CrashFiler {
     final issueId = issue?.str('id');
     if (issueId != null) await _addToBacklog(issueId);
     return Ok(issue?.str('url') ?? '');
+  }
+
+  Future<AppResult<String>> _comment(Map<String, Object?> issue, String body) async {
+    final r = await _api.graphql(_commentMutation, variables: {'subject': issue.str('id'), 'body': body});
+    if (r case Err(:final error)) return Err(error);
+    return Ok(issue.str('url') ?? '');
   }
 
   Future<String?> _createLabel() async {
@@ -290,13 +314,17 @@ class GitHubCrashFiler implements CrashFiler {
   }
 
   static const _targetQuery = r'''
-query CrashTarget($owner: String!, $name: String!) {
+query CrashTarget($owner: String!, $name: String!, $tag: String!) {
   repository(owner: $owner, name: $name) {
     id
     label(name: "crash") { id }
     issues(labels: ["crash"], states: OPEN, first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) {
       nodes { id url body }
     }
+    closed: issues(labels: ["crash"], states: CLOSED, first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      nodes { id url body closedAt }
+    }
+    release(tagName: $tag) { publishedAt }
   }
 }''';
 
@@ -325,6 +353,11 @@ mutation CrashIssue($repo: ID!, $title: String!, $body: String!, $labels: [ID!])
   static const _commentMutation = r'''
 mutation CrashComment($subject: ID!, $body: String!) {
   addComment(input: {subjectId: $subject, body: $body}) { subject { id } }
+}''';
+
+  static const _reopenMutation = r'''
+mutation CrashReopen($issue: ID!) {
+  reopenIssue(input: {issueId: $issue}) { issue { id } }
 }''';
 
   static const _addItemMutation = r'''
