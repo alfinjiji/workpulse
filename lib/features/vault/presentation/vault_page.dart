@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard, KeyEvent, KeyboardLockMode;
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
@@ -350,13 +351,20 @@ class _UnlockedVaultState extends ConsumerState<_UnlockedVault> {
                           ),
                         ),
                       ),
-                      child: Text(
-                        p.name,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: p.id == _project ? AppColors.text : AppColors.textNav,
-                        ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ProjectSwatch(p.id, size: 8),
+                          const SizedBox(width: 8),
+                          Text(
+                            p.name,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: p.id == _project ? AppColors.text : AppColors.textNav,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),

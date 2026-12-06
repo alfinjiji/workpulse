@@ -5,6 +5,7 @@ import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/app_settings.dart';
 import '../../../core/link_opener.dart';
+import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
 import '../../../core/router/routes.dart';
 import '../../../core/shell/title_bar.dart' show formatUptime;
@@ -696,8 +697,15 @@ class _ProjectCard extends ConsumerWidget {
         children: [
           Row(
             children: [
+              ProjectSwatch(project.id),
+              const SizedBox(width: 8),
               Expanded(
-                child: Text(project.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                child: Text(
+                  project.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
               ),
               StatusPill(
                 label: ready ? 'stopped' : 'needs setup',
@@ -707,11 +715,18 @@ class _ProjectCard extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 6),
-          Text(
-            ready
-                ? '${project.localPath} · $services service${services == 1 ? '' : 's'}'
-                : 'No compose file found in ${project.localPath}',
-            style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+          Tooltip(
+            message: '${project.localPath}',
+            waitDuration: const Duration(milliseconds: 600),
+            child: Text(
+              ready
+                  // Only a stack that ran before has containers to count.
+                  ? '${project.localPath}${services > 0 ? ' · $services container${services == 1 ? '' : 's'}' : ''}'
+                  : 'No compose file found in ${project.localPath}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
           ),
           const SizedBox(height: 14),
           if (ready)

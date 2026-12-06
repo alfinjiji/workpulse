@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/link_opener.dart';
+import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
@@ -294,9 +295,19 @@ class _PullList extends StatelessWidget {
               ),
               Expanded(
                 flex: _flex[1],
-                child: Text(
-                  pr.projectId,
-                  style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                child: Row(
+                  children: [
+                    ProjectSwatch(pr.projectId, size: 8),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        pr.projectId,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Expanded(

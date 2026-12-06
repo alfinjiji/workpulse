@@ -261,6 +261,63 @@ class FieldLabel extends StatelessWidget {
   );
 }
 
+/// A dialog's title row: title (and optional subtitle) on the left, the
+/// close button pinned to the top-right corner.
+///
+/// The title group is one [Expanded], so a subtitle can never leave unused
+/// space between itself and the close button.
+class DialogHeader extends StatelessWidget {
+  const DialogHeader({super.key, required this.title, this.subtitle, this.titleColor, this.onClose});
+
+  final String title;
+  final Widget? subtitle;
+  final Color? titleColor;
+
+  /// Defaults to closing the dialog.
+  final VoidCallback? onClose;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const Key('dialog.header'),
+    padding: const EdgeInsets.fromLTRB(22, 12, 12, 12),
+    decoration: const BoxDecoration(
+      border: Border(bottom: BorderSide(color: AppColors.borderStrong)),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.dialogTitle.copyWith(color: titleColor),
+                ),
+              ),
+              if (subtitle != null) ...[const SizedBox(width: 12), Flexible(child: subtitle!)],
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        SizedBox.square(
+          dimension: 32,
+          child: IconButton(
+            key: const Key('dialog.close'),
+            tooltip: 'Close',
+            iconSize: 16,
+            padding: EdgeInsets.zero,
+            color: AppColors.textMuted,
+            onPressed: onClose ?? () => Navigator.of(context).maybePop(),
+            icon: const Icon(Icons.close),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 /// Standard dialog frame: title row with close, body, footer bar.
 class AppDialog extends StatelessWidget {
   const AppDialog({
@@ -290,26 +347,7 @@ class AppDialog extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: const EdgeInsets.fromLTRB(22, 14, 12, 14),
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: AppColors.borderStrong)),
-            ),
-            child: Row(
-              children: [
-                Text(title, style: AppText.dialogTitle.copyWith(color: titleColor)),
-                if (subtitle != null) ...[const SizedBox(width: 12), Flexible(child: subtitle!)],
-                const Spacer(),
-                IconButton(
-                  tooltip: 'Close',
-                  iconSize: 16,
-                  color: AppColors.textMuted,
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
-          ),
+          DialogHeader(title: title, subtitle: subtitle, titleColor: titleColor),
           Flexible(
             child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(22, 20, 22, 20), child: body),
           ),

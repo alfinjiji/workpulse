@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../platform/capabilities.dart';
+import '../project_colors.dart';
 import '../providers.dart';
 import '../router/routes.dart';
 import '../theme/app_theme.dart';
@@ -215,7 +216,7 @@ class _ProjectList extends ConsumerWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   child: Row(
                     children: [
-                      StatusDot(p.id == runningId ? AppColors.success : AppColors.idle),
+                      ProjectSwatch(p.id),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
@@ -227,8 +228,11 @@ class _ProjectList extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      if (p.id == runningId)
+                      if (p.id == runningId) ...[
+                        const StatusDot(AppColors.success, size: 6),
+                        const SizedBox(width: 5),
                         const Text('running', style: TextStyle(fontSize: 11, color: AppColors.success)),
+                      ],
                     ],
                   ),
                 ),
@@ -277,10 +281,11 @@ class _ResourceMeter extends ConsumerWidget {
                         color: AppColors.textFaint,
                       ),
                     ),
-                    Spacer(),
-                    Flexible(
+                    SizedBox(width: 8),
+                    Expanded(
                       child: Text(
                         'Details →',
+                        textAlign: TextAlign.right,
                         maxLines: 1,
                         overflow: TextOverflow.clip,
                         style: TextStyle(fontSize: 11, color: AppColors.accentSoft),

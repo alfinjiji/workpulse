@@ -2,20 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../../core/project_colors.dart';
 import '../../../core/theme/app_theme.dart';
 
 /// Colour dot per project, stable across screens.
-Color projectColor(String id) {
-  const palette = [
-    AppColors.accent,
-    AppColors.success,
-    AppColors.purple,
-    AppColors.warning,
-    Color(0xFFF27FB8),
-  ];
-  return palette[id.codeUnits.fold<int>(0, (a, b) => a + b) % palette.length];
-}
-
 /// Searchable multi-select Project dropdown with counts (shared by Pull
 /// requests and, later, Notes).
 class ProjectFilterButton extends ConsumerStatefulWidget {
@@ -209,7 +199,7 @@ class _ProjectFilterButtonState extends ConsumerState<ProjectFilterButton> {
                           on: widget.selected.contains(p.id),
                           name: p.name,
                           count: widget.counts[p.id] ?? 0,
-                          dot: projectColor(p.id),
+                          dot: ref.read(projectColorProvider(p.id)),
                           onTap: () => widget.onToggle(p.id),
                         ),
                       if (matches.isEmpty)

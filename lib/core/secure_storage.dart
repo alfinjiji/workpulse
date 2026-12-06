@@ -144,8 +144,9 @@ class ResilientSecureStore implements SecureStore {
   ResilientSecureStore({SecureStore? keyring, required this.fallback, String? keyringUnavailable})
     : _keyring = keyringUnavailable == null ? keyring : null,
       _reason = keyringUnavailable {
-    if (_keyring == null)
+    if (_keyring == null) {
       _log.warning('Keyring unavailable ($_reason): sign-ins kept in ${fallback.file.path}');
+    }
     if (fallback.readAll()['mode'] == 'file' && _keyring != null) {
       _reason = 'the system keyring did not keep sign-ins across restarts';
       _log.warning('Using ${fallback.file.path}: $_reason');

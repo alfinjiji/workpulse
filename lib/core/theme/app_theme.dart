@@ -48,6 +48,34 @@ abstract final class AppColors {
   static const prodBg = Color(0xFF3A1218);
   static const prodText = Color(0xFFFFB3BA);
   static const purple = Color(0xFFA78BFA);
+
+  /// One colour per project (sidebar, board picker, cards, PRs, vault).
+  /// Picked to stay apart from each other and readable on the dark surfaces;
+  /// shown as rounded squares so they never read as the round status dots.
+  static const projectPalette = [
+    Color(0xFF38BDF8), // sky
+    Color(0xFFA78BFA), // violet
+    Color(0xFFFBBF24), // amber
+    Color(0xFFF472B6), // pink
+    Color(0xFF2DD4BF), // teal
+    Color(0xFFFB923C), // orange
+    Color(0xFF818CF8), // indigo
+    Color(0xFFA3E635), // lime
+    Color(0xFFFB7185), // rose
+    Color(0xFFD6A77A), // sand
+  ];
+  static const projectPaletteNames = [
+    'Sky',
+    'Violet',
+    'Amber',
+    'Pink',
+    'Teal',
+    'Orange',
+    'Indigo',
+    'Lime',
+    'Rose',
+    'Sand',
+  ];
 }
 
 abstract final class AppRadii {
