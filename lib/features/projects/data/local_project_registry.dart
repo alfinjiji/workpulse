@@ -55,6 +55,12 @@ class LocalProjectRegistry implements ProjectRegistry {
     return out.stream;
   }
 
+  @override
+  Future<void> rename(String projectId, String? name) => _inner.rename(projectId, name);
+
+  @override
+  Future<void> setGroup(List<String> projectIds, String? name) => _inner.setGroup(projectIds, name);
+
   /// Attaches each workspace to the linked project of its GitHub remote.
   static List<Project> merge(List<Project> linked, List<LocalWorkspace> local) => [
     for (final p in linked)

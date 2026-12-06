@@ -21,10 +21,11 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import '../../../core/widgets/settings_row.dart';
 import '../../projects/presentation/link_repo_dialog.dart';
+import '../../projects/presentation/project_dialogs.dart';
 import '../../servers/presentation/add_server_dialog.dart';
 
 enum SettingsTab {
-  accounts('Accounts'),
+  accounts('Accounts & projects'),
   servers('Servers'),
   vault('Vault'),
   docker('Docker & startup'),
@@ -214,26 +215,6 @@ class _Accounts extends ConsumerWidget {
                 child: const Text('Sign out'),
               ),
             ),
-            if (ref.watch(githubRegistryProvider) != null) ...[
-              for (final p in ref.watch(projectsProvider).value ?? const <Project>[])
-                SettingsRow(
-                  key: Key('settings.linked.${p.repo?.fullName}'),
-                  title: p.repo?.fullName ?? p.name,
-                  subtitle: 'Board: ${p.boardTitle ?? 'none'}',
-                  trailing: OutlinedButton(
-                    onPressed: () => ref.read(githubRegistryProvider)!.unlink(p.repo!.fullName),
-                    child: const Text('Unlink'),
-                  ),
-                ),
-              SettingsRow(
-                title: 'Linked repositories',
-                subtitle: 'Each repo maps to one Projects (v2) board',
-                trailing: FilledButton(
-                  onPressed: () => showDialog<bool>(context: context, builder: (_) => const LinkRepoDialog()),
-                  child: const Text('+ Link repository'),
-                ),
-              ),
-            ],
             const _GoogleRow(),
             if (storage != null)
               SettingsRow(
@@ -262,6 +243,8 @@ class _Accounts extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 18),
+        const _Projects(),
+        const SizedBox(height: 18),
         const _ProjectColors(),
       ],
     );
@@ -275,6 +258,90 @@ String _tilde(String path) {
 }
 
 String _sentence(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+
+/// Linked repos as projects: rename, combine several repos into one, split
+/// them again, link and unlink.
+class _Projects extends ConsumerWidget {
+  const _Projects();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final groups = ProjectGroup.of(ref.watch(projectsProvider).value ?? const <Project>[]);
+    final github = ref.watch(githubRegistryProvider);
+    Future<void> open(Widget dialog) => showDialog<bool>(context: context, builder: (_) => dialog);
+    return _Section(
+      title: 'Projects',
+      subtitle:
+          'Rename a project, or combine repos (e.g. frontend + backend) into one project with one board',
+      action: github == null
+          ? null
+          : FilledButton(
+              onPressed: () => open(const LinkRepoDialog()),
+              child: const Text('+ Link repository'),
+            ),
+      children: [
+        for (final g in groups)
+          SettingsRow(
+            key: Key('settings.project.${g.members.first.id}'),
+            title: g.name,
+            subtitle:
+                '${[for (final m in g.members) m.repo?.fullName ?? m.id].join(' + ')} · Board: ${g.primary.boardTitle ?? 'none'}',
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                OutlinedButton(
+                  key: Key('settings.rename.${g.members.first.id}'),
+                  onPressed: () => open(RenameProjectDialog(group: g)),
+                  child: const Text('Rename'),
+                ),
+                const SizedBox(width: 8),
+                PopupMenuButton<String>(
+                  key: Key('settings.projectMenu.${g.members.first.id}'),
+                  tooltip: 'More for ${g.name}',
+                  color: AppColors.surface,
+                  icon: const Icon(Icons.more_horiz, size: 18, color: AppColors.textSecondary),
+                  onSelected: (v) async {
+                    final registry = ref.read(projectRegistryProvider);
+                    switch (v) {
+                      case 'combine':
+                        await open(CombineProjectsDialog(group: g));
+                      case 'split':
+                        await registry.setGroup([for (final m in g.members) m.id], null);
+                      default:
+                        if (v.startsWith('split:')) {
+                          await registry.setGroup([v.substring(6)], null);
+                        } else if (v.startsWith('unlink:')) {
+                          await github?.unlink(v.substring(7));
+                        }
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    if (groups.length > 1)
+                      const PopupMenuItem(value: 'combine', child: Text('Combine with other repos…')),
+                    if (g.isCombined) ...[
+                      const PopupMenuItem(value: 'split', child: Text('Split into separate projects')),
+                      for (final m in g.members)
+                        PopupMenuItem(
+                          value: 'split:${m.id}',
+                          child: Text('Take ${m.repo?.name ?? m.id} out'),
+                        ),
+                    ],
+                    if (github != null)
+                      for (final m in g.members)
+                        if (m.repo != null)
+                          PopupMenuItem(
+                            value: 'unlink:${m.repo!.fullName}',
+                            child: Text('Unlink ${m.repo!.fullName}'),
+                          ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
 
 /// A colour per project; "Automatic" picks a distinct one.
 class _ProjectColors extends ConsumerWidget {
@@ -298,73 +365,74 @@ class _ProjectColors extends ConsumerWidget {
       title: 'Project colours',
       subtitle: 'Shown in the sidebar, on the board, in pull requests, Local & Docker and the vault',
       children: [
-        for (final p in projects)
-          SettingsRow(
-            key: Key('settings.color.${p.id}'),
-            title: p.name,
-            subtitle: picked.containsKey(p.id)
-                ? AppColors.projectPaletteNames[picked[p.id]!.clamp(0, AppColors.projectPalette.length - 1)]
-                : 'Automatic',
-            trailing: PopupMenuButton<int>(
-              key: Key('settings.colorPicker.${p.id}'),
-              tooltip: 'Colour for ${p.name}',
-              color: AppColors.surface,
-              onSelected: (i) => pick(p.id, i < 0 ? null : i),
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: -1,
-                  child: Row(
-                    children: [
-                      const Icon(Icons.auto_awesome, size: 14, color: AppColors.textMuted),
-                      const SizedBox(width: 10),
-                      Text(
-                        'Automatic',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: picked.containsKey(p.id) ? null : AppColors.accentSoft,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                for (final (i, c) in AppColors.projectPalette.indexed)
+        for (final g in ProjectGroup.of(projects))
+          if (g.members.first case final p)
+            SettingsRow(
+              key: Key('settings.color.${p.id}'),
+              title: g.name,
+              subtitle: picked.containsKey(p.id)
+                  ? AppColors.projectPaletteNames[picked[p.id]!.clamp(0, AppColors.projectPalette.length - 1)]
+                  : 'Automatic',
+              trailing: PopupMenuButton<int>(
+                key: Key('settings.colorPicker.${p.id}'),
+                tooltip: 'Colour for ${p.name}',
+                color: AppColors.surface,
+                onSelected: (i) => pick(p.id, i < 0 ? null : i),
+                itemBuilder: (_) => [
                   PopupMenuItem(
-                    key: Key('settings.colorOption.${p.id}.$i'),
-                    value: i,
+                    value: -1,
                     child: Row(
                       children: [
-                        Container(
-                          width: 14,
-                          height: 14,
-                          decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(4)),
-                        ),
+                        const Icon(Icons.auto_awesome, size: 14, color: AppColors.textMuted),
                         const SizedBox(width: 10),
-                        Text(AppColors.projectPaletteNames[i], style: const TextStyle(fontSize: 13)),
-                        if (picked[p.id] == i) ...[
-                          const Spacer(),
-                          const Icon(Icons.check, size: 14, color: AppColors.accentSoft),
-                        ],
+                        Text(
+                          'Automatic',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: picked.containsKey(p.id) ? null : AppColors.accentSoft,
+                          ),
+                        ),
                       ],
                     ),
                   ),
-              ],
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  border: Border.all(color: AppColors.borderInput),
-                  borderRadius: BorderRadius.circular(AppRadii.md),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ProjectSwatch(p.id, size: 14),
-                    const SizedBox(width: 8),
-                    const Icon(Icons.expand_more, size: 14, color: AppColors.textMuted),
-                  ],
+                  for (final (i, c) in AppColors.projectPalette.indexed)
+                    PopupMenuItem(
+                      key: Key('settings.colorOption.${p.id}.$i'),
+                      value: i,
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 14,
+                            height: 14,
+                            decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(4)),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(AppColors.projectPaletteNames[i], style: const TextStyle(fontSize: 13)),
+                          if (picked[p.id] == i) ...[
+                            const Spacer(),
+                            const Icon(Icons.check, size: 14, color: AppColors.accentSoft),
+                          ],
+                        ],
+                      ),
+                    ),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: AppColors.borderInput),
+                    borderRadius: BorderRadius.circular(AppRadii.md),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ProjectSwatch(p.id, size: 14),
+                      const SizedBox(width: 8),
+                      const Icon(Icons.expand_more, size: 14, color: AppColors.textMuted),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
       ],
     );
   }

@@ -50,9 +50,18 @@ int stableHash(String s) {
 
 /// Palette index per project id.
 final projectColorIndexProvider = Provider<Map<String, int>>((ref) {
-  final ids = [for (final p in ref.watch(projectsProvider).value ?? const <Project>[]) p.id];
+  // A combined project has one colour: its first repo's.
+  final groups = ProjectGroup.of(ref.watch(projectsProvider).value ?? const <Project>[]);
   final picked = ref.watch(appSettingsProvider.select((s) => s.projectColors));
-  return assignProjectColors(ids, picked, paletteSize: AppColors.projectPalette.length);
+  final lead = assignProjectColors(
+    [for (final g in groups) g.members.first.id],
+    picked,
+    paletteSize: AppColors.projectPalette.length,
+  );
+  return {
+    for (final g in groups)
+      for (final m in g.members) m.id: lead[g.members.first.id]!,
+  };
 });
 
 /// The colour of project [id] (the first palette colour for an unknown id).

@@ -105,7 +105,7 @@ class _ProjectFilterButtonState extends ConsumerState<ProjectFilterButton> {
     return StatefulBuilder(
       builder: (context, setPanel) {
         final q = _query.text.trim().toLowerCase();
-        final matches = widget.projects.where((p) => p.name.toLowerCase().contains(q)).toList();
+        final matches = widget.projects.where((p) => p.label.toLowerCase().contains(q)).toList();
         Widget option({
           required Key key,
           required bool on,
@@ -197,7 +197,7 @@ class _ProjectFilterButtonState extends ConsumerState<ProjectFilterButton> {
                         option(
                           key: Key('projectFilter.${p.id}'),
                           on: widget.selected.contains(p.id),
-                          name: p.name,
+                          name: p.label,
                           count: widget.counts[p.id] ?? 0,
                           dot: ref.read(projectColorProvider(p.id)),
                           onTap: () => widget.onToggle(p.id),

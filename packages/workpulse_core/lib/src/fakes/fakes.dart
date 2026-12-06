@@ -82,6 +82,20 @@ class FakeProjectRegistry implements ProjectRegistry {
 
   @override
   Stream<List<Project>> watchProjects() => _projects.stream;
+
+  @override
+  Future<void> rename(String projectId, String? name) async => _projects.value = [
+    for (final p in _projects.value)
+      p.id == projectId ? p.copyWith(name: (name?.trim().isEmpty ?? true) ? p.id : name!.trim()) : p,
+  ];
+
+  @override
+  Future<void> setGroup(List<String> projectIds, String? name) async => _projects.value = [
+    for (final p in _projects.value)
+      projectIds.contains(p.id)
+          ? p.copyWith(group: () => (name?.trim().isEmpty ?? true) ? null : name!.trim())
+          : p,
+  ];
 }
 
 class FakeGitHubBoardRepo implements GitHubBoardRepo {
@@ -456,13 +470,19 @@ class FakeComposeRunner implements ComposeRunner {
 }
 
 class FakeProjectSwitcher implements ProjectSwitcher {
-  FakeProjectSwitcher(this.compose, {this.latency = Duration.zero, Project? active})
-    : _state = ValueStream(
-        active == null ? const SwitchIdle() : SwitchActive(project: active, since: Seed.now),
-      );
+  FakeProjectSwitcher(
+    this.compose, {
+    this.latency = Duration.zero,
+    Project? active,
+    Future<List<Project>> Function()? projects,
+  }) : _projects = projects, // ignore: prefer_initializing_formals
+       _state = ValueStream(
+         active == null ? const SwitchIdle() : SwitchActive(project: active, since: Seed.now),
+       );
 
   final FakeComposeRunner compose;
   final Duration latency;
+  final Future<List<Project>> Function()? _projects;
   final ValueStream<SwitchState> _state;
   Future<AppResult<void>>? _inFlight;
 
@@ -481,39 +501,50 @@ class FakeProjectSwitcher implements ProjectSwitcher {
     return run.whenComplete(() => _inFlight = null);
   }
 
+  /// [p] plus the other repos of its combined project with a stack.
+  Future<List<Project>> _stackOf(Project p) async => [
+    p,
+    for (final m in await _projects?.call() ?? const <Project>[])
+      if (m.id != p.id && m.groupId == p.groupId && m.hasLocalStack) m,
+  ];
+
   Future<AppResult<void>> _activate(Project next) async {
     final prev = _state.value;
+    // No await without a project list: state changes stay where they were.
+    final stack = _projects == null ? [next] : await _stackOf(next);
+    final also = stack.skip(1).toList();
     if (prev is SwitchActive) {
-      if (prev.project == next) return const Ok(null);
-      _state.value = SwitchStopping(from: prev.project, to: next);
-      final down = await compose.down(prev.project);
-      if (down case Err(:final error)) {
-        _state.value = SwitchFailed(project: prev.project, failure: error);
+      if (prev.covers(next) && prev.stack.length == stack.length) return const Ok(null);
+      for (final from in prev.stack.where((p) => !stack.any((s) => s.id == p.id))) {
+        _state.value = SwitchStopping(from: from, to: next);
+        final down = await compose.down(from);
+        if (down case Err(:final error)) {
+          _state.value = SwitchFailed(project: from, failure: error);
+          return Err(error);
+        }
+      }
+    }
+    final total = [for (final p in stack) ...Seed.containers(p, running: true)].length;
+    for (var i = 0; i < total; i++) {
+      _state.value = SwitchStarting(project: next, also: also, running: i, total: total);
+      await Future<void>.delayed(latency);
+    }
+    for (final p in stack) {
+      final up = await compose.up(p);
+      if (up case Err(:final error)) {
+        _state.value = SwitchFailed(project: next, also: also, failure: error);
         return Err(error);
       }
     }
-    final total = Seed.containers(next, running: true).length;
-    for (var i = 0; i < total; i++) {
-      _state.value = SwitchStarting(project: next, running: i, total: total);
-      await Future<void>.delayed(latency);
-    }
-    final up = await compose.up(next);
-    if (up case Err(:final error)) {
-      _state.value = SwitchFailed(project: next, failure: error);
-      return Err(error);
-    }
-    _state.value = SwitchActive(project: next, since: DateTime.now());
+    _state.value = SwitchActive(project: next, also: also, since: DateTime.now());
     return const Ok(null);
   }
 
   @override
   Future<AppResult<void>> stopOthers() async {
-    final active = switch (_state.value) {
-      SwitchActive(:final project) => project.composeProject,
-      _ => null,
-    };
+    final keep = {for (final p in _state.value.stack) p.composeProject};
     final running = await compose.engine.watchRunningProjects().first;
-    for (final p in running.where((p) => p != active)) {
+    for (final p in running.where((p) => !keep.contains(p))) {
       compose.engine.setProjectRunning(p, false);
     }
     return const Ok(null);
@@ -523,11 +554,17 @@ class FakeProjectSwitcher implements ProjectSwitcher {
   Future<AppResult<void>> stopActive() async {
     final s = _state.value;
     if (s is! SwitchActive) return const Ok(null);
-    final total = (await compose.engine.watchProject(s.project.composeProject).first).length;
-    _state.value = SwitchStopping(from: s.project, total: total);
-    final r = await compose.down(s.project);
-    _state.value = r.isOk ? const SwitchIdle() : SwitchFailed(project: s.project, failure: r.errorOrNull!);
-    return r;
+    for (final p in s.stack) {
+      final total = (await compose.engine.watchProject(p.composeProject).first).length;
+      _state.value = SwitchStopping(from: p, total: total);
+      final r = await compose.down(p);
+      if (r case Err(:final error)) {
+        _state.value = SwitchFailed(project: p, failure: error);
+        return r;
+      }
+    }
+    _state.value = const SwitchIdle();
+    return const Ok(null);
   }
 }
 

@@ -117,9 +117,13 @@ class SearchField extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     width: width,
     height: 36,
+    // Fills the 36 px box so it lines up with 36 px buttons beside it.
     child: TextField(
       controller: controller,
       onChanged: onChanged,
+      expands: true,
+      maxLines: null,
+      textAlignVertical: TextAlignVertical.center,
       style: const TextStyle(fontSize: 13),
       decoration: InputDecoration(
         hintText: hint,

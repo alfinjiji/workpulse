@@ -38,12 +38,14 @@ class LocalProjectsPage extends ConsumerWidget {
       SwitchIdle() => null,
     };
     final busy = state is SwitchStopping || state is SwitchStarting;
-    final others = projects.where((p) => p != focus).toList();
+    // A combined project's repos run together: each gets an active card.
+    final stack = [?focus, ...state.stack.where((p) => p != focus)];
+    final others = projects.where((p) => !stack.contains(p)).toList();
     final composeCount = projects.where((p) => p.hasLocalStack).length;
     final roots = ref.watch(appSettingsProvider.select((s) => s.workspaceRoots));
     final scanner = ref.watch(localRegistryProvider);
     final strays = (ref.watch(runningStacksProvider).value ?? const <String>{})
-        .where((s) => s != focus?.composeProject)
+        .where((s) => !stack.any((p) => p.composeProject == s))
         .toList();
     final unlinked = ref.watch(unlinkedWorkspacesProvider);
 
@@ -102,7 +104,7 @@ class LocalProjectsPage extends ConsumerWidget {
                 SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Only one project runs at a time. Starting another one stops and downs the current stack first. Named volumes are kept.',
+                    'Only one project runs at a time; a combined project runs all its repos together. Starting another one stops and downs the current stacks first. Named volumes are kept.',
                     style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
                   ),
                 ),
@@ -130,10 +132,11 @@ class LocalProjectsPage extends ConsumerWidget {
             ),
           ),
         if (focus != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-            child: _ActiveProject(project: focus, state: state),
-          )
+          for (final p in stack)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+              child: _ActiveProject(key: Key('local.active.${p.id}'), project: p, state: state),
+            )
         else
           const Padding(
             padding: EdgeInsets.fromLTRB(24, 16, 24, 0),
@@ -283,7 +286,7 @@ class _ComposeLogPanel extends ConsumerWidget {
 }
 
 class _ActiveProject extends ConsumerStatefulWidget {
-  const _ActiveProject({required this.project, required this.state});
+  const _ActiveProject({super.key, required this.project, required this.state});
 
   final Project project;
   final SwitchState state;
@@ -373,7 +376,10 @@ class _ActiveProjectState extends ConsumerState<_ActiveProject> {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         ProjectSwatch(project.id, size: 12),
-                        Text(project.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                        Text(
+                          project.label,
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                        ),
                         StatusPill(label: badge, fg: badgeFg, bg: badgeBg),
                         const StatusPill(
                           label: 'Starts on login',
@@ -703,7 +709,7 @@ class _ProjectCard extends ConsumerWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  project.name,
+                  project.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),

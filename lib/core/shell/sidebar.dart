@@ -204,45 +204,62 @@ class _ProjectList extends ConsumerWidget {
             ),
           ),
         ),
-        for (final p in projects)
-          Material(
-            color: p.id == selected ? const Color(0xFF141A23) : Colors.transparent,
-            borderRadius: BorderRadius.circular(AppRadii.md),
-            child: InkWell(
-              key: Key('project.${p.id}'),
-              borderRadius: BorderRadius.circular(AppRadii.md),
-              onTap: () {
-                ref.read(selectedProjectProvider.notifier).select(p.id);
-                context.go(AppRoute.board.path);
-              },
-              child: SizedBox(
-                height: 30,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Row(
-                    children: [
-                      ProjectSwatch(p.id),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          p.name,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: p.id == selected ? AppColors.text : AppColors.textSecondary,
+        for (final g in ProjectGroup.of(projects))
+          Builder(
+            builder: (context) {
+              final active = g.contains(selected);
+              return Material(
+                color: active ? const Color(0xFF141A23) : Colors.transparent,
+                borderRadius: BorderRadius.circular(AppRadii.md),
+                child: InkWell(
+                  key: Key('project.${g.members.first.id}'),
+                  borderRadius: BorderRadius.circular(AppRadii.md),
+                  onTap: () {
+                    // A combined project keeps the repo picked inside it.
+                    if (!active) ref.read(selectedProjectProvider.notifier).select(g.primary.id);
+                    context.go(AppRoute.board.path);
+                  },
+                  child: SizedBox(
+                    height: 30,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Row(
+                        children: [
+                          ProjectSwatch(g.members.first.id),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              g.name,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: active ? AppColors.text : AppColors.textSecondary,
+                              ),
+                            ),
                           ),
-                        ),
+                          if (g.isCombined)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: Tooltip(
+                                message: [for (final m in g.members) m.repo?.fullName ?? m.id].join('\n'),
+                                child: Text(
+                                  '${g.members.length} repos',
+                                  style: const TextStyle(fontSize: 11, color: AppColors.textFaint),
+                                ),
+                              ),
+                            ),
+                          if (runningId != null && g.contains(runningId)) ...[
+                            const StatusDot(AppColors.success, size: 6),
+                            const SizedBox(width: 5),
+                            const Text('running', style: TextStyle(fontSize: 11, color: AppColors.success)),
+                          ],
+                        ],
                       ),
-                      if (p.id == runningId) ...[
-                        const StatusDot(AppColors.success, size: 6),
-                        const SizedBox(width: 5),
-                        const Text('running', style: TextStyle(fontSize: 11, color: AppColors.success)),
-                      ],
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
       ],
     );

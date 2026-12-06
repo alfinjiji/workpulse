@@ -38,9 +38,12 @@ class BoardPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final projectId = ref.watch(selectedProjectProvider);
+    final selected = ref.watch(selectedProjectProvider);
     final projects = ref.watch(projectsProvider).value ?? const <Project>[];
-    final project = projects.where((p) => p.id == projectId).firstOrNull;
+    // A combined project shows one board: its first repo with a board.
+    final group = ProjectGroup.find(projects, selected);
+    final projectId = group?.primary.id ?? selected;
+    final project = group?.primary;
     final canLink = ref.watch(githubRegistryProvider) != null;
     if (ref.watch(projectsProvider).hasValue && projects.isEmpty) {
       return _Empty(
@@ -59,7 +62,7 @@ class BoardPage extends ConsumerWidget {
     });
 
     return switch (board) {
-      AsyncData(:final value) => _BoardView(board: value, project: project),
+      AsyncData(:final value) => _BoardView(board: value, project: project, group: group),
       AsyncError(:final error) => _Empty(
         icon: Icons.cloud_off_outlined,
         title: "Couldn't load the board",
@@ -73,10 +76,11 @@ class BoardPage extends ConsumerWidget {
 }
 
 class _BoardView extends ConsumerStatefulWidget {
-  const _BoardView({required this.board, required this.project});
+  const _BoardView({required this.board, required this.project, this.group});
 
   final Board board;
   final Project? project;
+  final ProjectGroup? group;
 
   @override
   ConsumerState<_BoardView> createState() => _BoardViewState();
@@ -135,6 +139,10 @@ class _BoardViewState extends ConsumerState<_BoardView> {
       builder: (_) => NewTaskDialog(
         projectId: board.projectId,
         repo: board.repo,
+        repos: [
+          for (final m in widget.group?.members ?? const <Project>[])
+            if (m.repo != null) m.repo!,
+        ],
         columns: board.columns,
         initialColumn: column ?? board.columns.first.id,
         me: ref.read(accountProvider).value?.login,
@@ -245,7 +253,7 @@ class _BoardViewState extends ConsumerState<_BoardView> {
                     const SizedBox(width: 10),
                     Flexible(
                       child: Text(
-                        widget.project?.name ?? board.repo.name,
+                        widget.group?.name ?? widget.project?.name ?? board.repo.name,
                         style: AppText.pageTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -258,24 +266,25 @@ class _BoardViewState extends ConsumerState<_BoardView> {
                         color: AppColors.surface,
                         onSelected: (id) => ref.read(selectedProjectProvider.notifier).select(id),
                         itemBuilder: (_) => [
-                          for (final p in projects)
-                            CheckedPopupMenuItem(
-                              value: p.id,
-                              checked: p.id == board.projectId,
-                              child: Row(
-                                children: [
-                                  ProjectSwatch(p.id),
-                                  const SizedBox(width: 10),
-                                  Flexible(
-                                    child: Text(
-                                      '${p.boardTitle ?? p.name}  ·  ${p.name}',
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 13),
+                          for (final g in ProjectGroup.of(projects))
+                            if (g.primary case final p)
+                              CheckedPopupMenuItem(
+                                value: p.id,
+                                checked: p.id == board.projectId,
+                                child: Row(
+                                  children: [
+                                    ProjectSwatch(p.id),
+                                    const SizedBox(width: 10),
+                                    Flexible(
+                                      child: Text(
+                                        '${p.boardTitle ?? g.name}  ·  ${g.name}',
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 13),
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
                         ],
                         child: Container(
                           height: 28,
@@ -344,7 +353,10 @@ class _BoardViewState extends ConsumerState<_BoardView> {
           ),
           const SizedBox(height: 2),
           Text(
-            'github.com/${board.repo.fullName}',
+            (widget.group?.isCombined ?? false)
+                ? [for (final m in widget.group!.members) 'github.com/${m.repo?.fullName ?? m.id}']
+                      .join('  ·  ')
+                : 'github.com/${board.repo.fullName}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: AppText.mono.copyWith(color: AppColors.textMuted),
@@ -524,6 +536,7 @@ class _BoardViewState extends ConsumerState<_BoardView> {
       item: item,
       dragging: dragging,
       dimmed: dimmed && !dragging,
+      showRepo: widget.group?.isCombined ?? false,
       initialsFor: _initials,
       onRetry: () => actions.retry(board.projectId, item),
       onOpen: dragging ? null : () => _edit(item),
@@ -552,9 +565,11 @@ class _LocalStackBanner extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(switchStateProvider).value;
-    if (state is! SwitchActive || state.project.id != projectId) return const SizedBox.shrink();
-    final containers =
-        ref.watch(containersProvider(state.project.composeProject)).value ?? const <ContainerInfo>[];
+    if (state is! SwitchActive || !state.stack.any((p) => p.id == projectId)) return const SizedBox.shrink();
+    // Every running repo of the (combined) project.
+    final containers = [
+      for (final p in state.stack) ...?ref.watch(containersProvider(p.composeProject)).value,
+    ];
     final healthy = containers.where((c) => c.isRunning && c.health != ContainerHealth.unhealthy).length;
     final appUrl = state.project.appUrl ?? _urlFromPorts(containers);
 
@@ -624,6 +639,11 @@ class _FilterButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => OutlinedButton(
     style: OutlinedButton.styleFrom(
+      // Same 36 px box as the filter field beside it (no tap-target padding).
+      minimumSize: const Size(0, 36),
+      maximumSize: const Size(double.infinity, 36),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.standard,
       backgroundColor: active ? AppColors.accentBg : AppColors.surface,
       side: BorderSide(color: active ? AppColors.accent : AppColors.borderStrong),
       foregroundColor: active ? AppColors.textStrong : AppColors.textBody,

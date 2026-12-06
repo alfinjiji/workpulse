@@ -41,12 +41,12 @@ class _UsagePageState extends ConsumerState<UsagePage> {
     final df = ref.watch(diskUsageProvider).value;
     final engine = ref.read(dockerEngineProvider);
     final state = ref.watch(switchStateProvider).value;
-    final running = state is SwitchActive ? state.project : null;
+    final stack = state is SwitchActive ? state.stack : const <Project>[];
     // Built in two steps on purpose: a cascade `..sort` after the ternary
     // would sort the const empty list when nothing runs, and throw.
     final containers = <ContainerInfo>[
-      if (running != null)
-        ...?ref.watch(containersProvider(running.composeProject)).value?.where((c) => c.isRunning),
+      for (final p in stack)
+        ...?ref.watch(containersProvider(p.composeProject)).value?.where((c) => c.isRunning),
     ]..sort((a, b) => b.memoryBytes.compareTo(a.memoryBytes));
 
     return ListView(
@@ -82,7 +82,9 @@ class _UsagePageState extends ConsumerState<UsagePage> {
                   docker: snap.memDocker,
                   other: snap.memUsed - snap.memDocker,
                   total: snap.memTotal,
-                  dockerLabel: running == null ? 'Docker' : 'Docker (${running.name} containers + engine)',
+                  dockerLabel: stack.isEmpty
+                      ? 'Docker'
+                      : 'Docker (${stack.first.groupName} containers + engine)',
                   dockerDetail: containers
                       .map((c) => '${c.service} ${formatBytes(c.memoryBytes, decimals: 0)}')
                       .join(' · '),
