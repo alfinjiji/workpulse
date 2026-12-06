@@ -9,7 +9,8 @@ final _log = Logger('notifications');
 /// - PR polls (checks, reviews) and board poll diffs,
 /// - board changes that ran out of retries, and notes sync errors,
 /// - Docker's event stream (crashes, kills, OOM, restart loops),
-/// - the resource meter (low disk).
+/// - the resource meter (low disk),
+/// - a newer WorkPulse release (once per version).
 ///
 /// Streams that the app already watches (PRs, resources, notes sync) come
 /// in through [onPulls], [onResources] and [onNotes] so they poll once.
@@ -75,6 +76,25 @@ class NotificationSources {
     }
   }
 
+  /// Every update check. Posts once per version: [notified] reads and
+  /// [markNotified] keeps the last version announced (across restarts), and
+  /// a version the user [dismissed] from the sidebar stays quiet.
+  Future<void> onRelease(
+    Release? r, {
+    required String current,
+    required Future<String?> Function() notified,
+    required Future<void> Function(String version) markNotified,
+    String? dismissed,
+  }) async {
+    if (r == null || r.version == dismissed || r.version == _notifiedRelease) return;
+    _notifiedRelease = r.version;
+    if (await notified() == r.version) return;
+    await markNotified(r.version);
+    _postAll([updateNotification(r, current: current, now: _clock())]);
+  }
+
+  String? _notifiedRelease;
+
   void onResources(ResourceSnapshot s) {
     if (s.diskTotal == 0) return;
     final n = _disk.check(
@@ -99,3 +119,14 @@ class NotificationSources {
     }
   }
 }
+
+/// "WorkPulse 0.4.0 is available", opening the Update page.
+AppNotification updateNotification(Release r, {required String current, required DateTime now}) =>
+    AppNotification(
+      id: 'update:${r.version}',
+      category: NotificationCategory.updates,
+      title: 'WorkPulse ${r.version} is available',
+      body: 'You have $current.${r.prerelease ? ' This is a pre-release.' : ''}',
+      at: now,
+      actions: const [NotificationAction(id: 'update', label: "What's new")],
+    );

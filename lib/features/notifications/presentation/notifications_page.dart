@@ -27,6 +27,7 @@ enum NotificationFilter {
   NotificationCategory.containers => (Icons.inventory_2_outlined, AppColors.danger),
   NotificationCategory.board => (Icons.view_week_outlined, AppColors.accent),
   NotificationCategory.syncVault => (Icons.sync_problem, AppColors.warning),
+  NotificationCategory.updates => (Icons.system_update_alt, AppColors.accent),
 };
 
 /// The bell: everything WorkPulse told you about, with filters and actions.

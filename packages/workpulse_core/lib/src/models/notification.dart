@@ -1,6 +1,6 @@
 import 'package:meta/meta.dart';
 
-enum NotificationCategory { pullRequests, containers, board, syncVault }
+enum NotificationCategory { pullRequests, containers, board, syncVault, updates }
 
 @immutable
 class NotificationAction {

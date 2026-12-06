@@ -51,6 +51,8 @@ Future<void> runNotificationAction(
       router.go(AppRoute.usage.path);
     case 'notes':
       router.go(AppRoute.notes.path);
+    case 'update':
+      router.go(AppRoute.update.path);
     default:
       switch (n.category) {
         case NotificationCategory.pullRequests:
@@ -62,6 +64,8 @@ Future<void> runNotificationAction(
           router.go(AppRoute.board.path);
         case NotificationCategory.syncVault:
           router.go(AppRoute.notifications.path);
+        case NotificationCategory.updates:
+          router.go(AppRoute.update.path);
       }
   }
 }
