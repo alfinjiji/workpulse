@@ -167,9 +167,23 @@ class ProjectDiskUsage {
 /// What a single cleanup action removes. Volumes are never pruned in bulk.
 enum PruneTarget { unusedImages, buildCache, stoppedContainers }
 
-/// The state of the one-active-project switcher.
+/// The state of the one-active-project switcher. A combined project's repos
+/// count as one project: their stacks run together ([SwitchActive.also]).
 sealed class SwitchState {
   const SwitchState();
+
+  /// Every repo whose stack is (or is being brought) up: the one started
+  /// plus the other repos of its combined project.
+  List<Project> get stack => switch (this) {
+    SwitchActive(:final project, :final also) ||
+    SwitchStarting(:final project, :final also) ||
+    SwitchFailed(:final project, :final also) => [project, ...also],
+    SwitchStopping(:final from) => [from],
+    SwitchIdle() => const [],
+  };
+
+  /// Whether [p]'s stack belongs to this state's project.
+  bool covers(Project p) => stack.any((s) => s.id == p.id);
 }
 
 final class SwitchIdle extends SwitchState {
@@ -188,20 +202,34 @@ final class SwitchStopping extends SwitchState {
 }
 
 final class SwitchStarting extends SwitchState {
-  const SwitchStarting({required this.project, required this.running, required this.total});
+  const SwitchStarting({
+    required this.project,
+    required this.running,
+    required this.total,
+    this.also = const [],
+  });
   final Project project;
+
+  /// The other repos of [project]'s combined project, started with it.
+  final List<Project> also;
+
+  /// Containers running / total, across every repo.
   final int running;
   final int total;
 }
 
 final class SwitchActive extends SwitchState {
-  const SwitchActive({required this.project, required this.since});
+  const SwitchActive({required this.project, required this.since, this.also = const []});
   final Project project;
+
+  /// The other repos of [project]'s combined project, running with it.
+  final List<Project> also;
   final DateTime since;
 }
 
 final class SwitchFailed extends SwitchState {
-  const SwitchFailed({required this.project, required this.failure});
+  const SwitchFailed({required this.project, required this.failure, this.also = const []});
   final Project project;
+  final List<Project> also;
   final AppFailure failure;
 }

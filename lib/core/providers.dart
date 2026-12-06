@@ -246,10 +246,12 @@ final runtimeStoreProvider = Provider<RuntimeStore>((ref) => DbRuntimeStore(ref.
 
 final projectSwitcherProvider = Provider<ProjectSwitcher>((ref) {
   if (ref.watch(githubDemoProvider)) {
+    final registry = ref.watch(projectRegistryProvider);
     return FakeProjectSwitcher(
       ref.watch(_fakeComposeProvider),
       latency: ref.watch(demoLatencyProvider),
       active: Seed.nestofar,
+      projects: () => registry.watchProjects().first,
     );
   }
   final registry = ref.watch(projectRegistryProvider);

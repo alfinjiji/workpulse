@@ -237,4 +237,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Workspace roots: ~/projects, ~/work, ~/code ·'), findsOneWidget);
   });
+
+  testWidgets('a combined project runs all its repos together', (tester) async {
+    final c = await pumpApp(tester);
+    await tester.runAsync(
+      () => c.read(projectRegistryProvider).setGroup(['nestofar', 'core-be'], 'Nestofar'),
+    );
+    await tester.pumpAndSettle();
+    await openLocal(tester);
+    await tester.ensureVisible(find.byKey(const Key('local.start.core-be')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('local.start.core-be')));
+    await tester.pumpAndSettle();
+
+    // No "Switch to …?" warning: core-be joins nestofar instead of replacing it.
+    expect(find.byType(SwitchWarningDialog), findsNothing);
+    expect(find.byKey(const Key('local.active.core-be')), findsOneWidget);
+    expect(find.byKey(const Key('local.active.nestofar')), findsOneWidget);
+    expect(find.byKey(const Key('local.card.core-be')), findsNothing);
+    expect(find.byKey(const Key('local.stopOthers')), findsNothing); // neither counts as a stray
+    final running = await tester.runAsync(() => c.read(dockerEngineProvider).watchRunningProjects().first);
+    expect(running, {'nestofar', 'core-be'});
+    expect(c.read(switchStateProvider).value!.stack.map((p) => p.id), ['core-be', 'nestofar']);
+  });
 }

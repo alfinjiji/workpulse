@@ -565,9 +565,11 @@ class _LocalStackBanner extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(switchStateProvider).value;
-    if (state is! SwitchActive || state.project.id != projectId) return const SizedBox.shrink();
-    final containers =
-        ref.watch(containersProvider(state.project.composeProject)).value ?? const <ContainerInfo>[];
+    if (state is! SwitchActive || !state.stack.any((p) => p.id == projectId)) return const SizedBox.shrink();
+    // Every running repo of the (combined) project.
+    final containers = [
+      for (final p in state.stack) ...?ref.watch(containersProvider(p.composeProject)).value,
+    ];
     final healthy = containers.where((c) => c.isRunning && c.health != ContainerHealth.unhealthy).length;
     final appUrl = state.project.appUrl ?? _urlFromPorts(containers);
 

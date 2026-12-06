@@ -10,7 +10,13 @@ import 'switch_warning_dialog.dart';
 Future<AppFailure?> startProject(BuildContext context, WidgetRef ref, Project project) async {
   final switcher = ref.read(projectSwitcherProvider);
   final current = switcher.current;
-  if (current is SwitchActive && current.project != project) {
+  // Another repo of the same combined project joins it rather than replacing
+  // it. Read the running one's group now: it may have been combined since.
+  final projects = ref.read(projectsProvider).value ?? const <Project>[];
+  final runningGroup = current is SwitchActive
+      ? (projects.where((p) => p.id == current.project.id).firstOrNull ?? current.project).groupId
+      : null;
+  if (current is SwitchActive && runningGroup != project.groupId) {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => SwitchWarningDialog(from: current.project, to: project),

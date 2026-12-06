@@ -234,12 +234,11 @@ class _NewSessionButton extends ConsumerWidget {
     final members =
         ProjectGroup.find(projects, ref.watch(selectedProjectProvider))?.members ?? const <Project>[];
     final state = ref.watch(switchStateProvider).value;
-    final running = state is SwitchActive ? state.project : null;
-    final containers = running == null
-        ? const <ContainerInfo>[]
-        : (ref.watch(containersProvider(running.composeProject)).value ?? const <ContainerInfo>[])
-              .where((c) => c.isRunning)
-              .toList();
+    final stack = state is SwitchActive ? state.stack : const <Project>[];
+    final containers = [
+      for (final p in stack)
+        ...?ref.watch(containersProvider(p.composeProject)).value?.where((c) => c.isRunning),
+    ];
     final controller = ref.read(terminalTabsProvider.notifier);
 
     return PopupMenuButton<VoidCallback>(
@@ -406,10 +405,8 @@ class _SidePanel extends ConsumerWidget {
     final tabs = ref.watch(terminalTabsProvider);
     final controller = ref.read(terminalTabsProvider.notifier);
     final state = ref.watch(switchStateProvider).value;
-    final running = state is SwitchActive ? state.project : null;
-    final containers = running == null
-        ? const <ContainerInfo>[]
-        : ref.watch(containersProvider(running.composeProject)).value ?? const <ContainerInfo>[];
+    final stack = state is SwitchActive ? state.stack : const <Project>[];
+    final containers = [for (final p in stack) ...?ref.watch(containersProvider(p.composeProject)).value];
 
     Widget title(String t) => Padding(
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
