@@ -13,6 +13,7 @@ import '../../../core/app_settings.dart';
 import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
 import '../../../core/secure_storage.dart';
+import '../../update/presentation/update_check.dart';
 import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
@@ -682,6 +683,7 @@ class _Updates extends ConsumerWidget {
     final release = ref.watch(latestReleaseProvider);
     final current = ref.watch(updaterProvider).currentVersion;
     final latest = release.value;
+    final lastCheck = ref.watch(lastUpdateCheckProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -718,16 +720,22 @@ class _Updates extends ConsumerWidget {
           subtitle: 'From GitHub Releases of alfinjiji/workpulse',
           children: [
             SettingsRow(
-              title: 'Current version',
+              key: const Key('settings.currentVersion'),
+              title: 'Current version · $current',
               subtitle: switch (release) {
+                _ when release.isLoading => 'Checking GitHub for a newer version…',
                 AsyncError(:final error) =>
-                  '$current · ${error is AppFailure ? error.message : "couldn't reach GitHub"}',
-                _ when latest == null && release.hasValue => '$current · up to date',
-                _ => current,
+                  "Couldn't check: ${error is AppFailure ? error.message : "couldn't reach GitHub"}",
+                _ when latest != null => 'Version ${latest.version} is available',
+                _ => ["You're up to date", if (lastCheck != null) formatCheckedAt(lastCheck)].join(' · '),
               },
-              trailing: OutlinedButton(
-                onPressed: release.isLoading ? null : () => ref.invalidate(latestReleaseProvider),
-                child: Text(release.isLoading ? 'Checking…' : 'Check now'),
+              trailing: OutlinedButton.icon(
+                key: const Key('settings.checkNow'),
+                onPressed: release.isLoading ? null : () => checkForUpdates(ref, context),
+                icon: release.isLoading
+                    ? const SizedBox.square(dimension: 12, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.refresh, size: 14),
+                label: Text(release.isLoading ? 'Checking…' : 'Check now'),
               ),
             ),
             SettingsRow(

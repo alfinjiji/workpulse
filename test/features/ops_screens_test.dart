@@ -158,48 +158,97 @@ void main() {
   });
 
   group('Update', () {
-    testWidgets('top banner: Update downloads, installs with apt, then offers a restart', (tester) async {
+    testWidgets('sidebar tile: Update now downloads, installs with apt, then offers a restart', (
+      tester,
+    ) async {
       final updater = FakeUpdater();
       await pumpApp(tester, overrides: [updaterProvider.overrideWithValue(updater)]);
-      expect(find.text('WorkPulse 1.2.0 is available. You have 1.1.3.'), findsOneWidget);
+      // "Available" is the sidebar tile's job; the top bar stays out of the way.
+      expect(find.byKey(const Key('update.banner')), findsNothing);
+      expect(find.text('Update available'), findsOneWidget);
+      expect(find.text('WorkPulse 1.2.0 · you have 1.1.3'), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('update.banner.update')));
+      await tester.tap(find.byKey(const Key('update.tile.update')));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pumpAndSettle();
       expect(updater.downloaded, isTrue);
       expect(updater.installed, isTrue);
+      expect(find.text('Update installed'), findsOneWidget);
       expect(find.text('WorkPulse 1.2.0 is installed. Restart to start using it.'), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('update.banner.restart')));
+      await tester.tap(find.byKey(const Key('update.tile.restart')));
       await tester.pumpAndSettle();
       expect(updater.restarted, isTrue);
+    });
+
+    testWidgets('the tile can be hidden until the next version', (tester) async {
+      await pumpApp(tester, overrides: [updaterProvider.overrideWithValue(FakeUpdater())]);
+      await tester.tap(find.byKey(const Key('update.tile.dismiss')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('update.tile')), findsNothing);
     });
 
     testWidgets('a cancelled password prompt shows why and offers Try again', (tester) async {
       final updater = FakeUpdater()
         ..installFailure = const AuthFailure('Update cancelled: the password prompt was closed.');
       await pumpApp(tester, overrides: [updaterProvider.overrideWithValue(updater)]);
-      await tester.tap(find.byKey(const Key('update.banner.update')));
+      await tester.tap(find.byKey(const Key('update.tile.update')));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pumpAndSettle();
       expect(
         find.text('Update to 1.2.0 failed: Update cancelled: the password prompt was closed.'),
         findsOneWidget,
       );
+      expect(find.text('Update failed'), findsOneWidget);
       expect(updater.installed, isFalse);
 
       updater.installFailure = null;
-      await tester.tap(find.widgetWithText(FilledButton, 'Try again').first);
+      await tester.tap(find.byKey(const Key('update.tile.retry')));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pumpAndSettle();
       expect(updater.installed, isTrue);
+    });
+
+    testWidgets('Check now says there is an update', (tester) async {
+      await pumpApp(tester, overrides: [updaterProvider.overrideWithValue(FakeUpdater())]);
+      await go(tester, 'settings');
+      await tester.tap(find.byKey(const Key('settings.tab.updates')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('settings.checkNow')));
+      await tester.pumpAndSettle();
+      expect(find.text('WorkPulse 1.2.0 is available. You have 1.1.3.'), findsOneWidget);
+      expect(find.text('Update now'), findsWidgets);
+    });
+
+    testWidgets('Check now says when already up to date', (tester) async {
+      await pumpApp(
+        tester,
+        overrides: [updaterProvider.overrideWithValue(FakeUpdater(currentVersion: '1.2.0'))],
+      );
+      await go(tester, 'settings');
+      await tester.tap(find.byKey(const Key('settings.tab.updates')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('settings.checkNow')));
+      await tester.pumpAndSettle();
+      expect(find.text("You're up to date. WorkPulse 1.2.0 is the latest version."), findsOneWidget);
+      expect(find.textContaining("You're up to date · checked"), findsOneWidget);
+    });
+
+    testWidgets('Check now says why a check failed', (tester) async {
+      await pumpApp(tester, overrides: [updaterProvider.overrideWithValue(_OfflineUpdater())]);
+      await go(tester, 'settings');
+      await tester.tap(find.byKey(const Key('settings.tab.updates')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('settings.checkNow')));
+      await tester.pumpAndSettle();
+      expect(find.text("Couldn't check for updates: Network unavailable"), findsOneWidget);
     });
 
     testWidgets('Update page: notes, Update button, and the manual apt steps', (tester) async {
       final links = RecordingLinkOpener();
       final updater = FakeUpdater();
       await pumpApp(tester, links: links, overrides: [updaterProvider.overrideWithValue(updater)]);
-      await tester.tap(find.text("What's new"));
+      await tester.tap(find.byKey(const Key('update.tile.whatsNew')));
       await tester.pumpAndSettle();
       expect(find.text('WorkPulse 1.2.0'), findsOneWidget);
       expect(find.text('Sticky board due dates'), findsOneWidget); // release notes rendered
@@ -223,8 +272,8 @@ void main() {
     testWidgets('a development build only points at GitHub', (tester) async {
       final updater = FakeUpdater()..installKind = InstallKind.dev;
       await pumpApp(tester, overrides: [updaterProvider.overrideWithValue(updater)]);
-      expect(find.byKey(const Key('update.banner.update')), findsNothing);
-      await tester.tap(find.text("What's new"));
+      expect(find.text('Update now'), findsNothing);
+      await tester.tap(find.byKey(const Key('update.tile.whatsNew')));
       await tester.pumpAndSettle();
       expect(find.textContaining('Development build'), findsOneWidget);
       expect(find.byKey(const Key('update.command')), findsNothing);

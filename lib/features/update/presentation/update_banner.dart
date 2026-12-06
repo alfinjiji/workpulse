@@ -8,8 +8,8 @@ import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
 import 'update_controller.dart';
 
-/// The bar under the title bar: "WorkPulse X is available · Update", then the
-/// download, the install (system password prompt) and "Restart now".
+/// The bar under the title bar while an update needs attention: the install
+/// (system password prompt), "Restart now", or why it failed.
 class UpdateBanner extends ConsumerWidget {
   const UpdateBanner({super.key});
 
@@ -21,10 +21,13 @@ class UpdateBanner extends ConsumerWidget {
     final updater = ref.watch(updaterProvider);
     final controller = ref.read(updateControllerProvider.notifier);
 
-    // Once started, the banner stays until the update is done or dismissed.
-    final active = progress.step != UpdateStep.idle;
-    if (release == null && !active) return const SizedBox.shrink();
-    final version = progress.version ?? release!.version;
+    // "Available" and the download live in the sidebar's update tile; the
+    // bar shows only what needs attention: the password prompt, the restart
+    // and failures.
+    if (progress.step == UpdateStep.idle || progress.step == UpdateStep.downloading) {
+      return const SizedBox.shrink();
+    }
+    final version = progress.version ?? release?.version ?? '';
     // Dismissed: hidden until the next version (never mid-download or install).
     if (!progress.busy && dismissed == version) return const SizedBox.shrink();
 

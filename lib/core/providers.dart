@@ -558,6 +558,7 @@ final latestReleaseProvider = FutureProvider<Release?>((ref) async {
   try {
     final r = await updater.latest(prerelease: prerelease);
     recheckIn(interval);
+    if (ref.mounted) ref.read(lastUpdateCheckProvider.notifier).checked();
     return r;
   } catch (_) {
     // A failed check would otherwise hide an update until tomorrow.
@@ -566,6 +567,16 @@ final latestReleaseProvider = FutureProvider<Release?>((ref) async {
   }
   // No automatic retry: the re-check timer and "Try again" cover a failed check.
 }, retry: (_, _) => null);
+
+/// When the last update check succeeded (Settings → Updates shows it).
+class LastUpdateCheck extends Notifier<DateTime?> {
+  @override
+  DateTime? build() => null;
+
+  void checked() => state = DateTime.now();
+}
+
+final lastUpdateCheckProvider = NotifierProvider<LastUpdateCheck, DateTime?>(LastUpdateCheck.new);
 
 /// The project whose board (and vault tab, terminal, …) is in focus.
 class SelectedProject extends Notifier<String> {
@@ -604,6 +615,13 @@ class DismissedUpdate extends Notifier<String?> {
   void dismiss(String version) {
     state = version;
     unawaited(ref.read(settingsStoreProvider).write(key, version));
+  }
+
+  /// Shows a dismissed update again (the user checked by hand).
+  void undismiss() {
+    if (state == null) return;
+    state = null;
+    unawaited(ref.read(settingsStoreProvider).write(key, null));
   }
 }
 

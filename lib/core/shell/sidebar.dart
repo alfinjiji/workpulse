@@ -10,6 +10,8 @@ import '../router/routes.dart';
 import '../theme/app_theme.dart';
 import '../widgets/status_dot.dart';
 import '../../features/terminal/presentation/terminal_controller.dart';
+import '../../features/update/presentation/update_controller.dart';
+import '../../features/update/presentation/update_tile.dart';
 
 /// The screens in the sidebar, in order (Ctrl+1 … Ctrl+9 follow it).
 List<AppRoute> sidebarRoutes(Capabilities caps) =>
@@ -80,6 +82,9 @@ class Sidebar extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const UpdateTile(),
+                if (release != null || ref.watch(updateControllerProvider).step != UpdateStep.idle)
+                  const SizedBox(height: 10),
                 if (caps.hasDocker) ...[
                   _ResourceMeter(selected: active == AppRoute.usage),
                   const SizedBox(height: 10),
