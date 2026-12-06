@@ -357,7 +357,7 @@ class _UnlockedVaultState extends ConsumerState<_UnlockedVault> {
                           ProjectSwatch(p.id, size: 8),
                           const SizedBox(width: 8),
                           Text(
-                            p.name,
+                            p.label,
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,

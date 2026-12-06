@@ -17,6 +17,12 @@ class RepoRef {
 
   @override
   String toString() => fullName;
+
+  /// `owner/name` → RepoRef; null for anything else.
+  static RepoRef? parse(String? fullName) {
+    final parts = fullName?.split('/') ?? const [];
+    return parts.length == 2 && parts.every((s) => s.isNotEmpty) ? RepoRef(parts[0], parts[1]) : null;
+  }
 }
 
 /// The signed-in GitHub user.
@@ -107,6 +113,7 @@ class BoardItem {
     this.linkedPr,
     this.syncState = SyncState.synced,
     this.syncError,
+    this.repo,
   });
 
   /// The Projects (v2) item id (`PVTI_…`), or `local:<op id>` for a card
@@ -131,6 +138,10 @@ class BoardItem {
   /// Why the last local change did not reach GitHub (shown with Retry).
   final String? syncError;
 
+  /// The repo of the issue / PR (null for drafts, or when unknown). Boards
+  /// of combined projects hold cards from several repos.
+  final RepoRef? repo;
+
   bool get isDraft => kind == BoardItemKind.draft;
 
   /// Created here and not on GitHub yet.
@@ -153,6 +164,7 @@ class BoardItem {
   }) => BoardItem(
     id: id ?? this.id,
     contentId: contentId ?? this.contentId,
+    repo: repo,
     kind: kind ?? this.kind,
     number: number ?? this.number,
     title: title ?? this.title,
@@ -215,11 +227,16 @@ class NewTask {
     this.asDraft = false,
     this.labels = const [],
     this.assignees = const [],
+    this.repo,
   });
   final String title;
   final String body;
   final String statusOptionId;
   final bool asDraft;
+
+  /// Repo to open the issue in; null: the board's own repo. A combined
+  /// project shares one board across several repos.
+  final RepoRef? repo;
   final List<String> labels;
   final List<String> assignees;
 }

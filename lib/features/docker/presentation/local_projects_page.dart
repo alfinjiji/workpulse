@@ -373,7 +373,10 @@ class _ActiveProjectState extends ConsumerState<_ActiveProject> {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         ProjectSwatch(project.id, size: 12),
-                        Text(project.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                        Text(
+                          project.label,
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                        ),
                         StatusPill(label: badge, fg: badgeFg, bg: badgeBg),
                         const StatusPill(
                           label: 'Starts on login',
@@ -703,7 +706,7 @@ class _ProjectCard extends ConsumerWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  project.name,
+                  project.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),

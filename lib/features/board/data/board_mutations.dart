@@ -203,12 +203,13 @@ class BoardWriter {
 
       case OutboxOpType.createIssue:
         final task = BoardOps.taskOf(p, draft: false);
+        final target = task.repo ?? repo;
         var issueId = p['issueId'] as String?;
         var number = p['issueNumber'] as int?;
         if (issueId == null) {
-          final ids = await _ids(repo, labels: task.labels, assignees: task.assignees);
+          final ids = await _ids(target, labels: task.labels, assignees: task.assignees);
           if (ids case Err(:final error)) return Err(error);
-          final meta = (await _repoMeta(repo)).valueOrNull!;
+          final meta = (await _repoMeta(target)).valueOrNull!;
           final r = await client.graphql(
             createIssueMutation,
             variables: {
@@ -240,7 +241,11 @@ class BoardWriter {
         final contentId = item?.contentId;
         if (item == null || contentId == null) return const Err(NotFoundFailure('Card not found on GitHub'));
         final isDraft = item.kind == BoardItemKind.draft;
-        final ids = await _ids(repo, labels: isDraft ? null : patch.labels, assignees: patch.assignees);
+        final ids = await _ids(
+          item.repo ?? repo,
+          labels: isDraft ? null : patch.labels,
+          assignees: patch.assignees,
+        );
         if (ids case Err(:final error)) return Err(error);
         final vars = <String, Object?>{
           'id': contentId,

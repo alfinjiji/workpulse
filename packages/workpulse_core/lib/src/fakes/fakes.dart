@@ -82,6 +82,20 @@ class FakeProjectRegistry implements ProjectRegistry {
 
   @override
   Stream<List<Project>> watchProjects() => _projects.stream;
+
+  @override
+  Future<void> rename(String projectId, String? name) async => _projects.value = [
+    for (final p in _projects.value)
+      p.id == projectId ? p.copyWith(name: (name?.trim().isEmpty ?? true) ? p.id : name!.trim()) : p,
+  ];
+
+  @override
+  Future<void> setGroup(List<String> projectIds, String? name) async => _projects.value = [
+    for (final p in _projects.value)
+      projectIds.contains(p.id)
+          ? p.copyWith(group: () => (name?.trim().isEmpty ?? true) ? null : name!.trim())
+          : p,
+  ];
 }
 
 class FakeGitHubBoardRepo implements GitHubBoardRepo {
