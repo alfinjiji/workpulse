@@ -1134,6 +1134,15 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, Server> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _startupCommandMeta = const VerificationMeta('startupCommand');
+  @override
+  late final GeneratedColumn<String> startupCommand = GeneratedColumn<String>(
+    'startup_command',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1146,6 +1155,7 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, Server> {
     authKind,
     vaultRef,
     hostKeyFp,
+    startupCommand,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1202,6 +1212,12 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, Server> {
     if (data.containsKey('host_key_fp')) {
       context.handle(_hostKeyFpMeta, hostKeyFp.isAcceptableOrUnknown(data['host_key_fp']!, _hostKeyFpMeta));
     }
+    if (data.containsKey('startup_command')) {
+      context.handle(
+        _startupCommandMeta,
+        startupCommand.isAcceptableOrUnknown(data['startup_command']!, _startupCommandMeta),
+      );
+    }
     return context;
   }
 
@@ -1227,6 +1243,10 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, Server> {
         DriftSqlType.string,
         data['${effectivePrefix}host_key_fp'],
       ),
+      startupCommand: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}startup_command'],
+      ),
     );
   }
 
@@ -1247,6 +1267,7 @@ class Server extends DataClass implements Insertable<Server> {
   final String authKind;
   final String vaultRef;
   final String? hostKeyFp;
+  final String? startupCommand;
   const Server({
     required this.id,
     required this.projectId,
@@ -1258,6 +1279,7 @@ class Server extends DataClass implements Insertable<Server> {
     required this.authKind,
     required this.vaultRef,
     this.hostKeyFp,
+    this.startupCommand,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1274,6 +1296,9 @@ class Server extends DataClass implements Insertable<Server> {
     if (!nullToAbsent || hostKeyFp != null) {
       map['host_key_fp'] = Variable<String>(hostKeyFp);
     }
+    if (!nullToAbsent || startupCommand != null) {
+      map['startup_command'] = Variable<String>(startupCommand);
+    }
     return map;
   }
 
@@ -1289,6 +1314,7 @@ class Server extends DataClass implements Insertable<Server> {
       authKind: Value(authKind),
       vaultRef: Value(vaultRef),
       hostKeyFp: hostKeyFp == null && nullToAbsent ? const Value.absent() : Value(hostKeyFp),
+      startupCommand: startupCommand == null && nullToAbsent ? const Value.absent() : Value(startupCommand),
     );
   }
 
@@ -1305,6 +1331,7 @@ class Server extends DataClass implements Insertable<Server> {
       authKind: serializer.fromJson<String>(json['authKind']),
       vaultRef: serializer.fromJson<String>(json['vaultRef']),
       hostKeyFp: serializer.fromJson<String?>(json['hostKeyFp']),
+      startupCommand: serializer.fromJson<String?>(json['startupCommand']),
     );
   }
   @override
@@ -1321,6 +1348,7 @@ class Server extends DataClass implements Insertable<Server> {
       'authKind': serializer.toJson<String>(authKind),
       'vaultRef': serializer.toJson<String>(vaultRef),
       'hostKeyFp': serializer.toJson<String?>(hostKeyFp),
+      'startupCommand': serializer.toJson<String?>(startupCommand),
     };
   }
 
@@ -1335,6 +1363,7 @@ class Server extends DataClass implements Insertable<Server> {
     String? authKind,
     String? vaultRef,
     Value<String?> hostKeyFp = const Value.absent(),
+    Value<String?> startupCommand = const Value.absent(),
   }) => Server(
     id: id ?? this.id,
     projectId: projectId ?? this.projectId,
@@ -1346,6 +1375,7 @@ class Server extends DataClass implements Insertable<Server> {
     authKind: authKind ?? this.authKind,
     vaultRef: vaultRef ?? this.vaultRef,
     hostKeyFp: hostKeyFp.present ? hostKeyFp.value : this.hostKeyFp,
+    startupCommand: startupCommand.present ? startupCommand.value : this.startupCommand,
   );
   Server copyWithCompanion(ServersCompanion data) {
     return Server(
@@ -1359,6 +1389,7 @@ class Server extends DataClass implements Insertable<Server> {
       authKind: data.authKind.present ? data.authKind.value : this.authKind,
       vaultRef: data.vaultRef.present ? data.vaultRef.value : this.vaultRef,
       hostKeyFp: data.hostKeyFp.present ? data.hostKeyFp.value : this.hostKeyFp,
+      startupCommand: data.startupCommand.present ? data.startupCommand.value : this.startupCommand,
     );
   }
 
@@ -1374,13 +1405,15 @@ class Server extends DataClass implements Insertable<Server> {
           ..write('user: $user, ')
           ..write('authKind: $authKind, ')
           ..write('vaultRef: $vaultRef, ')
-          ..write('hostKeyFp: $hostKeyFp')
+          ..write('hostKeyFp: $hostKeyFp, ')
+          ..write('startupCommand: $startupCommand')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, projectId, name, env, host, port, user, authKind, vaultRef, hostKeyFp);
+  int get hashCode =>
+      Object.hash(id, projectId, name, env, host, port, user, authKind, vaultRef, hostKeyFp, startupCommand);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1394,7 +1427,8 @@ class Server extends DataClass implements Insertable<Server> {
           other.user == this.user &&
           other.authKind == this.authKind &&
           other.vaultRef == this.vaultRef &&
-          other.hostKeyFp == this.hostKeyFp);
+          other.hostKeyFp == this.hostKeyFp &&
+          other.startupCommand == this.startupCommand);
 }
 
 class ServersCompanion extends UpdateCompanion<Server> {
@@ -1408,6 +1442,7 @@ class ServersCompanion extends UpdateCompanion<Server> {
   final Value<String> authKind;
   final Value<String> vaultRef;
   final Value<String?> hostKeyFp;
+  final Value<String?> startupCommand;
   final Value<int> rowid;
   const ServersCompanion({
     this.id = const Value.absent(),
@@ -1420,6 +1455,7 @@ class ServersCompanion extends UpdateCompanion<Server> {
     this.authKind = const Value.absent(),
     this.vaultRef = const Value.absent(),
     this.hostKeyFp = const Value.absent(),
+    this.startupCommand = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ServersCompanion.insert({
@@ -1433,6 +1469,7 @@ class ServersCompanion extends UpdateCompanion<Server> {
     required String authKind,
     required String vaultRef,
     this.hostKeyFp = const Value.absent(),
+    this.startupCommand = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        projectId = Value(projectId),
@@ -1453,6 +1490,7 @@ class ServersCompanion extends UpdateCompanion<Server> {
     Expression<String>? authKind,
     Expression<String>? vaultRef,
     Expression<String>? hostKeyFp,
+    Expression<String>? startupCommand,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1466,6 +1504,7 @@ class ServersCompanion extends UpdateCompanion<Server> {
       if (authKind != null) 'auth_kind': authKind,
       if (vaultRef != null) 'vault_ref': vaultRef,
       if (hostKeyFp != null) 'host_key_fp': hostKeyFp,
+      if (startupCommand != null) 'startup_command': startupCommand,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1481,6 +1520,7 @@ class ServersCompanion extends UpdateCompanion<Server> {
     Value<String>? authKind,
     Value<String>? vaultRef,
     Value<String?>? hostKeyFp,
+    Value<String?>? startupCommand,
     Value<int>? rowid,
   }) {
     return ServersCompanion(
@@ -1494,6 +1534,7 @@ class ServersCompanion extends UpdateCompanion<Server> {
       authKind: authKind ?? this.authKind,
       vaultRef: vaultRef ?? this.vaultRef,
       hostKeyFp: hostKeyFp ?? this.hostKeyFp,
+      startupCommand: startupCommand ?? this.startupCommand,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1531,6 +1572,9 @@ class ServersCompanion extends UpdateCompanion<Server> {
     if (hostKeyFp.present) {
       map['host_key_fp'] = Variable<String>(hostKeyFp.value);
     }
+    if (startupCommand.present) {
+      map['startup_command'] = Variable<String>(startupCommand.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1550,6 +1594,7 @@ class ServersCompanion extends UpdateCompanion<Server> {
           ..write('authKind: $authKind, ')
           ..write('vaultRef: $vaultRef, ')
           ..write('hostKeyFp: $hostKeyFp, ')
+          ..write('startupCommand: $startupCommand, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3583,6 +3628,7 @@ typedef $$ServersTableCreateCompanionBuilder = ServersCompanion Function({
   required String authKind,
   required String vaultRef,
   Value<String?> hostKeyFp,
+  Value<String?> startupCommand,
   Value<int> rowid,
 });
 typedef $$ServersTableUpdateCompanionBuilder = ServersCompanion Function({
@@ -3596,6 +3642,7 @@ typedef $$ServersTableUpdateCompanionBuilder = ServersCompanion Function({
   Value<String> authKind,
   Value<String> vaultRef,
   Value<String?> hostKeyFp,
+  Value<String?> startupCommand,
   Value<int> rowid,
 });
 
@@ -3636,6 +3683,9 @@ class $$ServersTableFilterComposer extends Composer<_$AppDatabase, $ServersTable
 
   ColumnFilters<String> get hostKeyFp =>
       $composableBuilder(column: $table.hostKeyFp, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get startupCommand =>
+      $composableBuilder(column: $table.startupCommand, builder: (column) => ColumnFilters(column));
 }
 
 class $$ServersTableOrderingComposer extends Composer<_$AppDatabase, $ServersTable> {
@@ -3675,6 +3725,9 @@ class $$ServersTableOrderingComposer extends Composer<_$AppDatabase, $ServersTab
 
   ColumnOrderings<String> get hostKeyFp =>
       $composableBuilder(column: $table.hostKeyFp, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get startupCommand =>
+      $composableBuilder(column: $table.startupCommand, builder: (column) => ColumnOrderings(column));
 }
 
 class $$ServersTableAnnotationComposer extends Composer<_$AppDatabase, $ServersTable> {
@@ -3708,6 +3761,9 @@ class $$ServersTableAnnotationComposer extends Composer<_$AppDatabase, $ServersT
 
   GeneratedColumn<String> get hostKeyFp =>
       $composableBuilder(column: $table.hostKeyFp, builder: (column) => column);
+
+  GeneratedColumn<String> get startupCommand =>
+      $composableBuilder(column: $table.startupCommand, builder: (column) => column);
 }
 
 class $$ServersTableTableManager
@@ -3745,6 +3801,7 @@ class $$ServersTableTableManager
                 Value<String> authKind = const Value.absent(),
                 Value<String> vaultRef = const Value.absent(),
                 Value<String?> hostKeyFp = const Value.absent(),
+                Value<String?> startupCommand = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ServersCompanion(
                 id: id,
@@ -3757,6 +3814,7 @@ class $$ServersTableTableManager
                 authKind: authKind,
                 vaultRef: vaultRef,
                 hostKeyFp: hostKeyFp,
+                startupCommand: startupCommand,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -3771,6 +3829,7 @@ class $$ServersTableTableManager
                 required String authKind,
                 required String vaultRef,
                 Value<String?> hostKeyFp = const Value.absent(),
+                Value<String?> startupCommand = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ServersCompanion.insert(
                 id: id,
@@ -3783,6 +3842,7 @@ class $$ServersTableTableManager
                 authKind: authKind,
                 vaultRef: vaultRef,
                 hostKeyFp: hostKeyFp,
+                startupCommand: startupCommand,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

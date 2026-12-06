@@ -161,6 +161,9 @@ abstract interface class VaultRepo {
 abstract interface class ServerRepo {
   Stream<List<ServerProfile>> watchServers();
   Future<AppResult<ServerProfile>> save(ServerProfile profile);
+
+  /// Removes the profile only; the caller deletes its vault entry.
+  Future<AppResult<void>> delete(String id);
   Future<List<LocalSshKey>> listLocalKeys();
 
   /// The private key at [path] as unencrypted PEM ([passphrase] opens an
@@ -171,8 +174,14 @@ abstract interface class ServerRepo {
 abstract interface class SshConnector {
   Future<AppResult<TerminalSession>> open(ServerProfile server);
 
-  /// Test connection: returns the server's host key without logging in.
+  /// The server's host key, without logging in.
   Future<AppResult<HostKey>> probe(String host, int port);
+
+  /// Test connection: logs in to [server] with [secret] (PEM key or
+  /// password) and returns the host key it presented. A pinned key on
+  /// [server] must match; an unpinned one is accepted (that's how it gets
+  /// pinned).
+  Future<AppResult<HostKey>> test(ServerProfile server, String secret);
 }
 
 abstract interface class SystemMonitor {

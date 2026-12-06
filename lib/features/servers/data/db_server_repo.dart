@@ -38,10 +38,19 @@ class DbServerRepo implements ServerRepo {
             authKind: s.authKind.name,
             vaultRef: s.vaultRef,
             hostKeyFp: Value(s.hostKeyFingerprint),
+            startupCommand: Value(_blankToNull(s.startupCommand)),
           ),
         );
     return Ok(s);
   }
+
+  @override
+  Future<AppResult<void>> delete(String id) async {
+    await (_db.delete(_db.servers)..where((s) => s.id.equals(id))).go();
+    return const Ok(null);
+  }
+
+  static String? _blankToNull(String? s) => (s == null || s.trim().isEmpty) ? null : s.trim();
 
   @override
   Future<List<LocalSshKey>> listLocalKeys() => _keys.scan();
@@ -61,5 +70,6 @@ class DbServerRepo implements ServerRepo {
     authKind: SshAuthKind.values.asNameMap()[r.authKind] ?? SshAuthKind.key,
     vaultRef: r.vaultRef,
     hostKeyFingerprint: r.hostKeyFp,
+    startupCommand: r.startupCommand,
   );
 }

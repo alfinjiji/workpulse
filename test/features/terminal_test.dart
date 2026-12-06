@@ -231,4 +231,7 @@ class _DroppingConnector implements SshConnector {
   @override
   Future<AppResult<HostKey>> probe(String host, int port) async =>
       const Ok(HostKey(type: 'ssh-ed25519', fingerprint: 'SHA256:x'));
+
+  @override
+  Future<AppResult<HostKey>> test(ServerProfile server, String secret) => probe(server.host, server.port);
 }

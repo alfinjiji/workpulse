@@ -11,6 +11,7 @@ import '../../../core/widgets/status_dot.dart';
 import '../../docker/presentation/container_role_icon.dart';
 import '../../servers/presentation/add_server_dialog.dart';
 import '../../servers/presentation/connect_server.dart';
+import '../../servers/presentation/server_menu.dart';
 import 'terminal_controller.dart';
 
 const terminalTheme = xt.TerminalTheme(
@@ -435,6 +436,7 @@ class _SidePanel extends ConsumerWidget {
                   ),
                   if (!tabs.tabs.any((t) => t.server?.id == s.id && t.status != TabStatus.closed))
                     TextButton(onPressed: () => connectServer(context, ref, s), child: const Text('Connect')),
+                  ServerMenu(s),
                 ],
               ),
             ),

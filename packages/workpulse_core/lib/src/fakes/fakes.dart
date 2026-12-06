@@ -735,6 +735,12 @@ class FakeServerRepo implements ServerRepo {
   }
 
   @override
+  Future<AppResult<void>> delete(String id) async {
+    _servers.value = [..._servers.value.where((s) => s.id != id)];
+    return const Ok(null);
+  }
+
+  @override
   Future<AppResult<String>> readPrivateKey(String path, {String? passphrase}) async =>
       Ok('-----BEGIN OPENSSH PRIVATE KEY-----\nfake key for $path\n-----END OPENSSH PRIVATE KEY-----\n');
 
@@ -772,6 +778,12 @@ class FakeSshConnector implements SshConnector {
     return const Ok(
       HostKey(type: 'ssh-ed25519', fingerprint: 'SHA256:q3Vb8kM2pXr7Lw1yZt9Ue4Hn6Jc0Df5Gs2Ai8Ko3Pm'),
     );
+  }
+
+  @override
+  Future<AppResult<HostKey>> test(ServerProfile server, String secret) async {
+    if (secret.isEmpty) return const Err(SshFailure('No key or password to sign in with'));
+    return probe(server.host, server.port);
   }
 
   @override

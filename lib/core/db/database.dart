@@ -65,6 +65,7 @@ class Servers extends Table {
   TextColumn get authKind => text()();
   TextColumn get vaultRef => text()();
   TextColumn get hostKeyFp => text().nullable()();
+  TextColumn get startupCommand => text().nullable()();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -157,7 +158,7 @@ class AppDatabase extends _$AppDatabase {
   );
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -172,6 +173,8 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(stickyRows);
       }
       if (from < 6) await m.createTable(notificationRows);
+      // v4–6 created `servers` without it.
+      if (from >= 4 && from < 7) await m.addColumn(servers, servers.startupCommand);
     },
   );
 
