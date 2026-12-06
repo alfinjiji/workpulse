@@ -594,26 +594,29 @@ final latestReleaseProvider = FutureProvider<Release?>((ref) async {
   final interval = ref.watch(updateCheckIntervalProvider);
   final tick = ref.watch(updateCheckTickProvider);
   void recheckIn(Duration d) {
-    if (!real) return;
+    // The provider may have been rebuilt (sign-in, settings) while the check
+    // was in flight: a timer started now could never be cancelled.
+    if (!real || !ref.mounted) return;
     final due = DateTime.now().add(d);
     final timer = Timer.periodic(d < tick ? d : tick, (t) {
       if (DateTime.now().isBefore(due)) return;
       t.cancel();
-      ref.invalidateSelf();
+      if (ref.mounted) ref.invalidateSelf();
     });
     ref.onDispose(timer.cancel);
   }
 
+  final Release? r;
   try {
-    final r = await updater.latest(prerelease: prerelease);
-    recheckIn(interval);
-    if (ref.mounted) ref.read(lastUpdateCheckProvider.notifier).checked();
-    return r;
+    r = await updater.latest(prerelease: prerelease);
   } catch (_) {
     // A failed check would otherwise hide an update until tomorrow.
     recheckIn(interval < const Duration(minutes: 30) ? interval : const Duration(minutes: 30));
     rethrow;
   }
+  recheckIn(interval);
+  if (ref.mounted) ref.read(lastUpdateCheckProvider.notifier).checked();
+  return r;
   // No automatic retry: the re-check timer and "Try again" cover a failed check.
 }, retry: (_, _) => null);
 
