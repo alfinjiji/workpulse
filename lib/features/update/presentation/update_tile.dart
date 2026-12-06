@@ -58,17 +58,16 @@ class UpdateTile extends ConsumerWidget {
         textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
       ),
       onPressed: onPressed,
-      child: Text(label),
+      child: Text(label, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
     );
-    final link = TextButton(
+    final link = InkWell(
       key: const Key('update.tile.whatsNew'),
-      style: TextButton.styleFrom(
-        minimumSize: const Size(0, 30),
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        textStyle: const TextStyle(fontSize: 12),
+      borderRadius: BorderRadius.circular(4),
+      onTap: whatsNew,
+      child: const Padding(
+        padding: EdgeInsets.symmetric(vertical: 2),
+        child: Text("What's new →", style: TextStyle(fontSize: 11.5, color: AppColors.accentSoft)),
       ),
-      onPressed: whatsNew,
-      child: const Text("What's new"),
     );
 
     final actions = switch (progress.step) {
@@ -80,22 +79,18 @@ class UpdateTile extends ConsumerWidget {
             const Key('update.tile.update'),
           ),
         ),
-        const SizedBox(width: 4),
-        link,
       ],
       UpdateStep.installed => [
         Expanded(child: primary('Restart to finish', controller.restart, const Key('update.tile.restart'))),
       ],
-      UpdateStep.failed => [
-        if (release != null)
-          Expanded(
-            child: primary('Try again', () => controller.start(release), const Key('update.tile.retry')),
-          ),
-        const SizedBox(width: 4),
-        link,
+      UpdateStep.failed when release != null => [
+        Expanded(
+          child: primary('Try again', () => controller.start(release), const Key('update.tile.retry')),
+        ),
       ],
       _ => const <Widget>[],
     };
+    final showLink = progress.step == UpdateStep.idle || progress.step == UpdateStep.failed;
 
     return Container(
       key: const Key('update.tile'),
@@ -158,11 +153,17 @@ class UpdateTile extends ConsumerWidget {
           ),
           Padding(
             padding: const EdgeInsets.only(left: 23, right: 6, top: 2),
-            child: Text(
-              text,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted, height: 1.35),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  text,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted, height: 1.35),
+                ),
+                if (showLink) ...[const SizedBox(height: 2), link],
+              ],
             ),
           ),
           if (progress.step == UpdateStep.downloading)

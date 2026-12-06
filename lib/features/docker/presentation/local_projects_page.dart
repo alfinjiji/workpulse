@@ -75,7 +75,8 @@ class LocalProjectsPage extends ConsumerWidget {
               Wrap(
                 spacing: 10,
                 children: [
-                  OutlinedButton(onPressed: scanner?.rescan, child: const Text('Rescan')),
+                  // Demo data has nothing to rescan: hide rather than show a dead button.
+                  if (scanner != null) OutlinedButton(onPressed: scanner.rescan, child: const Text('Rescan')),
                   OutlinedButton(
                     onPressed: () =>
                         showDialog<void>(context: context, builder: (_) => const WorkspaceRootsDialog()),
@@ -371,6 +372,7 @@ class _ActiveProjectState extends ConsumerState<_ActiveProject> {
                       spacing: 10,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
+                        ProjectSwatch(project.id, size: 12),
                         Text(project.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                         StatusPill(label: badge, fg: badgeFg, bg: badgeBg),
                         const StatusPill(
@@ -743,9 +745,21 @@ class _ProjectCard extends ConsumerWidget {
               child: const Text('Start'),
             )
           else
-            const Tooltip(
-              message: 'Linking a compose file arrives with the Docker adapter (task 09)',
-              child: OutlinedButton(onPressed: null, child: Text('Choose compose file')),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Add a compose.yaml to the folder, then rescan.',
+                    style: TextStyle(fontSize: 12, color: AppColors.textFaint),
+                  ),
+                ),
+                if (ref.watch(localRegistryProvider) case final registry?)
+                  OutlinedButton(
+                    key: Key('local.rescan.${project.id}'),
+                    onPressed: registry.rescan,
+                    child: const Text('Rescan'),
+                  ),
+              ],
             ),
         ],
       ),

@@ -73,7 +73,7 @@ class LoginPage extends ConsumerWidget {
                 ),
                 const SizedBox(height: 28),
                 const Text(
-                  "Your token is stored in the system keyring and never leaves this device. You'll stay signed in next time.",
+                  "Your token is kept in the system keyring (or a private file only you can read) and never leaves this device. You'll stay signed in next time.",
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.textFaint),
                 ),

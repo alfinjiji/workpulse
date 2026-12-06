@@ -185,6 +185,8 @@ abstract final class AppTheme {
       snackBarTheme: const SnackBarThemeData(
         backgroundColor: AppColors.card,
         contentTextStyle: TextStyle(color: AppColors.text, fontSize: 13),
+        // The default (inverse primary) is dark on this dark surface.
+        actionTextColor: AppColors.accentSoft,
         behavior: SnackBarBehavior.floating,
       ),
       scrollbarTheme: const ScrollbarThemeData(

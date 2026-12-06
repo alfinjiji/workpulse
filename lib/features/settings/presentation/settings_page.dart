@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -247,7 +249,7 @@ class _Accounts extends ConsumerWidget {
                         ? 'GitHub, Google and the remembered vault key stay signed in across restarts.'
                         : 'The keyring reported a problem (${storage.reason}); WorkPulse falls back to a private file.',
                   _ =>
-                    'Because ${storage.reason}. The file is ~/.local/share/workpulse/secrets.json, readable only by you.',
+                    '${_sentence(storage.reason ?? 'the system keyring is unavailable')}. Saved in ~/.local/share/workpulse/secrets.json, readable only by you.',
                 },
                 trailing: Icon(
                   storage.backend == SecretBackend.keyring
@@ -265,6 +267,14 @@ class _Accounts extends ConsumerWidget {
     );
   }
 }
+
+/// `/home/me/x` → `~/x`.
+String _tilde(String path) {
+  final home = Platform.environment['HOME'] ?? '';
+  return home.isNotEmpty && path.startsWith('$home/') ? '~${path.substring(home.length)}' : path;
+}
+
+String _sentence(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 
 /// A colour per project; "Automatic" picks a distinct one.
 class _ProjectColors extends ConsumerWidget {
@@ -453,7 +463,8 @@ class _Servers extends ConsumerWidget {
         ),
         SettingsRow(
           title: 'Log SSH sessions',
-          subtitle: 'Saves session output (not what you type) to ${sshLogDir()}, readable only by you',
+          subtitle:
+              'Saves session output (not what you type) to ${_tilde(sshLogDir())}, readable only by you',
           trailing: SettingsSwitch(
             label: 'Log SSH sessions',
             value: settings.sshSessionLog,
