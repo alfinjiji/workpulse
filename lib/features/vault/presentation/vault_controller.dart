@@ -12,13 +12,18 @@ import '../../../core/secure_storage.dart';
 /// Whether the vault is unlocked, and when it will lock itself.
 @immutable
 class VaultSession {
-  const VaultSession({this.unlocked = false, this.locksAt});
+  const VaultSession({this.unlocked = false, this.locksAt, this.viaRecoveryKey = false});
   final bool unlocked;
   final DateTime? locksAt;
+
+  /// Opened with the recovery key by hand: the passphrase is probably
+  /// forgotten, so the vault offers to set a new one.
+  final bool viaRecoveryKey;
 }
 
 class VaultSessionController extends Notifier<VaultSession> {
   Timer? _timer;
+  bool _viaRecovery = false;
 
   @override
   VaultSession build() {
@@ -33,9 +38,25 @@ class VaultSessionController extends Notifier<VaultSession> {
   VaultRepo get _repo => ref.read(vaultRepoProvider);
   SecureStore get _keyring => ref.read(secureStoreProvider);
 
-  Future<AppFailure?> unlock(String passphrase) => _afterUnlock(_repo.unlock(passphrase));
+  Future<AppFailure?> unlock(String passphrase) {
+    _viaRecovery = false;
+    return _afterUnlock(_repo.unlock(passphrase));
+  }
 
-  Future<AppFailure?> unlockWithRecoveryKey(String key) => _afterUnlock(_repo.unlockWithRecoveryKey(key));
+  Future<AppFailure?> unlockWithRecoveryKey(String key) async {
+    final f = await _afterUnlock(_repo.unlockWithRecoveryKey(key));
+    if (f == null) {
+      _viaRecovery = true;
+      touch();
+    }
+    return f;
+  }
+
+  /// Hides the "set a new passphrase" offer.
+  void dismissRecoveryNotice() {
+    _viaRecovery = false;
+    touch();
+  }
 
   /// Sets up a new vault. Returns the recovery key (or the failure); the
   /// session stays locked until [finishSetup], once the key is saved.
@@ -50,6 +71,7 @@ class VaultSessionController extends Notifier<VaultSession> {
   Future<AppResult<String>> changePassphrase(String next) async {
     final r = await _repo.changePassphrase(next);
     if (r.isOk) {
+      _viaRecovery = false;
       await _remember(ref.read(appSettingsProvider).rememberVault);
       touch();
     }
@@ -92,15 +114,16 @@ class VaultSessionController extends Notifier<VaultSession> {
     final idle = ref.read(vaultAutoLockProvider);
     if (!_repo.isUnlocked) return;
     if (idle == null) {
-      state = const VaultSession(unlocked: true);
+      state = VaultSession(unlocked: true, viaRecoveryKey: _viaRecovery);
       return;
     }
     _timer = Timer(idle, lock);
-    state = VaultSession(unlocked: true, locksAt: DateTime.now().add(idle));
+    state = VaultSession(unlocked: true, locksAt: DateTime.now().add(idle), viaRecoveryKey: _viaRecovery);
   }
 
   void lock() {
     _timer?.cancel();
+    _viaRecovery = false;
     _repo.lock();
     if (ref.mounted) state = const VaultSession();
   }

@@ -75,6 +75,9 @@ const kDemoBuild = bool.fromEnvironment('WORKPULSE_DEMO');
 /// OAuth App client id with Device Flow enabled (`--dart-define=GITHUB_CLIENT_ID=…`).
 const kGitHubClientId = String.fromEnvironment('GITHUB_CLIENT_ID');
 
+/// Only for a GitHub App with expiring user tokens (to refresh them).
+const kGitHubClientSecret = String.fromEnvironment('GITHUB_CLIENT_SECRET');
+
 /// True when GitHub (auth, boards, PRs) runs on fakes.
 final githubDemoProvider = Provider<bool>((_) => kDemoBuild);
 
@@ -86,12 +89,22 @@ final httpClientProvider = Provider<http.Client>((ref) {
 
 final secureStoreProvider = Provider<SecureStore>((_) => defaultSecureStore());
 
+/// Where sign-ins are kept (keyring or the private file), for Settings.
+final secretStoreStatusProvider = Provider<SecretStoreStatus?>((ref) {
+  final store = ref.watch(secureStoreProvider);
+  return store is ResilientSecureStore ? store.status : null;
+});
+
 final Provider<GitHubClient> githubClientProvider = Provider<GitHubClient>(
   (ref) => GitHubClient(
     http: ref.watch(httpClientProvider),
     token: () => ref.read(secureStoreProvider).read(SecureKeys.githubToken),
-    // A revoked token sends the user back to Sign in; queued work stays.
-    onUnauthorized: () => ref.read(githubAuthProvider).signOut(),
+    // A revoked token sends the user back to Sign in (after a refresh
+    // attempt); queued work stays. A 401 for an old token changes nothing.
+    onUnauthorized: (used) {
+      final auth = ref.read(githubAuthProvider);
+      unawaited(auth is GitHubDeviceFlowAuth ? auth.handleUnauthorized(used) : auth.signOut());
+    },
   ),
 );
 
@@ -100,6 +113,7 @@ final Provider<GitHubAuth> githubAuthProvider = Provider<GitHubAuth>(
       ? FakeGitHubAuth(latency: ref.watch(demoLatencyProvider))
       : GitHubDeviceFlowAuth(
           clientId: kGitHubClientId,
+          clientSecret: kGitHubClientSecret,
           http: ref.watch(httpClientProvider),
           store: ref.watch(secureStoreProvider),
           api: ref.watch(githubClientProvider),

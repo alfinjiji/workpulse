@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart' show HardwareKeyboard, KeyEvent, KeyboardLockMode;
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/providers.dart';
@@ -50,10 +51,24 @@ class _VaultUnlockCardState extends ConsumerState<VaultUnlockCard> {
   bool _busy = false;
   bool _obscure = true;
   bool _recovery = false;
+  bool _capsLock = HardwareKeyboard.instance.lockModesEnabled.contains(KeyboardLockMode.capsLock);
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  bool _onKey(KeyEvent _) {
+    final on = HardwareKeyboard.instance.lockModesEnabled.contains(KeyboardLockMode.capsLock);
+    if (on != _capsLock && mounted) setState(() => _capsLock = on);
+    return false;
+  }
+
+  @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
     _pass.dispose();
     super.dispose();
   }
@@ -116,6 +131,24 @@ class _VaultUnlockCardState extends ConsumerState<VaultUnlockCard> {
             ),
           ],
         ),
+        if (!_recovery && _capsLock) ...[
+          const SizedBox(height: 6),
+          const Row(
+            key: Key('vault.capsLock'),
+            children: [
+              Icon(Icons.keyboard_capslock, size: 14, color: AppColors.warning),
+              SizedBox(width: 6),
+              Text('Caps Lock is on', style: TextStyle(fontSize: 12, color: AppColors.warning)),
+            ],
+          ),
+        ],
+        if (_recovery) ...[
+          const SizedBox(height: 6),
+          const Text(
+            'Forgot your passphrase? Unlock with the recovery key, then set a new passphrase.',
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+          ),
+        ],
         if (_error != null) ...[
           const SizedBox(height: 8),
           Text(_error!, style: const TextStyle(fontSize: 13, color: AppColors.dangerText)),
@@ -236,6 +269,7 @@ class _UnlockedVaultState extends ConsumerState<_UnlockedVault> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (session.viaRecoveryKey) const _RecoveryNotice(),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
           decoration: const BoxDecoration(
@@ -512,4 +546,42 @@ class _HeaderRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// After a recovery-key unlock: the passphrase is likely forgotten.
+class _RecoveryNotice extends ConsumerWidget {
+  const _RecoveryNotice();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Container(
+    key: const Key('vault.recoveryNotice'),
+    padding: const EdgeInsets.fromLTRB(24, 10, 12, 10),
+    decoration: const BoxDecoration(
+      color: Color(0xFF121A2B),
+      border: Border(bottom: BorderSide(color: Color(0xFF2B3D66))),
+    ),
+    child: Row(
+      children: [
+        const Icon(Icons.key_outlined, size: 16, color: AppColors.accentSoft),
+        const SizedBox(width: 10),
+        const Expanded(
+          child: Text(
+            'You unlocked with the recovery key. Forgot the passphrase? Set a new one now.',
+            style: TextStyle(fontSize: 13),
+          ),
+        ),
+        TextButton(
+          onPressed: () => ref.read(vaultSessionProvider.notifier).dismissRecoveryNotice(),
+          child: const Text('Not now'),
+        ),
+        const SizedBox(width: 6),
+        FilledButton(
+          key: const Key('vault.setNewPassphrase'),
+          onPressed: () =>
+              showDialog<void>(context: context, builder: (_) => const ChangePassphraseDialog(reset: true)),
+          child: const Text('Set new passphrase'),
+        ),
+      ],
+    ),
+  );
 }
