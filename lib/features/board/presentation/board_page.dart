@@ -624,6 +624,11 @@ class _FilterButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => OutlinedButton(
     style: OutlinedButton.styleFrom(
+      // Same 36 px box as the filter field beside it (no tap-target padding).
+      minimumSize: const Size(0, 36),
+      maximumSize: const Size(double.infinity, 36),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.standard,
       backgroundColor: active ? AppColors.accentBg : AppColors.surface,
       side: BorderSide(color: active ? AppColors.accent : AppColors.borderStrong),
       foregroundColor: active ? AppColors.textStrong : AppColors.textBody,

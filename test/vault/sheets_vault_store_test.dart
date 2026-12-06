@@ -234,6 +234,49 @@ void main() {
     expect(writes.single, contains('"data"'));
   });
 
+  test('a row whose id was cleared still lists, and gets its id back', () async {
+    final repo = EncryptedVaultRepo(store(), newKdf: _fastKdf);
+    await repo.create('pw');
+    await repo.add(
+      'shop',
+      const NewSecret(env: VaultEnv.dev, label: 'DB', kind: SecretKind.password, secret: 's'),
+    );
+    google.tabs['shop']![1][0] = '';
+    final entries = (await repo.list('shop')).valueOrNull!;
+    expect(entries.single.label, 'DB');
+    expect(google.tabs['shop']![1][0], isNotEmpty);
+    expect((await repo.reveal(entries.single.id)).valueOrNull, 's');
+  });
+
+  test('a tab added by another machine is found without a restart', () async {
+    final a = EncryptedVaultRepo(store(), newKdf: _fastKdf);
+    await a.create('pw');
+    final b = EncryptedVaultRepo(store(id: google.sheetId), newKdf: _fastKdf);
+    await b.unlock('pw');
+    expect((await b.list('shop')).valueOrNull, isEmpty); // caches the tab list
+    await a.add(
+      'shop',
+      const NewSecret(env: VaultEnv.dev, label: 'DB', kind: SecretKind.password, secret: 's'),
+    );
+    expect((await b.list('shop')).valueOrNull!.single.label, 'DB');
+  });
+
+  test('columns are read by header name', () async {
+    final repo = EncryptedVaultRepo(store(), newKdf: _fastKdf);
+    await repo.create('pw');
+    await repo.add(
+      'shop',
+      const NewSecret(env: VaultEnv.prod, label: 'DB', kind: SecretKind.password, secret: 's'),
+    );
+    // Someone inserted a column after "label".
+    for (final r in google.tabs['shop']!) {
+      r.insert(3, r == google.tabs['shop']!.first ? 'comment' : '');
+    }
+    final e = (await repo.list('shop')).valueOrNull!.single;
+    expect((e.label, e.env, e.kind), ('DB', VaultEnv.prod, SecretKind.password));
+    expect((await repo.reveal(e.id)).valueOrNull, 's');
+  });
+
   test('Google errors become failures', () async {
     final s = SheetsVaultStore(
       client: () async => MockClient((_) async => http.Response('{"error":{"message":"nope"}}', 401)),
