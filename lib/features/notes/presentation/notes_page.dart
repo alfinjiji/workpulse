@@ -10,6 +10,7 @@ import '../../../core/widgets/atoms.dart';
 import '../../../core/widgets/markdown_view.dart';
 import '../../board/presentation/board_controller.dart';
 import '../../pulls/presentation/project_filter.dart';
+import 'list_format.dart';
 import 'notes_controller.dart';
 import 'sticky_dialog.dart';
 
@@ -402,6 +403,12 @@ class _NoteEditorState extends ConsumerState<_NoteEditor> {
     _changed();
   }
 
+  /// Bullets or numbers the selected lines (or removes the list).
+  void _list(ListKind kind) {
+    _body.value = toggleList(_body.value, kind);
+    _changed();
+  }
+
   void _openTask(int n) {
     final String pid = _project ?? ref.read(selectedProjectProvider);
     ref.read(selectedProjectProvider.notifier).select(pid);
@@ -440,6 +447,8 @@ class _NoteEditorState extends ConsumerState<_NoteEditor> {
                       tool('Bold', Icons.format_bold, () => _wrap('**', '**')),
                       tool('Italic', Icons.format_italic, () => _wrap('_', '_')),
                       tool('Heading', Icons.title, () => _linePrefix('## ')),
+                      tool('Bulleted list', Icons.format_list_bulleted, () => _list(ListKind.bullet)),
+                      tool('Numbered list', Icons.format_list_numbered, () => _list(ListKind.numbered)),
                       tool('Checklist', Icons.checklist, () => _linePrefix('- [ ] ')),
                       tool('Code', Icons.code, () => _wrap('`', '`')),
                       tool('Link a task', Icons.tag, () => _wrap('#')),

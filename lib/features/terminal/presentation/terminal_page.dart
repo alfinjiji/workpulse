@@ -5,6 +5,7 @@ import 'package:workpulse_core/workpulse_core.dart';
 import 'package:xterm/xterm.dart' as xt;
 
 import '../../../core/app_settings.dart';
+import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/status_dot.dart';
@@ -231,9 +232,11 @@ class _NewSessionButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final projects = ref.watch(projectsProvider).value ?? const <Project>[];
-    // Every repo of the selected (possibly combined) project.
-    final members =
-        ProjectGroup.find(projects, ref.watch(selectedProjectProvider))?.members ?? const <Project>[];
+    // Every project, the selected one first, so a shell can be opened in any
+    // project without switching to it.
+    final selected = ref.watch(selectedProjectProvider);
+    final all = ProjectGroup.of(projects);
+    final groups = [...all.where((g) => g.contains(selected)), ...all.where((g) => !g.contains(selected))];
     final state = ref.watch(switchStateProvider).value;
     final stack = state is SwitchActive ? state.stack : const <Project>[];
     final containers = [
@@ -241,21 +244,44 @@ class _NewSessionButton extends ConsumerWidget {
         ...?ref.watch(containersProvider(p.composeProject)).value?.where((c) => c.isRunning),
     ];
     final controller = ref.read(terminalTabsProvider.notifier);
+    PopupMenuEntry<VoidCallback> header(Widget child) => PopupMenuItem(
+      enabled: false,
+      height: 28,
+      child: DefaultTextStyle.merge(style: _menuHeader, child: child),
+    );
 
     return PopupMenuButton<VoidCallback>(
+      key: const Key('terminal.new'),
       tooltip: 'New session',
       color: AppColors.surface,
       icon: const Icon(Icons.add, size: 18, color: AppColors.textSecondary),
       onSelected: (open) => open(),
       itemBuilder: (_) => [
-        for (final p in members)
-          PopupMenuItem(
-            value: () => controller.openHost(p),
-            child: Text(
-              'Host shell · ${members.length > 1 ? '${p.name} · ' : ''}${p.localPath ?? '~'}',
-              style: const TextStyle(fontSize: 13),
+        for (final (i, g) in groups.indexed) ...[
+          if (i > 0) const PopupMenuDivider(height: 8),
+          header(
+            Row(
+              children: [
+                ProjectSwatch(g.members.first.id),
+                const SizedBox(width: 8),
+                Text(g.name.toUpperCase()),
+              ],
             ),
           ),
+          for (final p in g.members)
+            PopupMenuItem(
+              key: Key('terminal.new.${p.id}'),
+              value: () => controller.openHost(p),
+              child: Text(
+                'Host shell · ${g.isCombined ? '${p.name} · ' : ''}${p.localPath ?? '~'}',
+                style: const TextStyle(fontSize: 13),
+              ),
+            ),
+        ],
+        if (containers.isNotEmpty) ...[
+          const PopupMenuDivider(height: 8),
+          header(const Text('RUNNING CONTAINERS')),
+        ],
         for (final c in containers)
           PopupMenuItem(
             value: () => controller.openContainer(c),
@@ -265,6 +291,13 @@ class _NewSessionButton extends ConsumerWidget {
     );
   }
 }
+
+const _menuHeader = TextStyle(
+  fontSize: 11,
+  fontWeight: FontWeight.w600,
+  letterSpacing: .8,
+  color: AppColors.textFaint,
+);
 
 class _SshBanner extends ConsumerWidget {
   const _SshBanner({required this.tab});

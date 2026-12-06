@@ -47,4 +47,33 @@ void main() {
     // GitHub and the updater share it: it still works.
     expect((await shared.get(Uri.https('api.github.com', '/'))).statusCode, 200);
   });
+
+  test('a saved token reports connected without ever reporting not connected', () async {
+    final store = MemorySecureStore();
+    final creds = AccessCredentials(
+      AccessToken('Bearer', 'access', DateTime.now().toUtc().add(const Duration(hours: 1))),
+      'refresh',
+      GoogleAuth.scopes,
+    );
+    await store.write(SecureKeys.googleToken, jsonEncode(creds.toJson()));
+    final auth = GoogleAuth(
+      clientId: 'id',
+      clientSecret: '',
+      http: _SharedClient(),
+      store: store,
+      openBrowser: (_) async => fail('must not ask to sign in again'),
+    );
+    expect(await auth.watchConnected().first, isTrue);
+  });
+
+  test('no saved token reports not connected', () async {
+    final auth = GoogleAuth(
+      clientId: 'id',
+      clientSecret: '',
+      http: _SharedClient(),
+      store: MemorySecureStore(),
+      openBrowser: (_) async {},
+    );
+    expect(await auth.watchConnected().first, isFalse);
+  });
 }
