@@ -8,8 +8,8 @@ import 'package:workpulse_core/workpulse_core.dart';
 
 import 'fixtures.dart';
 
-GitHubClient client(MockClient http, {void Function()? onUnauthorized}) =>
-    GitHubClient(http: http, token: () async => 'tok', onUnauthorized: onUnauthorized);
+GitHubClient client(MockClient http, {void Function(String)? onUnauthorized, String? token = 'tok'}) =>
+    GitHubClient(http: http, token: () async => token, onUnauthorized: onUnauthorized);
 
 void main() {
   test('sends the token and reads the rate budget', () async {
@@ -45,14 +45,25 @@ void main() {
     expect((await c.graphql('q')).errorOrNull, isA<NotFoundFailure>());
   });
 
-  test('401 reports unauthorized', () async {
-    var called = 0;
+  test('401 reports unauthorized with the token that was sent', () async {
+    final used = <String>[];
     final c = client(
       MockClient((_) async => json({'message': 'Bad credentials'}, status: 401)),
-      onUnauthorized: () => called++,
+      onUnauthorized: used.add,
     );
     expect((await c.get('/user')).errorOrNull, isA<AuthFailure>());
-    expect(called, 1);
+    expect(used, ['tok']);
+  });
+
+  test('401 for a request sent without a token does not report unauthorized', () async {
+    final used = <String>[];
+    final c = client(
+      MockClient((_) async => json({'message': 'Requires authentication'}, status: 401)),
+      onUnauthorized: used.add,
+      token: null,
+    );
+    expect((await c.get('/user')).errorOrNull, isA<AuthFailure>());
+    expect(used, isEmpty);
   });
 
   test('403 with an empty budget is a rate limit with the reset time', () async {

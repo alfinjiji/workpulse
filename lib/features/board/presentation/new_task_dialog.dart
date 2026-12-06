@@ -274,6 +274,13 @@ class TaskChipList extends StatelessWidget {
         ),
       TextButton(
         onPressed: onAdd,
+        // Flush with the field label when there are no chips yet.
+        style: TextButton.styleFrom(
+          minimumSize: const Size(0, 32),
+          padding: values.isEmpty
+              ? const EdgeInsets.only(right: 8)
+              : const EdgeInsets.symmetric(horizontal: 8),
+        ),
         child: Text(addLabel, style: const TextStyle(fontSize: 12)),
       ),
     ],

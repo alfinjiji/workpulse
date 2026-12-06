@@ -294,7 +294,10 @@ class _RecoveryKeyStepState extends ConsumerState<RecoveryKeyStep> {
 
 /// Settings → Change passphrase: re-encrypts every row, then a new recovery key.
 class ChangePassphraseDialog extends ConsumerStatefulWidget {
-  const ChangePassphraseDialog({super.key});
+  const ChangePassphraseDialog({super.key, this.reset = false});
+
+  /// Opened after a recovery-key unlock: "Set a new passphrase".
+  final bool reset;
 
   @override
   ConsumerState<ChangePassphraseDialog> createState() => _ChangePassphraseDialogState();
@@ -334,7 +337,11 @@ class _ChangePassphraseDialogState extends ConsumerState<ChangePassphraseDialog>
   Widget build(BuildContext context) {
     final recovery = _recovery;
     return AppDialog(
-      title: recovery == null ? 'Change passphrase' : 'Save your new recovery key',
+      title: recovery != null
+          ? 'Save your new recovery key'
+          : widget.reset
+          ? 'Set a new passphrase'
+          : 'Change passphrase',
       width: 480,
       body: Padding(
         padding: const EdgeInsets.all(20),
@@ -355,6 +362,13 @@ class _ChangePassphraseDialogState extends ConsumerState<ChangePassphraseDialog>
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (widget.reset) ...[
+                    const Text(
+                      'Choose a new master passphrase. Every row is re-encrypted with it and you get a new recovery key.',
+                      style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                   _NewPassphraseFields(pass: _pass, confirm: _confirm, enabled: !_busy, onSubmit: _change),
                   if (_error != null) ...[
                     const SizedBox(height: 8),

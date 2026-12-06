@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../crypto/encrypted_vault_repo.dart';
 import '../failures.dart';
 import '../models/docker.dart';
 import '../models/github.dart';
@@ -632,7 +633,9 @@ class FakeVaultRepo implements VaultRepo {
   @override
   Future<AppResult<void>> unlock(String passphrase) async {
     await Future<void>.delayed(latency);
-    if (passphrase != this.passphrase) return const Err(VaultFailure('Wrong passphrase'));
+    if (passphrase != this.passphrase && passphrase.trim() != this.passphrase) {
+      return const Err(VaultFailure(EncryptedVaultRepo.wrongPassphrase));
+    }
     _unlocked.value = true;
     return const Ok(null);
   }

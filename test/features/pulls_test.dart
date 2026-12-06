@@ -101,4 +101,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No pull requests match these filters.'), findsOneWidget);
   });
+
+  test('check durations never go negative and read naturally', () {
+    expect(formatCheckDuration(const Duration(seconds: -1)), '0s');
+    expect(formatCheckDuration(const Duration(seconds: 21)), '21s');
+    expect(formatCheckDuration(const Duration(seconds: 65)), '1m 05s');
+    expect(formatCheckDuration(const Duration(minutes: 123)), '2h 03m');
+  });
+
+  testWidgets('the detail copies a checkout command for the PR branch', (tester) async {
+    final links = RecordingLinkOpener();
+    await pumpApp(tester, links: links);
+    await tester.tap(find.byKey(const Key('nav.pulls')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('pulls.copyCheckout')));
+    await tester.tap(find.byKey(const Key('pulls.copyCheckout')));
+    await tester.pumpAndSettle();
+    expect(links.copied.single, startsWith('git fetch origin '));
+  });
 }

@@ -33,12 +33,15 @@ class GitHubClient {
   final http.Client _http;
   final Future<String?> Function() _token;
   final Uri _api;
-  final void Function()? onUnauthorized;
+
+  /// Called with the token a request was sent with when GitHub answered 401.
+  /// Requests sent without a token never call it.
+  final void Function(String token)? onUnauthorized;
   static final _log = Logger('github');
 
   RateBudget? budget;
 
-  Future<Map<String, String>> _headers(String? token) async => {
+  Map<String, String> _headers(String? token) => {
     'Accept': 'application/vnd.github+json',
     'Content-Type': 'application/json',
     'User-Agent': 'WorkPulse',
@@ -53,10 +56,12 @@ class GitHubClient {
     Map<String, Object?> variables = const {},
     String? token,
   }) async {
+    final used = token ?? await _token();
     final body = await _send(
-      () async => _http.post(
+      used,
+      () => _http.post(
         _api.resolve('/graphql'),
-        headers: await _headers(token ?? await _token()),
+        headers: _headers(used),
         body: jsonEncode({'query': query, 'variables': variables}),
       ),
     );
@@ -91,10 +96,12 @@ class GitHubClient {
   }
 
   /// `GET` on the REST API, e.g. `/user`.
-  Future<AppResult<Object?>> get(String path, {String? token}) async =>
-      _send(() async => _http.get(_api.resolve(path), headers: await _headers(token ?? await _token())));
+  Future<AppResult<Object?>> get(String path, {String? token}) async {
+    final used = token ?? await _token();
+    return _send(used, () => _http.get(_api.resolve(path), headers: _headers(used)));
+  }
 
-  Future<AppResult<Object?>> _send(Future<http.Response> Function() request) async {
+  Future<AppResult<Object?>> _send(String? token, Future<http.Response> Function() request) async {
     final http.Response res;
     try {
       res = await request().timeout(const Duration(seconds: 30));
@@ -109,7 +116,7 @@ class GitHubClient {
     final reset = int.tryParse(res.headers['x-ratelimit-reset'] ?? '');
     final resetAt = reset == null ? null : DateTime.fromMillisecondsSinceEpoch(reset * 1000);
     if (res.statusCode == 401) {
-      onUnauthorized?.call();
+      if (token != null) onUnauthorized?.call(token);
       return const Err(AuthFailure('GitHub sign-in expired. Please sign in again.'));
     }
     if ((res.statusCode == 403 || res.statusCode == 429) && (remaining == 0 || res.statusCode == 429)) {

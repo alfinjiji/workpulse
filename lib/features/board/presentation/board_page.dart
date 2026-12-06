@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/link_opener.dart';
+import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
 import '../../../core/router/routes.dart';
 import '../../../core/shell/title_bar.dart' show formatUptime;
@@ -237,62 +238,78 @@ class _BoardViewState extends ConsumerState<_BoardView> {
           // Title + board switcher on the left, sync and actions on the right.
           Row(
             children: [
-              Flexible(
-                child: Text(
-                  widget.project?.name ?? board.repo.name,
-                  style: AppText.pageTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Flexible(
-                child: PopupMenuButton<String>(
-                  tooltip: 'Switch board',
-                  color: AppColors.surface,
-                  onSelected: (id) => ref.read(selectedProjectProvider.notifier).select(id),
-                  itemBuilder: (_) => [
-                    for (final p in projects)
-                      CheckedPopupMenuItem(
-                        value: p.id,
-                        checked: p.id == board.projectId,
-                        child: Text(
-                          '${p.boardTitle ?? p.name}  ·  ${p.name}',
-                          style: const TextStyle(fontSize: 13),
-                        ),
+              Expanded(
+                child: Row(
+                  children: [
+                    ProjectSwatch(board.projectId, size: 12),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        widget.project?.name ?? board.repo.name,
+                        style: AppText.pageTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                  ],
-                  child: Container(
-                    height: 28,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(7),
-                      border: Border.all(color: AppColors.borderStrong),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            '${board.title} · Projects v2',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.textBody,
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: PopupMenuButton<String>(
+                        tooltip: 'Switch board',
+                        color: AppColors.surface,
+                        onSelected: (id) => ref.read(selectedProjectProvider.notifier).select(id),
+                        itemBuilder: (_) => [
+                          for (final p in projects)
+                            CheckedPopupMenuItem(
+                              value: p.id,
+                              checked: p.id == board.projectId,
+                              child: Row(
+                                children: [
+                                  ProjectSwatch(p.id),
+                                  const SizedBox(width: 10),
+                                  Flexible(
+                                    child: Text(
+                                      '${p.boardTitle ?? p.name}  ·  ${p.name}',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 13),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
+                        ],
+                        child: Container(
+                          height: 28,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          decoration: BoxDecoration(
+                            color: AppColors.surface,
+                            borderRadius: BorderRadius.circular(7),
+                            border: Border.all(color: AppColors.borderStrong),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  '${board.title} · Projects v2',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppColors.textBody,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              const Icon(Icons.expand_more, size: 14, color: AppColors.textBody),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: 6),
-                        const Icon(Icons.expand_more, size: 14, color: AppColors.textBody),
-                      ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ),
-              const Spacer(),
               const SizedBox(width: 16),
               const StatusDot(AppColors.success),
               const SizedBox(width: 6),

@@ -98,4 +98,66 @@ void main() {
     await a.signOut();
     expect(await store.read(SecureKeys.githubToken), isNull);
   });
+
+  test('an unreadable store at start does not sign out or delete anything', () async {
+    final a = GitHubDeviceFlowAuth(
+      clientId: 'cid',
+      http: mockGitHub(user),
+      store: _ThrowingStore(),
+      api: GitHubClient(http: mockGitHub(user), token: () async => null),
+    );
+    expect(await a.watchAccount().first, isNull);
+  });
+
+  test('device flow keeps the refresh token of an expiring token', () async {
+    final a = auth({
+      ...code,
+      ...user,
+      '/login/oauth/access_token': () => [
+        json({'access_token': 'ghu_1', 'refresh_token': 'ghr_1', 'expires_in': 28800}),
+      ],
+    });
+    final dc = (await a.startDeviceFlow()).valueOrNull!;
+    await a.completeDeviceFlow(dc);
+    expect(await store.read(SecureKeys.githubToken), 'ghu_1');
+    expect(await store.read(SecureKeys.githubRefresh), contains('ghr_1'));
+  });
+
+  test('an expired token is refreshed at start instead of signing out', () async {
+    await store.write(SecureKeys.githubToken, 'ghu_old');
+    await store.write(SecureKeys.githubRefresh, '{"refresh":"ghr_1","expiresAt":"2000-01-01T00:00:00Z"}');
+    final a = auth({
+      ...user,
+      '/login/oauth/access_token': () => [
+        json({'access_token': 'ghu_new', 'refresh_token': 'ghr_2', 'expires_in': 28800}),
+      ],
+    });
+    expect((await a.watchAccount().first)?.login, 'alfinjiji');
+    expect(await store.read(SecureKeys.githubToken), 'ghu_new');
+    expect(await store.read(SecureKeys.githubRefresh), contains('ghr_2'));
+  });
+
+  test('a 401 signs out only for the stored token, after a failed refresh', () async {
+    await store.write(SecureKeys.githubToken, 'gho_saved');
+    final a = auth({
+      ...user,
+      '/login/oauth/access_token': () => [
+        json({'error': 'bad_refresh_token'}),
+      ],
+    });
+    expect((await a.watchAccount().first)?.login, 'alfinjiji');
+    await a.handleUnauthorized('gho_older');
+    expect(await store.read(SecureKeys.githubToken), 'gho_saved');
+    await a.handleUnauthorized('gho_saved');
+    expect(await store.read(SecureKeys.githubToken), isNull);
+  });
+}
+
+class _ThrowingStore implements SecureStore {
+  @override
+  Future<String?> read(String key) => Future.error(Exception('KeyringLocked'));
+  @override
+  Future<void> write(String key, String value) => Future.error(Exception('KeyringLocked'));
+  @override
+  Future<void> delete(String key) => Future.error(Exception('KeyringLocked'));
 }

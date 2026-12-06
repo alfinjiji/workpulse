@@ -43,7 +43,7 @@ void main() {
     await pumpApp(tester);
     await openLocal(tester);
     expect(find.byKey(const Key('local.card.core-be')), findsOneWidget);
-    expect(find.text('~/work/lula-core-be · 5 services'), findsOneWidget);
+    expect(find.text('~/work/lula-core-be · 5 containers'), findsOneWidget);
     expect(find.text('needs setup'), findsOneWidget);
     expect(find.text('No compose file found in ~/projects/amip'), findsOneWidget);
   });
@@ -165,7 +165,7 @@ void main() {
       expect(find.text('Removed 9 containers'), findsOneWidget);
       await scrollToTop(tester);
       expect(find.text('3/3 containers running'), findsOneWidget);
-      await scrollTo(tester, find.text('~/work/lula-core-be · 0 services'));
+      await scrollTo(tester, find.text('~/work/lula-core-be'));
     });
   });
 

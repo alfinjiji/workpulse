@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,7 +12,10 @@ import '../../vault/presentation/vault_controller.dart';
 import '../../vault/presentation/vault_setup.dart';
 
 import '../../../core/app_settings.dart';
+import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
+import '../../../core/secure_storage.dart';
+import '../../update/presentation/update_check.dart';
 import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
@@ -193,39 +198,173 @@ class _Accounts extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final account = ref.watch(accountProvider).value;
-    return _Section(
-      title: 'Accounts',
+    final storage = ref.watch(secretStoreStatusProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SettingsRow(
-          title: 'GitHub · ${account?.login ?? 'not signed in'}',
-          subtitle: 'Your WorkPulse login. Access: repos, projects, org membership',
-          trailing: OutlinedButton(
-            key: const Key('settings.signOut'),
-            onPressed: account == null ? null : () => ref.read(githubAuthProvider).signOut(),
-            child: const Text('Sign out'),
-          ),
-        ),
-        if (ref.watch(githubRegistryProvider) != null) ...[
-          for (final p in ref.watch(projectsProvider).value ?? const <Project>[])
+        _Section(
+          title: 'Accounts',
+          children: [
             SettingsRow(
-              key: Key('settings.linked.${p.repo?.fullName}'),
-              title: p.repo?.fullName ?? p.name,
-              subtitle: 'Board: ${p.boardTitle ?? 'none'}',
+              title: 'GitHub · ${account?.login ?? 'not signed in'}',
+              subtitle: 'Your WorkPulse login. Access: repos, projects, org membership',
               trailing: OutlinedButton(
-                onPressed: () => ref.read(githubRegistryProvider)!.unlink(p.repo!.fullName),
-                child: const Text('Unlink'),
+                key: const Key('settings.signOut'),
+                onPressed: account == null ? null : () => ref.read(githubAuthProvider).signOut(),
+                child: const Text('Sign out'),
               ),
             ),
+            if (ref.watch(githubRegistryProvider) != null) ...[
+              for (final p in ref.watch(projectsProvider).value ?? const <Project>[])
+                SettingsRow(
+                  key: Key('settings.linked.${p.repo?.fullName}'),
+                  title: p.repo?.fullName ?? p.name,
+                  subtitle: 'Board: ${p.boardTitle ?? 'none'}',
+                  trailing: OutlinedButton(
+                    onPressed: () => ref.read(githubRegistryProvider)!.unlink(p.repo!.fullName),
+                    child: const Text('Unlink'),
+                  ),
+                ),
+              SettingsRow(
+                title: 'Linked repositories',
+                subtitle: 'Each repo maps to one Projects (v2) board',
+                trailing: FilledButton(
+                  onPressed: () => showDialog<bool>(context: context, builder: (_) => const LinkRepoDialog()),
+                  child: const Text('+ Link repository'),
+                ),
+              ),
+            ],
+            const _GoogleRow(),
+            if (storage != null)
+              SettingsRow(
+                key: const Key('settings.secretStorage'),
+                title: switch (storage.backend) {
+                  SecretBackend.keyring => 'Sign-ins stored in the system keyring',
+                  SecretBackend.file => 'Sign-ins stored in a private file',
+                  SecretBackend.memory => 'Sign-ins kept for this session only',
+                },
+                subtitle: switch (storage.backend) {
+                  SecretBackend.keyring =>
+                    storage.reason == null
+                        ? 'GitHub, Google and the remembered vault key stay signed in across restarts.'
+                        : 'The keyring reported a problem (${storage.reason}); WorkPulse falls back to a private file.',
+                  _ =>
+                    '${_sentence(storage.reason ?? 'the system keyring is unavailable')}. Saved in ~/.local/share/workpulse/secrets.json, readable only by you.',
+                },
+                trailing: Icon(
+                  storage.backend == SecretBackend.keyring
+                      ? Icons.verified_user_outlined
+                      : Icons.folder_shared_outlined,
+                  size: 18,
+                  color: storage.reason == null ? AppColors.success : AppColors.warning,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        const _ProjectColors(),
+      ],
+    );
+  }
+}
+
+/// `/home/me/x` → `~/x`.
+String _tilde(String path) {
+  final home = Platform.environment['HOME'] ?? '';
+  return home.isNotEmpty && path.startsWith('$home/') ? '~${path.substring(home.length)}' : path;
+}
+
+String _sentence(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+
+/// A colour per project; "Automatic" picks a distinct one.
+class _ProjectColors extends ConsumerWidget {
+  const _ProjectColors();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final projects = ref.watch(projectsProvider).value ?? const <Project>[];
+    final picked = ref.watch(appSettingsProvider.select((s) => s.projectColors));
+    if (projects.isEmpty) return const SizedBox.shrink();
+    void pick(String id, int? i) => ref
+        .read(appSettingsProvider.notifier)
+        .update(
+          (s) => s.copyWith(
+            projectColors: {...s.projectColors}
+              ..remove(id)
+              ..addAll({id: ?i}),
+          ),
+        );
+    return _Section(
+      title: 'Project colours',
+      subtitle: 'Shown in the sidebar, on the board, in pull requests, Local & Docker and the vault',
+      children: [
+        for (final p in projects)
           SettingsRow(
-            title: 'Linked repositories',
-            subtitle: 'Each repo maps to one Projects (v2) board',
-            trailing: FilledButton(
-              onPressed: () => showDialog<bool>(context: context, builder: (_) => const LinkRepoDialog()),
-              child: const Text('+ Link repository'),
+            key: Key('settings.color.${p.id}'),
+            title: p.name,
+            subtitle: picked.containsKey(p.id)
+                ? AppColors.projectPaletteNames[picked[p.id]!.clamp(0, AppColors.projectPalette.length - 1)]
+                : 'Automatic',
+            trailing: PopupMenuButton<int>(
+              key: Key('settings.colorPicker.${p.id}'),
+              tooltip: 'Colour for ${p.name}',
+              color: AppColors.surface,
+              onSelected: (i) => pick(p.id, i < 0 ? null : i),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: -1,
+                  child: Row(
+                    children: [
+                      const Icon(Icons.auto_awesome, size: 14, color: AppColors.textMuted),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Automatic',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: picked.containsKey(p.id) ? null : AppColors.accentSoft,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                for (final (i, c) in AppColors.projectPalette.indexed)
+                  PopupMenuItem(
+                    key: Key('settings.colorOption.${p.id}.$i'),
+                    value: i,
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 14,
+                          height: 14,
+                          decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(4)),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(AppColors.projectPaletteNames[i], style: const TextStyle(fontSize: 13)),
+                        if (picked[p.id] == i) ...[
+                          const Spacer(),
+                          const Icon(Icons.check, size: 14, color: AppColors.accentSoft),
+                        ],
+                      ],
+                    ),
+                  ),
+              ],
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  border: Border.all(color: AppColors.borderInput),
+                  borderRadius: BorderRadius.circular(AppRadii.md),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ProjectSwatch(p.id, size: 14),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.expand_more, size: 14, color: AppColors.textMuted),
+                  ],
+                ),
+              ),
             ),
           ),
-        ],
-        const _GoogleRow(),
       ],
     );
   }
@@ -324,7 +463,8 @@ class _Servers extends ConsumerWidget {
         ),
         SettingsRow(
           title: 'Log SSH sessions',
-          subtitle: 'Saves session output (not what you type) to ${sshLogDir()}, readable only by you',
+          subtitle:
+              'Saves session output (not what you type) to ${_tilde(sshLogDir())}, readable only by you',
           trailing: SettingsSwitch(
             label: 'Log SSH sessions',
             value: settings.sshSessionLog,
@@ -554,6 +694,7 @@ class _Updates extends ConsumerWidget {
     final release = ref.watch(latestReleaseProvider);
     final current = ref.watch(updaterProvider).currentVersion;
     final latest = release.value;
+    final lastCheck = ref.watch(lastUpdateCheckProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -590,16 +731,22 @@ class _Updates extends ConsumerWidget {
           subtitle: 'From GitHub Releases of alfinjiji/workpulse',
           children: [
             SettingsRow(
-              title: 'Current version',
+              key: const Key('settings.currentVersion'),
+              title: 'Current version · $current',
               subtitle: switch (release) {
+                _ when release.isLoading => 'Checking GitHub for a newer version…',
                 AsyncError(:final error) =>
-                  '$current · ${error is AppFailure ? error.message : "couldn't reach GitHub"}',
-                _ when latest == null && release.hasValue => '$current · up to date',
-                _ => current,
+                  "Couldn't check: ${error is AppFailure ? error.message : "couldn't reach GitHub"}",
+                _ when latest != null => 'Version ${latest.version} is available',
+                _ => ["You're up to date", if (lastCheck != null) formatCheckedAt(lastCheck)].join(' · '),
               },
-              trailing: OutlinedButton(
-                onPressed: release.isLoading ? null : () => ref.invalidate(latestReleaseProvider),
-                child: Text(release.isLoading ? 'Checking…' : 'Check now'),
+              trailing: OutlinedButton.icon(
+                key: const Key('settings.checkNow'),
+                onPressed: release.isLoading ? null : () => checkForUpdates(ref, context),
+                icon: release.isLoading
+                    ? const SizedBox.square(dimension: 12, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.refresh, size: 14),
+                label: Text(release.isLoading ? 'Checking…' : 'Check now'),
               ),
             ),
             SettingsRow(

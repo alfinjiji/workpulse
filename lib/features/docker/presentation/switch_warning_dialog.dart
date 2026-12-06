@@ -79,9 +79,11 @@ class SwitchWarningDialog extends ConsumerWidget {
                       child: const Icon(Icons.swap_horiz, color: AppColors.warning, size: 20),
                     ),
                     const SizedBox(width: 12),
-                    Text(
-                      'Switch to ${to.name}?',
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                    Expanded(
+                      child: Text(
+                        'Switch to ${to.name}?',
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                      ),
                     ),
                   ],
                 ),

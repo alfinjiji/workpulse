@@ -5,6 +5,7 @@ import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/app_settings.dart';
 import '../../../core/link_opener.dart';
+import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
 import '../../../core/router/routes.dart';
 import '../../../core/shell/title_bar.dart' show formatUptime;
@@ -74,7 +75,8 @@ class LocalProjectsPage extends ConsumerWidget {
               Wrap(
                 spacing: 10,
                 children: [
-                  OutlinedButton(onPressed: scanner?.rescan, child: const Text('Rescan')),
+                  // Demo data has nothing to rescan: hide rather than show a dead button.
+                  if (scanner != null) OutlinedButton(onPressed: scanner.rescan, child: const Text('Rescan')),
                   OutlinedButton(
                     onPressed: () =>
                         showDialog<void>(context: context, builder: (_) => const WorkspaceRootsDialog()),
@@ -370,6 +372,7 @@ class _ActiveProjectState extends ConsumerState<_ActiveProject> {
                       spacing: 10,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
+                        ProjectSwatch(project.id, size: 12),
                         Text(project.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                         StatusPill(label: badge, fg: badgeFg, bg: badgeBg),
                         const StatusPill(
@@ -696,8 +699,15 @@ class _ProjectCard extends ConsumerWidget {
         children: [
           Row(
             children: [
+              ProjectSwatch(project.id),
+              const SizedBox(width: 8),
               Expanded(
-                child: Text(project.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                child: Text(
+                  project.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
               ),
               StatusPill(
                 label: ready ? 'stopped' : 'needs setup',
@@ -707,11 +717,18 @@ class _ProjectCard extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 6),
-          Text(
-            ready
-                ? '${project.localPath} · $services service${services == 1 ? '' : 's'}'
-                : 'No compose file found in ${project.localPath}',
-            style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+          Tooltip(
+            message: '${project.localPath}',
+            waitDuration: const Duration(milliseconds: 600),
+            child: Text(
+              ready
+                  // Only a stack that ran before has containers to count.
+                  ? '${project.localPath}${services > 0 ? ' · $services container${services == 1 ? '' : 's'}' : ''}'
+                  : 'No compose file found in ${project.localPath}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
           ),
           const SizedBox(height: 14),
           if (ready)
@@ -728,9 +745,21 @@ class _ProjectCard extends ConsumerWidget {
               child: const Text('Start'),
             )
           else
-            const Tooltip(
-              message: 'Linking a compose file arrives with the Docker adapter (task 09)',
-              child: OutlinedButton(onPressed: null, child: Text('Choose compose file')),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Add a compose.yaml to the folder, then rescan.',
+                    style: TextStyle(fontSize: 12, color: AppColors.textFaint),
+                  ),
+                ),
+                if (ref.watch(localRegistryProvider) case final registry?)
+                  OutlinedButton(
+                    key: Key('local.rescan.${project.id}'),
+                    onPressed: registry.rescan,
+                    child: const Text('Rescan'),
+                  ),
+              ],
             ),
         ],
       ),

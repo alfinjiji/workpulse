@@ -32,7 +32,7 @@ void main() {
     await openVault(tester);
     expect(find.text('Vault is locked'), findsOneWidget);
     await unlock(tester, 'nope');
-    expect(find.text('Wrong passphrase'), findsOneWidget);
+    expect(find.text(EncryptedVaultRepo.wrongPassphrase), findsOneWidget);
     await unlock(tester);
     expect(find.text('MySQL primary'), findsOneWidget);
     expect(find.text('Lock now'), findsOneWidget);
@@ -190,6 +190,19 @@ void main() {
       await tester.pumpAndSettle();
       await unlock(tester, FakeVaultRepo.demoRecoveryKey);
       expect(find.text('Lock now'), findsOneWidget);
+
+      // Forgot the passphrase: the vault offers to set a new one.
+      expect(find.byKey(const Key('vault.recoveryNotice')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('vault.setNewPassphrase')));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Set a new passphrase'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('vault.newPassphrase')), 'a brand new phrase');
+      await tester.enterText(find.byKey(const Key('vault.confirmPassphrase')), 'a brand new phrase');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('vault.change')));
+      await tester.pumpAndSettle();
+      expect(find.text('Save your new recovery key'), findsOneWidget);
+      expect(find.byKey(const Key('vault.recoveryNotice')), findsNothing);
     });
 
     testWidgets('remember on this device stores the key and unlocks on the next start', (tester) async {

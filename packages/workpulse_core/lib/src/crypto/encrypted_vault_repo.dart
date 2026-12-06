@@ -110,6 +110,9 @@ class EncryptedVaultRepo implements VaultRepo {
       _clock = clock ?? DateTime.now,
       _newKdf = newKdf ?? KdfParams.generate;
 
+  static const wrongPassphrase =
+      'Wrong passphrase. Check Caps Lock and the keyboard layout, or unlock with your recovery key and set a new passphrase.';
+
   final VaultStore _store;
   final Random _random;
   final DateTime Function() _clock;
@@ -144,8 +147,14 @@ class EncryptedVaultRepo implements VaultRepo {
   @override
   Future<AppResult<void>> unlock(String passphrase) => _guard(() async {
     final meta = await _requireMeta();
-    final key = await VaultKey.derive(passphrase, meta.kdf);
-    if (!await key.verifies(meta.verifier)) throw const VaultFailure('Wrong passphrase');
+    var key = await VaultKey.derive(passphrase, meta.kdf);
+    if (!await key.verifies(meta.verifier)) {
+      // A pasted passphrase often brings a stray space or newline along.
+      final trimmed = passphrase.trim();
+      if (trimmed == passphrase || trimmed.isEmpty) throw const VaultFailure(wrongPassphrase);
+      key = await VaultKey.derive(trimmed, meta.kdf);
+      if (!await key.verifies(meta.verifier)) throw const VaultFailure(wrongPassphrase);
+    }
     _open(key, meta);
   });
 
