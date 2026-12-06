@@ -140,4 +140,68 @@ void main() {
     expect(statuses.last, isA<NotesSynced>());
     expect(drive.files, hasLength(1));
   });
+
+  group('typing while a sync is uploading', () {
+    /// Runs [during] after the sync file is written, before local apply:
+    /// the moment the user keeps typing while sync is on the network.
+    NotesSync syncWith(DriftNotesRepo repo, Future<void> Function() during) =>
+        NotesSync(repo, _Hooked(DriveNotesRemote(() async => drive.client), during), clock: () => clock);
+
+    for (final firstSync in [true, false]) {
+      test('makes no conflict copy (${firstSync ? 'new note' : 'synced note'})', () async {
+        var note = await a.upsertNote(Note(id: 'n1', title: 'Reqs', body: 'one', updatedAt: clock));
+        if (!firstSync) {
+          await syncA.sync();
+          tick();
+          note = await a.upsertNote(note.copyWith(body: 'one two'));
+        }
+        tick();
+        await syncWith(a, () async {
+          tick();
+          await a.upsertNote(note.copyWith(body: 'one two three'));
+        }).sync();
+        tick();
+        final report = await syncA.sync();
+
+        expect(report.conflicts, 0);
+        expect((await notesOf(a)).map((n) => n.body), ['one two three']);
+        await syncB.sync();
+        expect((await notesOf(b)).map((n) => n.body), ['one two three']);
+      });
+    }
+
+    test('a real edit from another machine still keeps a conflict copy', () async {
+      final note = await a.upsertNote(Note(id: 'n1', title: 'Reqs', body: 'base', updatedAt: clock));
+      await syncA.sync();
+      await syncB.sync();
+      tick();
+      await b.upsertNote(note.copyWith(body: 'from B'));
+      await syncB.sync();
+      tick();
+      await syncWith(a, () async {
+        tick();
+        await a.upsertNote(note.copyWith(body: 'from A'));
+      }).sync();
+      tick();
+      final report = await syncA.sync();
+
+      expect(report.conflicts, 1);
+      expect((await notesOf(a)).map((n) => n.body), unorderedEquals(['from A', 'from B']));
+    });
+  });
+}
+
+class _Hooked implements NotesSyncRemote {
+  _Hooked(this._inner, this._afterWrite);
+  final NotesSyncRemote _inner;
+  final Future<void> Function() _afterWrite;
+
+  @override
+  Future<NotesSyncFile?> read() => _inner.read();
+
+  @override
+  Future<void> write(NotesSyncFile file) async {
+    await _inner.write(file);
+    await _afterWrite();
+  }
 }
