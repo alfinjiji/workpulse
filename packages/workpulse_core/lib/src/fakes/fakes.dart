@@ -129,6 +129,11 @@ class FakeGitHubBoardRepo implements GitHubBoardRepo {
     b.value = b.value.copyWith(items: [for (final i in b.value.items) i.id == itemId ? f(i) : i]);
   }
 
+  void _reorder(String projectId, String itemId, CardPosition position) {
+    final b = _board(projectId);
+    b.value = b.value.copyWith(items: BoardOps.place(b.value.items, itemId, position));
+  }
+
   BoardItem? _find(String projectId, String itemId) {
     for (final i in _board(projectId).value.items) {
       if (i.id == itemId) return i;
@@ -148,9 +153,15 @@ class FakeGitHubBoardRepo implements GitHubBoardRepo {
   }
 
   @override
-  Future<AppResult<void>> moveItem(String projectId, String itemId, String toStatusOptionId) async {
+  Future<AppResult<void>> moveItem(
+    String projectId,
+    String itemId,
+    String toStatusOptionId, {
+    CardPosition? position,
+  }) async {
     final item = _find(projectId, itemId);
     if (item == null) return const Err(NotFoundFailure('Card not found'));
+    if (position != null) _reorder(projectId, itemId, position);
     _replace(
       projectId,
       itemId,

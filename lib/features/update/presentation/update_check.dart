@@ -36,7 +36,9 @@ Future<void> checkForUpdates(WidgetRef ref, BuildContext context) async {
   }
   messenger
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(key: const Key('update.checkResult'), content: Text(message), action: action));
+    ..showSnackBar(
+      SnackBar(key: const Key('update.checkResult'), content: Text(message), action: action, persist: false),
+    );
 }
 
 /// "Checked 14:02" / "Checked 3 Dec, 14:02".

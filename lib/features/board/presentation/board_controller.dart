@@ -32,9 +32,17 @@ class BoardActions {
 
   GitHubBoardRepo get _repo => _ref.read(boardRepoProvider);
 
-  Future<AppFailure?> move(String projectId, BoardItem item, String toColumn) async {
-    if (item.statusOptionId == toColumn && item.syncState != SyncState.failed) return null;
-    return (await _repo.moveItem(projectId, item.id, toColumn)).errorOrNull;
+  /// Moves the card to [toColumn]; with [position], also to that place in
+  /// the board's order (drag to reorder).
+  Future<AppFailure?> move(
+    String projectId,
+    BoardItem item,
+    String toColumn, {
+    CardPosition? position,
+  }) async {
+    final unchanged = item.statusOptionId == toColumn && position == null;
+    if (unchanged && item.syncState != SyncState.failed) return null;
+    return (await _repo.moveItem(projectId, item.id, toColumn, position: position)).errorOrNull;
   }
 
   /// Re-sends the card's changes that didn't sync.

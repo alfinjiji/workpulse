@@ -628,19 +628,47 @@ class LastUpdateCheck extends Notifier<DateTime?> {
 final lastUpdateCheckProvider = NotifierProvider<LastUpdateCheck, DateTime?>(LastUpdateCheck.new);
 
 /// The project whose board (and vault tab, terminal, …) is in focus.
+/// The project the board, terminal, notes… show. Picked in the title bar or
+/// the sidebar, and remembered across restarts.
 class SelectedProject extends Notifier<String> {
+  static const key = 'project.selected';
+
+  /// The project saved last run, until the projects list confirms it exists
+  /// (or the user picks another one first).
+  String? _saved;
+
   @override
   String build() {
+    _saved = null;
     // Keep the selection valid as projects are linked or removed.
-    ref.listen(projectsProvider, (_, next) {
-      final ids = next.value?.map((p) => p.id).toList() ?? const <String>[];
-      if (ids.isNotEmpty && !ids.contains(state)) state = ids.first;
-    });
+    ref.listen(projectsProvider, (_, next) => _settle(next.value));
+    unawaited(
+      ref.watch(settingsStoreProvider).read(key).then((v) {
+        if (!ref.mounted || v is! String) return;
+        _saved = v;
+        _settle(ref.read(projectsProvider).value);
+      }),
+    );
     return ref.read(projectsProvider).value?.firstOrNull?.id ??
         (ref.read(githubDemoProvider) ? Seed.nestofar.id : '');
   }
 
-  void select(String projectId) => state = projectId;
+  void _settle(List<Project>? projects) {
+    final ids = projects?.map((p) => p.id).toList() ?? const <String>[];
+    final saved = _saved;
+    if (saved != null && ids.contains(saved)) {
+      _saved = null;
+      state = saved;
+    } else if (ids.isNotEmpty && !ids.contains(state)) {
+      state = ids.first;
+    }
+  }
+
+  void select(String projectId) {
+    _saved = null;
+    state = projectId;
+    unawaited(ref.read(settingsStoreProvider).write(key, projectId));
+  }
 }
 
 final selectedProjectProvider = NotifierProvider<SelectedProject, String>(SelectedProject.new);

@@ -151,6 +151,40 @@ void main() {
     expect(location(container), AppRoute.board.path);
   });
 
+  testWidgets('title bar switcher selects a project without leaving the page', (tester) async {
+    final container = await pumpApp(tester);
+    await tester.tap(find.byKey(const Key('nav.terminal')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('titlebar.project')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('titlebar.project.amip')).last);
+    await tester.pumpAndSettle();
+    expect(container.read(selectedProjectProvider), 'amip');
+    expect(location(container), AppRoute.terminal.path);
+    expect(find.text('Host shell in amip'), findsOneWidget); // the terminal follows it
+  });
+
+  testWidgets('the selected project is remembered across restarts', (tester) async {
+    final settings = MemorySettingsStore();
+    final first = await pumpApp(tester, settings: settings);
+    first.read(selectedProjectProvider.notifier).select('expense-tracker');
+    expect(settings.values[SelectedProject.key], 'expense-tracker');
+
+    await tester.pumpWidget(const SizedBox()); // "restart"
+    final second = await pumpApp(tester, settings: settings);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(second.read(selectedProjectProvider), 'expense-tracker');
+  });
+
+  testWidgets('a remembered project that was unlinked falls back to the first', (tester) async {
+    final settings = MemorySettingsStore()..values[SelectedProject.key] = 'gone';
+    final container = await pumpApp(tester, settings: settings);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(container.read(selectedProjectProvider), Seed.projects.first.id);
+  });
+
   testWidgets('window controls call through', (tester) async {
     final window = NoopWindowControls();
     await pumpApp(tester, window: window);

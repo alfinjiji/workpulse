@@ -43,9 +43,11 @@ class GoogleAuth {
 
   bool get configured => _id.identifier.isNotEmpty;
 
-  Stream<bool> watchConnected() {
-    _restoring ??= _restore();
-    return _connected.stream;
+  /// Emits nothing until the saved token has been restored, so the UI never
+  /// shows "Connect" for an account that is already connected.
+  Stream<bool> watchConnected() async* {
+    await (_restoring ??= _restore());
+    yield* _connected.stream;
   }
 
   Future<void> _restore() async {

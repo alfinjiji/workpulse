@@ -15,7 +15,7 @@ query($id: ID!, $after: String) {
     ... on ProjectV2 {
       id title
       field(name: "Status") { ... on ProjectV2SingleSelectField { id options { id name color } } }
-      items(first: 100, after: $after) {
+      items(first: 100, after: $after, orderBy: {field: POSITION, direction: ASC}) {
         pageInfo { hasNextPage endCursor }
         nodes {
           id updatedAt
@@ -393,9 +393,10 @@ class GitHubBoardRepoImpl implements GitHubBoardRepo {
         if (i >= 0) {
           items[i] = after;
         } else {
-          items.insert(0, after);
+          items.add(after); // GitHub adds new items at the bottom
         }
-        _remote[pid] = remote.copyWith(items: items);
+        final pos = op.type == OutboxOpType.moveItem ? BoardOps.positionOf(op.payload) : null;
+        _remote[pid] = remote.copyWith(items: pos == null ? items : BoardOps.place(items, realId, pos));
       }
     }
     // Later ops of the card: swap a local id for the real one, and move their
@@ -480,11 +481,25 @@ class GitHubBoardRepoImpl implements GitHubBoardRepo {
       _create(projectId, task, OutboxOpType.createDraft);
 
   @override
-  Future<AppResult<void>> moveItem(String projectId, String itemId, String toStatusOptionId) async {
+  Future<AppResult<void>> moveItem(
+    String projectId,
+    String itemId,
+    String toStatusOptionId, {
+    CardPosition? position,
+  }) async {
     await worker.load();
     final item = _baseItem(projectId, itemId);
     if (item == null) return const Err(NotFoundFailure('Card not found'));
-    await worker.enqueue(OutboxOpType.moveItem, BoardOps.move(projectId, item, toStatusOptionId));
+    // GitHub can't place a card after one it doesn't have yet: go to the end.
+    final after = position?.afterId;
+    if (after != null && after.startsWith('local:')) position = null;
+    await worker.enqueue(
+      OutboxOpType.moveItem,
+      BoardOps.move(projectId, item, toStatusOptionId, position: position),
+      // A newer move replaces an unsent one (position included); the first
+      // base is kept for the conflict check.
+      mergePayload: (older, newer) => {...newer, 'base': older['base']},
+    );
     return const Ok(null);
   }
 

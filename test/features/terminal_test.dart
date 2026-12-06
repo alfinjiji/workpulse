@@ -115,6 +115,23 @@ void main() {
     expect(find.text('No sessions open'), findsNothing);
   });
 
+  testWidgets('the + menu opens a host shell in any project, not just the selected one', (tester) async {
+    final container = await pumpApp(tester);
+    await tester.tap(find.byKey(const Key('nav.terminal')));
+    await tester.pump();
+    await tester.tap(find.text('Host shell in nestofar'));
+    await tester.pump();
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('terminal.new')));
+    await tester.pumpAndSettle();
+    expect(find.text('AMIP'), findsOneWidget); // every project has a section
+    await tester.tap(find.byKey(const Key('terminal.new.amip')));
+    await tester.pumpAndSettle();
+    expect(find.text('host · ~/projects/amip'), findsOneWidget);
+    expect(container.read(selectedProjectProvider), 'nestofar'); // selection unchanged
+  });
+
   testWidgets('connecting to a prod server shows the red PRODUCTION banner', (tester) async {
     await pumpApp(tester);
     await tester.tap(find.byKey(const Key('nav.terminal')));

@@ -368,6 +368,30 @@ void main() {
       final after = (await tester.runAsync(() => c.read(notesRepoProvider).watchStickies().first))!;
       expect(after.any((x) => x.id == s.id), isFalse);
       expect(find.text('Sticky deleted'), findsOneWidget);
+      // The Undo toast can be closed, and goes away on its own.
+      expect(find.byIcon(Icons.close), findsWidgets);
+      await tester.pump(const Duration(seconds: 7));
+      await tester.pumpAndSettle();
+      expect(find.text('Sticky deleted'), findsNothing);
+    });
+
+    testWidgets('list buttons bullet and number lines', (tester) async {
+      String body() => tester.widget<TextField>(find.byKey(const Key('note.body'))).controller!.text;
+      await pumpApp(tester);
+      await go(tester, 'notes');
+      await tester.tap(find.byKey(const Key('note.note-2')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('note.body')), 'milk');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Bulleted list'));
+      await tester.pumpAndSettle();
+      expect(body(), '- milk');
+      await tester.tap(find.byTooltip('Numbered list'));
+      await tester.pumpAndSettle();
+      expect(body(), '1. milk');
+      await tester.tap(find.byTooltip('Numbered list'));
+      await tester.pumpAndSettle();
+      expect(body(), 'milk'); // toggled off
     });
 
     testWidgets('toolbar inserts Markdown; Preview renders it', (tester) async {

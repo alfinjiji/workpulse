@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../project_colors.dart';
 import '../providers.dart';
 import '../router/routes.dart';
 import '../theme/app_theme.dart';
@@ -54,7 +55,8 @@ class TitleBar extends ConsumerWidget {
               ),
             ),
           ),
-          if (hasDocker) const RunningProjectPill(),
+          const ProjectSwitcher(),
+          if (hasDocker) ...[const SizedBox(width: 6), const RunningProjectPill()],
           const SizedBox(width: 6),
           Tooltip(
             message: unread == 1 ? '1 unread notification' : '$unread unread notifications',
@@ -108,6 +110,81 @@ class TitleBar extends ConsumerWidget {
             child: const Icon(Icons.close, size: 16),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The selected project: the board, terminal, notes, PRs and Local & Docker
+/// all follow it. Same selection as the sidebar's project list.
+class ProjectSwitcher extends ConsumerWidget {
+  const ProjectSwitcher({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final projects = ref.watch(projectsProvider).value ?? const <Project>[];
+    final groups = ProjectGroup.of(projects);
+    if (groups.isEmpty) return const SizedBox.shrink();
+    final selected = ref.watch(selectedProjectProvider);
+    final current = groups.where((g) => g.contains(selected)).firstOrNull ?? groups.first;
+
+    return PopupMenuButton<ProjectGroup>(
+      key: const Key('titlebar.project'),
+      tooltip: 'Switch project',
+      color: AppColors.surface,
+      position: PopupMenuPosition.under,
+      onSelected: (g) {
+        // A combined project keeps the repo picked inside it.
+        if (!g.contains(selected)) ref.read(selectedProjectProvider.notifier).select(g.primary.id);
+      },
+      itemBuilder: (_) => [
+        for (final g in groups)
+          PopupMenuItem(
+            key: Key('titlebar.project.${g.members.first.id}'),
+            value: g,
+            height: 36,
+            child: Row(
+              children: [
+                ProjectSwatch(g.members.first.id),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    g.name,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: g == current ? AppColors.text : AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+                if (g == current) const Icon(Icons.check, size: 16, color: AppColors.accentSoft),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        height: 30,
+        padding: const EdgeInsets.only(left: 10, right: 6),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: AppColors.borderInput),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ProjectSwatch(current.members.first.id),
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 180),
+              child: Text(
+                current.name,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.text),
+              ),
+            ),
+            const SizedBox(width: 2),
+            const Icon(Icons.expand_more, size: 18, color: AppColors.textMuted),
+          ],
+        ),
       ),
     );
   }

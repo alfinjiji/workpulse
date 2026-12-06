@@ -375,6 +375,23 @@ enum PrStatusFilter {
 
 /// Which cards the board shows.
 @immutable
+/// Where a card goes in the board's manual order. GitHub keeps one order
+/// for the whole project, so "after card X" (or the top) also orders the
+/// card within its column.
+@immutable
+class CardPosition {
+  /// Right after [afterId], or at the very top when null.
+  const CardPosition.after(this.afterId);
+  const CardPosition.top() : afterId = null;
+  final String? afterId;
+
+  @override
+  bool operator ==(Object other) => other is CardPosition && other.afterId == afterId;
+
+  @override
+  int get hashCode => afterId.hashCode;
+}
+
 class BoardFilter {
   const BoardFilter({this.query = '', this.mineOnly = false, this.labels = const {}});
   final String query;
