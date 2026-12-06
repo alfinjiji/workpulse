@@ -98,31 +98,33 @@ class SheetsVaultStore implements VaultStore {
   /// a moved or inserted column doesn't hide rows. A row that lost its id
   /// (column A cleared) gets a new one written back instead of vanishing.
   Future<List<VaultRow>> _parse(String id, String projectId, List<List<Object?>> values) async {
-    var header = 0;
-    var index = {for (var i = 0; i < VaultRow.columns.length; i++) VaultRow.columns[i]: i};
-    for (var r = 0; r < values.length && r < 5; r++) {
-      final names = [for (final c in values[r]) '${c ?? ''}'.trim().toLowerCase()];
-      if (names.contains('label') && names.contains('secret_ct')) {
-        header = r + 1;
-        index = {
-          for (final c in VaultRow.columns)
-            if (names.contains(c)) c: names.indexOf(c),
-        };
-        break;
-      }
-    }
+    final (:header, :index) = _layout(values);
     final out = <VaultRow>[];
     final fixes = <Map<String, Object?>>[];
     final idCol = index['id'];
     for (var r = header; r < values.length; r++) {
       final cells = values[r];
+      // A row written a few columns to the right of the header (Sheets'
+      // append once picked its own "table" start): read it where it is and
+      // write it back in place.
+      final shift = _shiftOf(cells, index);
       String at(String c) {
         final i = index[c];
-        return i == null || i >= cells.length ? '' : '${cells[i] ?? ''}'.trim();
+        return i == null || i + shift >= cells.length ? '' : '${cells[i + shift] ?? ''}'.trim();
       }
 
       if (at('label').isEmpty && at('secret_ct').isEmpty) continue; // blank line
       var rowId = at('id');
+      if (shift > 0) {
+        if (rowId.isEmpty) rowId = _newRowId(r);
+        final row = _rowFrom(rowId, at);
+        fixes.add({
+          'range': '${_q(projectId)}!A${r + 1}:${_col(cells.length - 1)}${r + 1}',
+          'values': [_cellsFor(row, index, width: cells.length)],
+        });
+        out.add(row);
+        continue;
+      }
       if (rowId.isEmpty) {
         if (idCol == null) continue;
         rowId = _newRowId(r);
@@ -133,20 +135,7 @@ class SheetsVaultStore implements VaultStore {
           ],
         });
       }
-      out.add(
-        VaultRow(
-          id: rowId,
-          env: at('env'),
-          label: at('label'),
-          kind: at('kind'),
-          username: at('username'),
-          secretCt: at('secret_ct'),
-          nonce: at('nonce'),
-          notes: at('notes'),
-          hint: at('hint'),
-          updatedAt: at('updated_at'),
-        ),
-      );
+      out.add(_rowFrom(rowId, at));
     }
     if (fixes.isNotEmpty) {
       await _send(
@@ -158,35 +147,109 @@ class SheetsVaultStore implements VaultStore {
     return out;
   }
 
+  static VaultRow _rowFrom(String id, String Function(String column) at) => VaultRow(
+    id: id,
+    env: at('env'),
+    label: at('label'),
+    kind: at('kind'),
+    username: at('username'),
+    secretCt: at('secret_ct'),
+    nonce: at('nonce'),
+    notes: at('notes'),
+    hint: at('hint'),
+    updatedAt: at('updated_at'),
+  );
+
+  /// The header row (first of the top 5 naming `label` and `secret_ct`) and
+  /// each column's index in it; [VaultRow.columns] order when there is none.
+  static ({int header, Map<String, int> index}) _layout(List<List<Object?>> values) {
+    for (var r = 0; r < values.length && r < 5; r++) {
+      final names = [for (final c in values[r]) '${c ?? ''}'.trim().toLowerCase()];
+      if (names.contains('label') && names.contains('secret_ct')) {
+        return (
+          header: r + 1,
+          index: {
+            for (final c in VaultRow.columns)
+              if (names.contains(c)) c: names.indexOf(c),
+          },
+        );
+      }
+    }
+    return (header: 0, index: {for (var i = 0; i < VaultRow.columns.length; i++) VaultRow.columns[i]: i});
+  }
+
+  static const _envs = {'dev', 'staging', 'prod'};
+  static final _b64 = RegExp(r'^[A-Za-z0-9+/]+={0,2}$');
+
+  /// 0 for a row in its columns; 1–3 when the whole row sits that many
+  /// columns to the right (env and ciphertext only make sense there).
+  static int _shiftOf(List<Object?> cells, Map<String, int> index) {
+    String cell(String c, int shift) {
+      final i = index[c];
+      return i == null || i + shift >= cells.length ? '' : '${cells[i + shift] ?? ''}'.trim();
+    }
+
+    bool fits(int s) =>
+        _envs.contains(cell('env', s)) &&
+        _b64.hasMatch(cell('secret_ct', s)) &&
+        _b64.hasMatch(cell('nonce', s));
+    if (index['env'] == null || index['secret_ct'] == null || fits(0)) return 0;
+    for (var s = 1; s <= 3; s++) {
+      if (fits(s)) return s;
+    }
+    return 0;
+  }
+
+  /// [row]'s cells placed by header [index], blank elsewhere, [width] wide
+  /// at least (blanks clear what a shifted row left behind).
+  static List<String> _cellsFor(VaultRow row, Map<String, int> index, {int width = 0}) {
+    final values = Map.fromIterables(VaultRow.columns, row.toCells());
+    final last = index.values.fold(width - 1, (a, b) => a > b ? a : b);
+    final out = List.filled(last + 1, '');
+    for (final e in index.entries) {
+      out[e.value] = values[e.key] ?? '';
+    }
+    return out;
+  }
+
   static String _newRowId(int row) => 'r${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}$row';
 
   /// 0 → A, 25 → Z.
   static String _col(int i) => String.fromCharCode(65 + i);
 
+  /// Written to an explicit row under the last used one, by header name.
+  /// (Sheets' `values:append` picks its own "table" start column and could
+  /// put the row one column to the right.)
   @override
   Future<void> append(String projectId, VaultRow row) async {
     final id = await _ensureTab(projectId);
-    await _send(
-      'POST',
-      '/v4/spreadsheets/$id/values/${Uri.encodeComponent('${_q(projectId)}!A:J')}:append',
-      query: {'valueInputOption': 'RAW', 'insertDataOption': 'INSERT_ROWS'},
-      body: {
-        'values': [row.toCells()],
-      },
-    );
+    final values = await _values(id, '${_q(projectId)}!A1:Z');
+    final (:header, :index) = _layout(values);
+    var last = values.length;
+    while (last > header && values[last - 1].every((c) => '${c ?? ''}'.trim().isEmpty)) {
+      last--;
+    }
+    await _putRow(id, projectId, last + 1, _cellsFor(row, index));
   }
 
   @override
   Future<void> update(String projectId, VaultRow row) async {
     final id = await _ensureTab(projectId);
-    final n = await _rowNumber(id, projectId, row.id);
-    await _put(id, '${_q(projectId)}!A$n:J$n', [row.toCells()]);
+    final values = await _values(id, '${_q(projectId)}!A1:Z');
+    final (:header, :index) = _layout(values);
+    final n = _rowNumberIn(values, header, index, row.id);
+    await _putRow(id, projectId, n, _cellsFor(row, index, width: values[n - 1].length));
   }
+
+  Future<void> _putRow(String id, String projectId, int n, List<String> cells) =>
+      _put(id, '${_q(projectId)}!A$n:${_col(cells.length - 1)}$n', [cells]);
 
   @override
   Future<void> delete(String projectId, String rowId) async {
     final id = await _ensureTab(projectId);
-    final n = await _rowNumber(id, projectId, rowId);
+    final values = await _values(id, '${_q(projectId)}!A1:Z');
+    final (:header, :index) = _layout(values);
+    final n = _rowNumberIn(values, header, index, rowId);
     await _batch(id, [
       {
         'deleteDimension': {
@@ -330,12 +393,15 @@ class SheetsVaultStore implements VaultStore {
     return id;
   }
 
-  /// 1-based sheet row of [rowId] (row 1 is the header).
-  Future<int> _rowNumber(String id, String projectId, String rowId) async {
-    final ids = await _values(id, '${_q(projectId)}!A:A');
-    final i = ids.indexWhere((r) => r.isNotEmpty && r.first == rowId);
-    if (i < 1) throw const NotFoundFailure('That entry is no longer in the Sheet');
-    return i + 1;
+  /// 1-based sheet row of [rowId], found in the header's id column.
+  static int _rowNumberIn(List<List<Object?>> values, int header, Map<String, int> index, String rowId) {
+    final col = index['id'] ?? 0;
+    for (var r = header; r < values.length; r++) {
+      final cells = values[r];
+      final s = _shiftOf(cells, index);
+      if (col + s < cells.length && '${cells[col + s] ?? ''}'.trim() == rowId) return r + 1;
+    }
+    throw const NotFoundFailure('That entry is no longer in the Sheet');
   }
 
   Future<List<List<Object?>>> _values(String id, String range) async {

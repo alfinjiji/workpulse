@@ -187,6 +187,44 @@ void main() {
     expect((await b.reveal(after.single.id)).valueOrNull, 'hunter3');
   });
 
+  test('a row written one column to the right is read where it is, repaired, and reveals', () async {
+    final a = EncryptedVaultRepo(store(), newKdf: _fastKdf);
+    await a.create('correct horse battery');
+    await a.add(
+      'shop',
+      const NewSecret(
+        env: VaultEnv.prod,
+        label: 'prod',
+        kind: SecretKind.password,
+        secret: 's3cret',
+        username: 'me',
+      ),
+    );
+    // What Sheets' append did: the whole row one column right, column A blank.
+    google.tabs['shop']![1] = ['', ...google.tabs['shop']![1]];
+
+    final b = EncryptedVaultRepo(store(), newKdf: _fastKdf);
+    await b.unlock('correct horse battery');
+    final e = (await b.list('shop')).valueOrNull!.single;
+    expect((e.env, e.label, e.kind, e.username), (VaultEnv.prod, 'prod', SecretKind.password, 'me'));
+    expect(e.updatedAt.year, DateTime.now().year);
+    expect((await b.reveal(e.id)).valueOrNull, 's3cret');
+    final fixed = google.tabs['shop']![1];
+    expect(fixed.sublist(1, 5), ['prod', 'prod', 'password', 'me']);
+    expect(fixed.length, 11);
+    expect(fixed.last, ''); // the stray cell is cleared
+
+    // New rows go to an explicit row, starting in column A.
+    await b.add(
+      'shop',
+      const NewSecret(env: VaultEnv.dev, label: 'DB', kind: SecretKind.password, secret: 'x'),
+    );
+    expect(google.tabs['shop']![2].sublist(1, 3), ['dev', 'DB']);
+    expect(google.bodies.any((body) => body.contains(':append')), isFalse);
+    await b.delete((await b.list('shop')).valueOrNull!.first.id);
+    expect((await b.list('shop')).valueOrNull!.single.label, 'DB');
+  });
+
   test('no request to Google ever carries plaintext or the passphrase', () async {
     final repo = EncryptedVaultRepo(store(), newKdf: _fastKdf);
     await repo.create('correct horse battery');

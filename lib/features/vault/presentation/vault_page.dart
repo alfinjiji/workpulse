@@ -231,13 +231,62 @@ class _UnlockedVaultState extends ConsumerState<_UnlockedVault> {
   Future<void> _copy(VaultEntry e) async {
     _touch();
     final r = await ref.read(vaultRepoProvider).reveal(e.id);
-    if (r case Ok(:final value)) {
-      await ref.read(secretClipboardProvider).copy(value);
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Copied "${e.label}". The clipboard clears in 30 s.')));
-      }
+    if (!mounted) return;
+    switch (r) {
+      case Ok(:final value):
+        await ref.read(secretClipboardProvider).copy(value);
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('Copied "${e.label}". The clipboard clears in 30 s.')));
+        }
+      case Err(:final error):
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
     }
+  }
+
+  Future<void> _delete(VaultEntry e) async {
+    _touch();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AppDialog(
+        title: 'Delete "${e.label}"?',
+        width: 460,
+        body: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Text(
+            'The ${envLabel(e.env)} ${kindLabel(e.kind).toLowerCase()} is removed from the ${e.projectId} tab of the vault Sheet, '
+            'on every machine. This cannot be undone.',
+            style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.textBody),
+          ),
+        ),
+        footer: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+            const SizedBox(width: 8),
+            FilledButton(
+              key: const Key('vault.delete.confirm'),
+              style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final r = await ref.read(vaultRepoProvider).delete(e.id);
+    if (!mounted) return;
+    _revealed.remove(e.id);
+    ref.invalidate(vaultEntriesProvider(e.projectId));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(switch (r) {
+          Ok() => 'Deleted "${e.label}"',
+          Err(:final error) => error.message,
+        }),
+      ),
+    );
   }
 
   Future<void> _add() async {
@@ -520,6 +569,17 @@ class _UnlockedVaultState extends ConsumerState<_UnlockedVault> {
               style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
             ),
           ),
+          SizedBox(
+            width: 40,
+            child: IconButton(
+              key: Key('vault.delete.${e.id}'),
+              tooltip: 'Delete ${e.label}',
+              iconSize: 16,
+              color: AppColors.dangerText,
+              onPressed: () => _delete(e),
+              icon: const Icon(Icons.delete_outline),
+            ),
+          ),
         ],
       ),
     );
@@ -550,6 +610,7 @@ class _HeaderRow extends StatelessWidget {
           Expanded(flex: 2, child: h('Username')),
           Expanded(flex: 4, child: h('Secret')),
           SizedBox(width: 70, child: h('Updated')),
+          const SizedBox(width: 40),
         ],
       ),
     );

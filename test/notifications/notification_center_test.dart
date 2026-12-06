@@ -96,6 +96,37 @@ void main() {
   });
 
   group('NotificationSources', () {
+    test('a newer release is announced once per version, across restarts, unless dismissed', () async {
+      String? stored;
+      Future<void> check(NotificationSources s, Release? r, {String? dismissed}) => s.onRelease(
+        r,
+        current: '0.3.0',
+        dismissed: dismissed,
+        notified: () async => stored,
+        markNotified: (v) async => stored = v,
+      );
+      Release rel(String v) => Release(version: v, notes: '', publishedAt: t0);
+      NotificationSources fresh() =>
+          NotificationSources(center: center, me: () => null, diskWarnPercent: () => 15, clock: () => t0);
+
+      final first = fresh();
+      await check(first, null);
+      await check(first, rel('0.4.0'));
+      await check(first, rel('0.4.0')); // the hourly re-check
+      await check(fresh(), rel('0.4.0')); // a restart
+      await check(fresh(), rel('0.4.1'), dismissed: '0.4.1');
+      await check(fresh(), rel('0.5.0'));
+      await Future<void>.delayed(Duration.zero);
+
+      final bell = await center.watch().first;
+      expect(
+        bell.map((n) => n.title),
+        unorderedEquals(['WorkPulse 0.4.0 is available', 'WorkPulse 0.5.0 is available']),
+      );
+      expect(bell.first.category, NotificationCategory.updates);
+      expect(desktop.shown, hasLength(2));
+    });
+
     test('a killed container and a failed PR check reach the bell', () async {
       final events = StreamController<DockerEvent>();
       final sources = NotificationSources(

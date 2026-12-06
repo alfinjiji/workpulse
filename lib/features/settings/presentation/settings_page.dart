@@ -685,6 +685,7 @@ String notificationCategoryLabel(NotificationCategory c) => switch (c) {
   NotificationCategory.containers => 'Container problems',
   NotificationCategory.board => 'Board changes by others',
   NotificationCategory.syncVault => 'Sync and vault issues',
+  NotificationCategory.updates => 'WorkPulse updates',
 };
 
 class _Notifications extends ConsumerWidget {
@@ -695,6 +696,7 @@ class _Notifications extends ConsumerWidget {
     NotificationCategory.containers: 'A container exits, crashes or keeps restarting',
     NotificationCategory.board: 'A task is assigned to you or moved by someone else',
     NotificationCategory.syncVault: 'GitHub sync fails, a token expires, a vault save fails',
+    NotificationCategory.updates: 'A new version of WorkPulse is available',
   };
 
   @override
@@ -837,15 +839,13 @@ class _Updates extends ConsumerWidget {
           children: [
             SettingsRow(
               title: 'Send crash reports',
-              subtitle: ref.watch(crashReporterProvider).available
-                  ? 'Errors and stack traces only. Tokens, e-mail addresses and your home path are removed.'
-                  : 'Not available in this build.',
+              subtitle:
+                  'Files a GitHub issue labelled crash in alfinjiji/workpulse with the error, stack trace and '
+                  'recent log lines. Tokens, e-mail addresses and your home path are removed.',
               trailing: SettingsSwitch(
                 label: 'Send crash reports',
                 value: settings.crashReports,
-                onChanged: ref.watch(crashReporterProvider).available
-                    ? (v) => controller.update((s) => s.copyWith(crashReports: v))
-                    : null,
+                onChanged: (v) => controller.update((s) => s.copyWith(crashReports: v)),
               ),
             ),
           ],

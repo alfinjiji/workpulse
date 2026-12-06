@@ -113,12 +113,24 @@ class DriftNotesRepo implements NotesRepo, NotesSyncLocal {
     final stickyRows = {for (final r in await _db.select(_db.stickyRows).get()) r.id: r};
 
     // Edited here since sync read it: keep the local edit for the next sync.
+    // If the file now holds exactly what we read (our own version went up),
+    // that is the new common base: record it, or the next sync sees both
+    // sides changed and keeps the user's previous draft as a "(conflict
+    // from …)" copy. If it holds someone else's version the base stays, so a
+    // real concurrent edit still conflicts.
     bool untouched(String id, String? currentHash) =>
         currentHash == null || readHashes[id] == null || readHashes[id] == currentHash;
 
     for (final rec in notes) {
       final cur = noteRows.remove(rec.id);
-      if (!untouched(rec.id, cur == null ? null : _noteRecord(cur).hash)) continue;
+      if (!untouched(rec.id, cur == null ? null : _noteRecord(cur).hash)) {
+        if (readHashes[rec.id] == rec.hash) {
+          await (_db.update(
+            _db.noteRows,
+          )..where((n) => n.id.equals(rec.id))).write(NoteRowsCompanion(syncedHash: Value(rec.hash)));
+        }
+        continue;
+      }
       final n = rec.toNote();
       await _db
           .into(_db.noteRows)
@@ -137,7 +149,14 @@ class DriftNotesRepo implements NotesRepo, NotesSyncLocal {
     }
     for (final rec in stickies) {
       final cur = stickyRows.remove(rec.id);
-      if (!untouched(rec.id, cur == null ? null : _stickyRecord(cur).hash)) continue;
+      if (!untouched(rec.id, cur == null ? null : _stickyRecord(cur).hash)) {
+        if (readHashes[rec.id] == rec.hash) {
+          await (_db.update(
+            _db.stickyRows,
+          )..where((n) => n.id.equals(rec.id))).write(StickyRowsCompanion(syncedHash: Value(rec.hash)));
+        }
+        continue;
+      }
       final s = rec.deleted && cur != null ? _sticky(cur).copyWith(updatedAt: rec.updatedAt) : rec.toSticky();
       await _db
           .into(_db.stickyRows)

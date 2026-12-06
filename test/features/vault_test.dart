@@ -80,6 +80,24 @@ void main() {
     expect(find.text('Copied "Stripe secret key". The clipboard clears in 30 s.'), findsOneWidget);
   });
 
+  testWidgets('delete asks first, then removes the row', (tester) async {
+    await pumpApp(tester);
+    await openVault(tester);
+    await unlock(tester);
+    await tester.tap(find.byTooltip('Delete MySQL primary'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('MySQL primary'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Delete MySQL primary'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const Key('vault.delete.confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('MySQL primary'), findsNothing);
+    expect(find.text('Deleted "MySQL primary"'), findsOneWidget);
+  });
+
   testWidgets('Lock now hides everything again', (tester) async {
     await pumpApp(tester);
     await openVault(tester);

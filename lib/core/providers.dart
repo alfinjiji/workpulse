@@ -427,7 +427,27 @@ final notificationSourcesProvider = Provider<void>((ref) {
   ref.listen(notesSyncStatusProvider, (_, next) {
     if (next case AsyncData(:final value)) sources.onNotes(value);
   });
+  ref.listen(latestReleaseProvider, (_, next) {
+    final store = ref.read(settingsStoreProvider);
+    if (next case AsyncData(:final value)) {
+      unawaited(
+        sources.onRelease(
+          value,
+          current: ref.read(updaterProvider).currentVersion,
+          dismissed: ref.read(dismissedUpdateProvider),
+          notified: () async => switch (await store.read(_notifiedUpdateKey)) {
+            final String v => v,
+            _ => null,
+          },
+          markNotified: (v) => store.write(_notifiedUpdateKey, v),
+        ),
+      );
+    }
+  }, fireImmediately: true);
 });
+
+/// The last release version announced in the bell / on the desktop.
+const _notifiedUpdateKey = 'update.notified';
 
 final updaterProvider = Provider<Updater>(
   (ref) => ref.watch(githubDemoProvider)
@@ -439,14 +459,30 @@ final updaterProvider = Provider<Updater>(
         ),
 );
 
-/// Opt-in Sentry reporting; `main` overrides it with the instance its error
-/// hooks use.
+/// Opt-in crash reports as GitHub issues; `main` overrides it with the
+/// instance its error hooks use.
 final crashReporterProvider = Provider<CrashReporter>((_) => CrashReporter(release: kAppVersion));
 
-/// Keeps Sentry on or off with Settings → Privacy → Send crash reports.
+/// Project (in [kReleaseRepo]'s owner) whose Backlog gets new crash issues.
+const kCrashProjectNumber = 10;
+
+/// Keeps crash reports on or off with Settings → Privacy → Send crash
+/// reports, files them with the GitHub sign-in, and sends what is pending
+/// after signing in.
 final crashReportingSyncProvider = Provider<void>((ref) {
   final reporter = ref.watch(crashReporterProvider);
-  if (!reporter.available) return;
+  final [owner, repo] = kReleaseRepo.split('/');
+  reporter.filer = ref.watch(githubDemoProvider)
+      ? null
+      : GitHubCrashFiler(
+          ref.watch(githubClientProvider),
+          owner: owner,
+          repo: repo,
+          projectNumber: kCrashProjectNumber,
+        );
+  ref.listen(accountProvider.select((a) => a.value?.login), (_, login) {
+    if (login != null) unawaited(reporter.flush());
+  });
   unawaited(
     ref.read(appSettingsProvider.notifier).restored.then((_) {
       if (ref.mounted) unawaited(reporter.setEnabled(ref.read(appSettingsProvider).crashReports));
@@ -456,7 +492,11 @@ final crashReportingSyncProvider = Provider<void>((ref) {
 });
 
 /// How often GitHub Releases is checked after the startup check.
-final updateCheckIntervalProvider = Provider<Duration>((_) => const Duration(days: 1));
+final updateCheckIntervalProvider = Provider<Duration>((_) => const Duration(hours: 1));
+
+/// How often a pending re-check looks at the wall clock. Dart timers stop
+/// while the machine sleeps, so one long timer could miss a day or more.
+final updateCheckTickProvider = Provider<Duration>((_) => const Duration(minutes: 1));
 
 final _driftNotesProvider = Provider<DriftNotesRepo?>((ref) {
   if (ref.watch(githubDemoProvider)) return null;
@@ -542,7 +582,8 @@ final resourcesProvider = StreamProvider<ResourceSnapshot>(
 );
 
 /// The newest release above the running version: checked at startup, then
-/// daily, or after 30 minutes when a check fails (real updater only; the
+/// hourly by the wall clock (so a laptop that slept catches up when it
+/// wakes), or after 30 minutes when a check fails (real updater only; the
 /// fake never re-checks).
 final latestReleaseProvider = FutureProvider<Release?>((ref) async {
   final updater = ref.watch(updaterProvider);
@@ -551,9 +592,15 @@ final latestReleaseProvider = FutureProvider<Release?>((ref) async {
   final prerelease = ref.watch(appSettingsProvider.select((s) => s.includePrereleases));
   final real = updater is GitHubUpdater;
   final interval = ref.watch(updateCheckIntervalProvider);
+  final tick = ref.watch(updateCheckTickProvider);
   void recheckIn(Duration d) {
     if (!real) return;
-    final timer = Timer(d, ref.invalidateSelf);
+    final due = DateTime.now().add(d);
+    final timer = Timer.periodic(d < tick ? d : tick, (t) {
+      if (DateTime.now().isBefore(due)) return;
+      t.cancel();
+      ref.invalidateSelf();
+    });
     ref.onDispose(timer.cancel);
   }
 

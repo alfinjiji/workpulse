@@ -6,7 +6,13 @@ import '../../../core/widgets/atoms.dart';
 
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-String shortDate(DateTime d) => '${d.day} ${_months[d.month - 1]}';
+/// "6 Dec" this year, "6 Dec 2025" before, "—" when the Sheet had no
+/// readable date (the repo reports that as the epoch).
+String shortDate(DateTime d, {DateTime? now}) {
+  if (d.millisecondsSinceEpoch == 0) return '—';
+  final day = '${d.day} ${_months[d.month - 1]}';
+  return d.year == (now ?? DateTime.now()).year ? day : '$day ${d.year}';
+}
 
 String envLabel(VaultEnv e) => switch (e) {
   VaultEnv.dev => 'Dev',
