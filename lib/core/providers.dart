@@ -75,6 +75,9 @@ const kDemoBuild = bool.fromEnvironment('WORKPULSE_DEMO');
 /// OAuth App client id with Device Flow enabled (`--dart-define=GITHUB_CLIENT_ID=…`).
 const kGitHubClientId = String.fromEnvironment('GITHUB_CLIENT_ID');
 
+/// Only for a GitHub App with expiring user tokens (to refresh them).
+const kGitHubClientSecret = String.fromEnvironment('GITHUB_CLIENT_SECRET');
+
 /// True when GitHub (auth, boards, PRs) runs on fakes.
 final githubDemoProvider = Provider<bool>((_) => kDemoBuild);
 
@@ -86,12 +89,22 @@ final httpClientProvider = Provider<http.Client>((ref) {
 
 final secureStoreProvider = Provider<SecureStore>((_) => defaultSecureStore());
 
+/// Where sign-ins are kept (keyring or the private file), for Settings.
+final secretStoreStatusProvider = Provider<SecretStoreStatus?>((ref) {
+  final store = ref.watch(secureStoreProvider);
+  return store is ResilientSecureStore ? store.status : null;
+});
+
 final Provider<GitHubClient> githubClientProvider = Provider<GitHubClient>(
   (ref) => GitHubClient(
     http: ref.watch(httpClientProvider),
     token: () => ref.read(secureStoreProvider).read(SecureKeys.githubToken),
-    // A revoked token sends the user back to Sign in; queued work stays.
-    onUnauthorized: () => ref.read(githubAuthProvider).signOut(),
+    // A revoked token sends the user back to Sign in (after a refresh
+    // attempt); queued work stays. A 401 for an old token changes nothing.
+    onUnauthorized: (used) {
+      final auth = ref.read(githubAuthProvider);
+      unawaited(auth is GitHubDeviceFlowAuth ? auth.handleUnauthorized(used) : auth.signOut());
+    },
   ),
 );
 
@@ -100,6 +113,7 @@ final Provider<GitHubAuth> githubAuthProvider = Provider<GitHubAuth>(
       ? FakeGitHubAuth(latency: ref.watch(demoLatencyProvider))
       : GitHubDeviceFlowAuth(
           clientId: kGitHubClientId,
+          clientSecret: kGitHubClientSecret,
           http: ref.watch(httpClientProvider),
           store: ref.watch(secureStoreProvider),
           api: ref.watch(githubClientProvider),
@@ -232,10 +246,12 @@ final runtimeStoreProvider = Provider<RuntimeStore>((ref) => DbRuntimeStore(ref.
 
 final projectSwitcherProvider = Provider<ProjectSwitcher>((ref) {
   if (ref.watch(githubDemoProvider)) {
+    final registry = ref.watch(projectRegistryProvider);
     return FakeProjectSwitcher(
       ref.watch(_fakeComposeProvider),
       latency: ref.watch(demoLatencyProvider),
       active: Seed.nestofar,
+      projects: () => registry.watchProjects().first,
     );
   }
   final registry = ref.watch(projectRegistryProvider);
@@ -502,6 +518,11 @@ final containersProvider = StreamProvider.family<List<ContainerInfo>, String>(
   (ref, project) => ref.watch(dockerEngineProvider).watchProject(project),
 );
 
+/// Stopped containers of every compose project (linked or not), live.
+final stoppedContainersProvider = StreamProvider<List<ContainerInfo>>(
+  (ref) => ref.watch(dockerEngineProvider).watchStopped(),
+);
+
 final serversProvider = StreamProvider<List<ServerProfile>>(
   (ref) => ref.watch(serverRepoProvider).watchServers(),
 );
@@ -539,6 +560,7 @@ final latestReleaseProvider = FutureProvider<Release?>((ref) async {
   try {
     final r = await updater.latest(prerelease: prerelease);
     recheckIn(interval);
+    if (ref.mounted) ref.read(lastUpdateCheckProvider.notifier).checked();
     return r;
   } catch (_) {
     // A failed check would otherwise hide an update until tomorrow.
@@ -547,6 +569,16 @@ final latestReleaseProvider = FutureProvider<Release?>((ref) async {
   }
   // No automatic retry: the re-check timer and "Try again" cover a failed check.
 }, retry: (_, _) => null);
+
+/// When the last update check succeeded (Settings → Updates shows it).
+class LastUpdateCheck extends Notifier<DateTime?> {
+  @override
+  DateTime? build() => null;
+
+  void checked() => state = DateTime.now();
+}
+
+final lastUpdateCheckProvider = NotifierProvider<LastUpdateCheck, DateTime?>(LastUpdateCheck.new);
 
 /// The project whose board (and vault tab, terminal, …) is in focus.
 class SelectedProject extends Notifier<String> {
@@ -585,6 +617,13 @@ class DismissedUpdate extends Notifier<String?> {
   void dismiss(String version) {
     state = version;
     unawaited(ref.read(settingsStoreProvider).write(key, version));
+  }
+
+  /// Shows a dismissed update again (the user checked by hand).
+  void undismiss() {
+    if (state == null) return;
+    state = null;
+    unawaited(ref.read(settingsStoreProvider).write(key, null));
   }
 }
 

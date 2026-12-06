@@ -46,6 +46,16 @@ void main() {
     expect((await b.reveal(entries.single.id)).valueOrNull, _stripe.secret);
   });
 
+  test('a pasted passphrase with a stray newline or space still unlocks', () async {
+    await repo().create('correct horse battery');
+    expect((await repo().unlock('correct horse battery\n')).isOk, isTrue);
+    expect((await repo().unlock(' correct horse battery ')).isOk, isTrue);
+    expect(
+      (await repo().unlock('correct horse batter')).errorOrNull?.message,
+      EncryptedVaultRepo.wrongPassphrase,
+    );
+  });
+
   test('a wrong passphrase is rejected before any row is read', () async {
     await repo().create('correct horse battery');
     final b = repo();

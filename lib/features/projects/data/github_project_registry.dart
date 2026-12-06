@@ -38,9 +38,42 @@ class GitHubProjectRegistry implements ProjectRegistry {
     _changes.add(next);
   }
 
-  /// Adds or replaces the link for [repo].
-  Future<void> link(LinkedRepo repo) async =>
-      _save([...(await linked()).where((r) => r.fullName != repo.fullName), repo]);
+  /// Adds or replaces the link for [repo]. Relinking keeps the name and
+  /// combined project the user gave it.
+  Future<void> link(LinkedRepo repo) async {
+    final all = await linked();
+    final old = all.where((r) => r.fullName == repo.fullName).firstOrNull;
+    final next = old == null ? repo : repo.copyWith(alias: () => old.alias, group: () => old.group);
+    await _save([for (final r in all) r.fullName == repo.fullName ? next : r, if (old == null) next]);
+  }
+
+  @override
+  Future<void> rename(String projectId, String? name) async {
+    final alias = _clean(name);
+    await _save([
+      for (final r in await linked())
+        r.name == projectId ? r.copyWith(alias: () => alias == r.name ? null : alias) : r,
+    ]);
+  }
+
+  @override
+  Future<void> setGroup(List<String> projectIds, String? name) async {
+    final group = _clean(name);
+    final all = await linked();
+    final members = all.where((r) => projectIds.contains(r.name)).toList();
+    // Members sit together, in the order the first of them was linked.
+    final at = all.indexWhere((r) => projectIds.contains(r.name));
+    final rest = all.where((r) => !projectIds.contains(r.name)).toList();
+    if (at < 0) return;
+    final before = all.take(at).where((r) => !projectIds.contains(r.name)).length;
+    await _save([
+      ...rest.take(before),
+      for (final r in members) r.copyWith(group: () => group),
+      ...rest.skip(before),
+    ]);
+  }
+
+  static String? _clean(String? s) => (s == null || s.trim().isEmpty) ? null : s.trim();
 
   Future<void> unlink(String fullName) async =>
       _save((await linked()).where((r) => r.fullName != fullName).toList());

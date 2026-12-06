@@ -6,6 +6,7 @@ import '../../../core/link_opener.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/markdown_view.dart';
+import 'update_check.dart';
 import 'update_controller.dart';
 
 /// What's new in the latest release, and Update (download, check, apt behind
@@ -59,7 +60,7 @@ class UpdatePage extends ConsumerWidget {
                 ),
                 const SizedBox(height: 14),
                 OutlinedButton(
-                  onPressed: () => ref.invalidate(latestReleaseProvider),
+                  onPressed: () => checkForUpdates(ref, context),
                   child: const Text('Try again'),
                 ),
               ],
@@ -72,6 +73,19 @@ class UpdatePage extends ConsumerWidget {
                 Text(
                   "You're up to date · ${updater.currentVersion}",
                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                ),
+                if (ref.watch(lastUpdateCheckProvider) case final at?) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Last ${formatCheckedAt(at)}',
+                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                OutlinedButton(
+                  key: const Key('update.page.checkAgain'),
+                  onPressed: () => checkForUpdates(ref, context),
+                  child: const Text('Check again'),
                 ),
               ],
             ),

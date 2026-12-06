@@ -6,6 +6,7 @@ import 'package:workpulse_core/workpulse_core.dart';
 const a = Project(id: 'alpha', name: 'alpha', localPath: '/w/alpha', composeFile: '/w/alpha/compose.yaml');
 const b = Project(id: 'beta', name: 'beta', localPath: '/w/beta', composeFile: '/w/beta/compose.yaml');
 const noStack = Project(id: 'gamma', name: 'gamma');
+const c = Project(id: 'delta', name: 'delta', localPath: '/w/delta', composeFile: '/w/delta/compose.yaml');
 
 /// Compose runner over [FakeDockerEngine] that can fail or leave a stack half up.
 class _Compose implements ComposeRunner {
@@ -33,6 +34,8 @@ class _Compose implements ComposeRunner {
   Future<AppResult<void>> down(Project p) async {
     calls.add('down ${p.id}');
     if (failDown.contains(p.id)) return const Err(DockerFailure('down failed'));
+    // Like the real command, finishing takes at least a turn of the event loop.
+    await Future<void>.delayed(Duration.zero);
     engine.setProjectRunning(p.composeProject, false);
     return const Ok(null);
   }
@@ -41,7 +44,7 @@ class _Compose implements ComposeRunner {
 FakeDockerEngine _engine({Set<String> running = const {}, FakeDockerEngine? engine}) {
   final e = engine ?? FakeDockerEngine(running: const {});
   // One container per project; `setProjectRunning` flips its state.
-  for (final p in [a, b]) {
+  for (final p in [a, b, c]) {
     e.seed(p.composeProject, [
       ContainerInfo(
         id: '${p.id}-1',
@@ -153,6 +156,32 @@ void main() {
     expect(store.values[ProjectSwitchService.lastKey], 'alpha');
   });
 
+  test('stopActive reports Stopping (with progress) before Idle', () async {
+    make();
+    await svc.activate(a);
+    final states = <SwitchState>[];
+    final sub = svc.state.listen(states.add);
+    await Future<void>.delayed(Duration.zero); // subscribed, as the UI is long before Down
+    await svc.stopActive();
+    await Future<void>.delayed(Duration.zero);
+    await sub.cancel();
+
+    final stopping = states.whereType<SwitchStopping>().toList();
+    expect(stopping, isNotEmpty);
+    expect(stopping.every((s) => s.from == a && s.to == null), isTrue);
+    expect(stopping.last.total, 1);
+    expect(states.last, isA<SwitchIdle>());
+    expect(states.indexOf(stopping.first), lessThan(states.length - 1));
+  });
+
+  test('a failed stopActive leaves the project failed, not stopping', () async {
+    make();
+    await svc.activate(a);
+    compose.failDown.add('alpha');
+    expect((await svc.stopActive()).isOk, isFalse);
+    expect(svc.current, isA<SwitchFailed>());
+  });
+
   test('stopOthers stops every stack except the active one', () async {
     make(running: {'beta'});
     await svc.activate(a);
@@ -223,6 +252,46 @@ void main() {
       await svc.recover();
       expect(svc.current, isA<SwitchIdle>());
       expect(store.values, isEmpty);
+    });
+  });
+
+  group('combined project', () {
+    final fe = a.copyWith(group: () => 'Duo');
+    final be = b.copyWith(group: () => 'Duo');
+
+    test('starting one repo brings up every repo; switching away downs them all', () async {
+      make(projects: [fe, be, c]);
+      expect((await svc.activate(be)).isOk, isTrue);
+      expect(compose.calls, ['up beta', 'up alpha']);
+      expect(await running(), {'alpha', 'beta'});
+      final s = svc.current as SwitchActive;
+      expect(s.project.id, 'beta');
+      expect([for (final p in s.also) p.id], ['alpha']);
+
+      // Starting the other repo of it is a no-op; Stop others keeps both.
+      await svc.activate(fe);
+      expect(compose.calls, hasLength(2));
+      engine.setProjectRunning(c.composeProject, true); // outside WorkPulse
+      expect((await svc.stopOthers()).isOk, isTrue);
+      expect(await running(), {'alpha', 'beta'});
+
+      await svc.activate(c);
+      expect(compose.calls.skip(2), ['down beta', 'down alpha', 'up delta']);
+      expect(await running(), {'delta'});
+
+      await svc.activate(fe);
+      await svc.stopActive();
+      expect(await running(), isEmpty);
+      expect(svc.current, isA<SwitchIdle>());
+    });
+
+    test('after a restart the running combined project is picked up whole', () async {
+      make(projects: [fe, be, c], running: {'alpha', 'beta'});
+      await store.write(ProjectSwitchService.activeKey, 'alpha');
+      await svc.recover();
+      expect(svc.current.stack.map((p) => p.id), ['alpha', 'beta']);
+      expect((await svc.stopOthers()).isOk, isTrue);
+      expect(await running(), {'alpha', 'beta'});
     });
   });
 }

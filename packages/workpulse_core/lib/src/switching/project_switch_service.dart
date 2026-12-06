@@ -8,7 +8,8 @@ import '../models/project.dart';
 import '../ports/ports.dart';
 import '../result.dart';
 
-/// Keeps exactly one compose stack running.
+/// Keeps exactly one project's compose stacks running: one repo's, or every
+/// repo of a combined project (frontend + backend run together).
 ///
 /// Switches are serialised. Before the old stack goes down,
 /// [switchKey] is written to the [RuntimeStore]; it is cleared once the new
@@ -44,8 +45,8 @@ class ProjectSwitchService implements ProjectSwitcher {
   final Duration Function() _startTimeout;
   final _state = ValueStream<SwitchState>(const SwitchIdle());
 
-  /// Whose stack may be up; downed before anything else starts.
-  Project? _owner;
+  /// Whose stacks may be up; downed before anything else starts.
+  List<Project> _owners = const [];
   Future<AppResult<void>>? _inFlight;
 
   /// Completes once [recover] has run.
@@ -66,14 +67,15 @@ class ProjectSwitchService implements ProjectSwitcher {
 
   @override
   Future<AppResult<void>> stopActive() => _serial(() async {
-    final owner = _owner;
-    if (owner == null) return const Ok(null);
-    final down = await _compose.down(owner);
-    if (down case Err(:final error)) {
-      _state.value = SwitchFailed(project: owner, failure: error);
-      return down;
+    if (_owners.isEmpty) return const Ok(null);
+    for (final owner in [..._owners]) {
+      final down = await _down(owner);
+      if (down case Err(:final error)) {
+        _state.value = SwitchFailed(project: owner, failure: error);
+        return down;
+      }
+      _owners = _owners.where((o) => o != owner).toList();
     }
-    _owner = null;
     await _store.delete(activeKey);
     _state.value = const SwitchIdle();
     return const Ok(null);
@@ -85,9 +87,9 @@ class ProjectSwitchService implements ProjectSwitcher {
   /// few times and reports what is still running instead of claiming success.
   @override
   Future<AppResult<void>> stopOthers() async {
-    final keep = _owner?.composeProject;
+    final keep = {for (final o in _owners) o.composeProject};
     Future<List<String>> strays() async =>
-        (await _engine.watchRunningProjects().first).where((n) => n != keep).toList();
+        (await _engine.watchRunningProjects().first).where((n) => !keep.contains(n)).toList();
 
     for (var attempt = 0; attempt < 3; attempt++) {
       final names = await strays();
@@ -113,12 +115,12 @@ class ProjectSwitchService implements ProjectSwitcher {
       final from = await _find(fromId);
       final to = await _find(toId);
       if (to != null) {
-        _owner = from;
+        _owners = from == null ? const [] : await _stackOf(from);
         return _activate(to);
       }
       if (from != null) {
         // The target is gone (unlinked or folder moved): go back to where we were.
-        _owner = null;
+        _owners = const [];
         return _activate(from);
       }
       await _store.delete(switchKey);
@@ -127,14 +129,38 @@ class ProjectSwitchService implements ProjectSwitcher {
     final active = await _find(await _store.read(activeKey));
     if (active == null) return const Ok(null);
     final running = await _engine.watchRunningProjects().first;
-    if (running.contains(active.composeProject)) {
-      _owner = active;
-      _state.value = SwitchActive(project: active, since: DateTime.now());
+    final stack = await _stackOf(active);
+    if (stack.any((p) => running.contains(p.composeProject))) {
+      _owners = stack;
+      _state.value = SwitchActive(project: active, also: stack.skip(1).toList(), since: DateTime.now());
     } else {
       await _store.delete(activeKey);
     }
     return const Ok(null);
   });
+
+  /// `docker compose down` on [from], reporting how many of its containers
+  /// have stopped as [SwitchStopping] while it runs.
+  Future<AppResult<void>> _down(Project from, {Project? to}) async {
+    _state.value = SwitchStopping(from: from, to: to);
+    var total = 0;
+    final progress = _engine.watchProject(from.composeProject).listen((cs) {
+      if (_state.value is! SwitchStopping) return;
+      // `down` removes containers, so the list shrinks; the first read is the total.
+      if (cs.length > total) total = cs.length;
+      _state.value = SwitchStopping(
+        from: from,
+        to: to,
+        done: total - cs.where((c) => c.isRunning).length,
+        total: total,
+      );
+    });
+    try {
+      return await _compose.down(from);
+    } finally {
+      await progress.cancel();
+    }
+  }
 
   Future<AppResult<void>> _serial(Future<AppResult<void>> Function() run) {
     if (_inFlight != null) return Future.value(const Err(ConflictFailure('A switch is already running')));
@@ -143,66 +169,101 @@ class ProjectSwitchService implements ProjectSwitcher {
     return f.whenComplete(() => _inFlight = null);
   }
 
+  /// [p] and the other repos of its combined project that have a stack,
+  /// [p] first.
+  Future<List<Project>> _stackOf(Project p) async {
+    final all = await _projects();
+    return [
+      p,
+      for (final m in all)
+        if (m.id != p.id && m.groupId == p.groupId && m.hasLocalStack) m,
+    ];
+  }
+
   Future<AppResult<void>> _activate(Project next) async {
     if (!next.hasLocalStack) {
       return Err(NotFoundFailure('${next.name} has no local compose file'));
     }
-    final from = _owner;
-    if (from == next && _state.value is SwitchActive) return const Ok(null);
-    await _store.write(switchKey, jsonEncode({'from': from?.id, 'to': next.id}));
+    final stack = await _stackOf(next);
+    final also = stack.skip(1).toList();
+    final ids = {for (final p in stack) p.id};
+    if (_state.value is SwitchActive &&
+        _owners.length == stack.length &&
+        _owners.every((o) => ids.contains(o.id))) {
+      return const Ok(null); // already up (started from another repo of it)
+    }
+    await _store.write(
+      switchKey,
+      jsonEncode({'from': _owners.isEmpty ? null : _owners.first.id, 'to': next.id}),
+    );
 
-    if (from != null && from != next) {
-      _state.value = SwitchStopping(from: from, to: next);
-      final down = await _compose.down(from);
+    // Down whatever is up and not part of the new project.
+    for (final from in [..._owners]) {
+      if (ids.contains(from.id)) continue;
+      final down = await _down(from, to: next);
       if (down case Err(:final error)) {
         await _store.delete(switchKey);
         _state.value = SwitchFailed(project: from, failure: error);
         return down;
       }
-      _owner = null;
-      await _store.delete(activeKey);
+      _owners = _owners.where((o) => o != from).toList();
     }
+    await _store.delete(activeKey);
 
-    _owner = next;
+    _owners = stack;
     await _store.write(activeKey, next.id);
-    _state.value = SwitchStarting(project: next, running: 0, total: 0);
-    final progress = _engine.watchProject(next.composeProject).listen((cs) {
-      if (_state.value is SwitchStarting) {
-        _state.value = SwitchStarting(
-          project: next,
-          running: cs.where((c) => c.isRunning).length,
-          total: cs.length,
-        );
-      }
-    });
+    _state.value = SwitchStarting(project: next, also: also, running: 0, total: 0);
+    final counts = <String, (int, int)>{};
+    final progress = [
+      for (final p in stack)
+        _engine.watchProject(p.composeProject).listen((cs) {
+          counts[p.id] = (cs.where((c) => c.isRunning).length, cs.length);
+          if (_state.value is SwitchStarting) {
+            _state.value = SwitchStarting(
+              project: next,
+              also: also,
+              running: counts.values.fold(0, (a, c) => a + c.$1),
+              total: counts.values.fold(0, (a, c) => a + c.$2),
+            );
+          }
+        }),
+    ];
     try {
-      final up = await _compose.up(next);
-      if (up case Err(:final error)) return await _fail(next, error);
+      for (final p in stack) {
+        final up = await _compose.up(p);
+        if (up case Err(:final error)) return await _fail(next, also, error);
+      }
       try {
-        await _engine
-            .watchProject(next.composeProject)
-            .firstWhere((cs) => cs.isNotEmpty && cs.every((c) => c.isRunning))
-            .timeout(_startTimeout());
+        await Future.wait([
+          for (final p in stack)
+            _engine
+                .watchProject(p.composeProject)
+                .firstWhere((cs) => cs.isNotEmpty && cs.every((c) => c.isRunning))
+                .timeout(_startTimeout()),
+        ]);
       } on TimeoutException {
         return await _fail(
           next,
+          also,
           DockerFailure('Not every container was running after ${_startTimeout().inSeconds} s'),
         );
       } on StateError {
-        return await _fail(next, const DockerFailure('Lost the Docker connection while starting'));
+        return await _fail(next, also, const DockerFailure('Lost the Docker connection while starting'));
       }
     } finally {
-      await progress.cancel();
+      for (final sub in progress) {
+        await sub.cancel();
+      }
     }
     await _store.delete(switchKey);
     await _store.write(lastKey, next.id);
-    _state.value = SwitchActive(project: next, since: DateTime.now());
+    _state.value = SwitchActive(project: next, also: also, since: DateTime.now());
     return const Ok(null);
   }
 
-  Future<AppResult<void>> _fail(Project p, AppFailure f) async {
+  Future<AppResult<void>> _fail(Project p, List<Project> also, AppFailure f) async {
     await _store.delete(switchKey);
-    _state.value = SwitchFailed(project: p, failure: f);
+    _state.value = SwitchFailed(project: p, also: also, failure: f);
     return Err(f);
   }
 

@@ -31,6 +31,7 @@ class AppSettings {
     this.includePrereleases = false,
     this.crashReports = false,
     this.workspaceRoots = const ['~/projects', '~/work'],
+    this.projectColors = const {},
   });
 
   final bool confirmProd;
@@ -54,6 +55,10 @@ class AppSettings {
   /// Opt-in: send scrubbed crash reports to Sentry.
   final bool crashReports;
   final List<String> workspaceRoots;
+
+  /// Project id → index into `AppColors.projectPalette`, for projects whose
+  /// colour was picked by hand (the rest are assigned automatically).
+  final Map<String, int> projectColors;
 
   bool notifies(NotificationCategory c) => notify[c] ?? true;
 
@@ -83,6 +88,7 @@ class AppSettings {
     bool? includePrereleases,
     bool? crashReports,
     List<String>? workspaceRoots,
+    Map<String, int>? projectColors,
   }) => AppSettings(
     confirmProd: confirmProd ?? this.confirmProd,
     prodReadOnlyReminder: prodReadOnlyReminder ?? this.prodReadOnlyReminder,
@@ -99,6 +105,7 @@ class AppSettings {
     includePrereleases: includePrereleases ?? this.includePrereleases,
     crashReports: crashReports ?? this.crashReports,
     workspaceRoots: workspaceRoots ?? this.workspaceRoots,
+    projectColors: projectColors ?? this.projectColors,
   );
 
   Map<String, Object?> toJson() => {
@@ -117,6 +124,7 @@ class AppSettings {
     'includePrereleases': includePrereleases,
     'crashReports': crashReports,
     'workspaceRoots': workspaceRoots,
+    'projectColors': projectColors,
   };
 
   static AppSettings fromJson(Object? json) {
@@ -145,6 +153,11 @@ class AppSettings {
       workspaceRoots: json['workspaceRoots'] is List
           ? (json['workspaceRoots'] as List).whereType<String>().toList()
           : d.workspaceRoots,
+      projectColors: {
+        if (json['projectColors'] is Map)
+          for (final e in (json['projectColors'] as Map).entries)
+            if (e.value is int) '${e.key}': e.value as int,
+      },
     );
   }
 }

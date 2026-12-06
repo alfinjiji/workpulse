@@ -231,14 +231,15 @@ class _NewSessionButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final projects = ref.watch(projectsProvider).value ?? const <Project>[];
-    final selected = projects.where((p) => p.id == ref.watch(selectedProjectProvider)).firstOrNull;
+    // Every repo of the selected (possibly combined) project.
+    final members =
+        ProjectGroup.find(projects, ref.watch(selectedProjectProvider))?.members ?? const <Project>[];
     final state = ref.watch(switchStateProvider).value;
-    final running = state is SwitchActive ? state.project : null;
-    final containers = running == null
-        ? const <ContainerInfo>[]
-        : (ref.watch(containersProvider(running.composeProject)).value ?? const <ContainerInfo>[])
-              .where((c) => c.isRunning)
-              .toList();
+    final stack = state is SwitchActive ? state.stack : const <Project>[];
+    final containers = [
+      for (final p in stack)
+        ...?ref.watch(containersProvider(p.composeProject)).value?.where((c) => c.isRunning),
+    ];
     final controller = ref.read(terminalTabsProvider.notifier);
 
     return PopupMenuButton<VoidCallback>(
@@ -247,10 +248,13 @@ class _NewSessionButton extends ConsumerWidget {
       icon: const Icon(Icons.add, size: 18, color: AppColors.textSecondary),
       onSelected: (open) => open(),
       itemBuilder: (_) => [
-        if (selected != null)
+        for (final p in members)
           PopupMenuItem(
-            value: () => controller.openHost(selected),
-            child: Text('Host shell · ${selected.localPath ?? '~'}', style: const TextStyle(fontSize: 13)),
+            value: () => controller.openHost(p),
+            child: Text(
+              'Host shell · ${members.length > 1 ? '${p.name} · ' : ''}${p.localPath ?? '~'}',
+              style: const TextStyle(fontSize: 13),
+            ),
           ),
         for (final c in containers)
           PopupMenuItem(
@@ -347,7 +351,8 @@ class _EmptyState extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final projects = ref.watch(projectsProvider).value ?? const <Project>[];
-    final selected = projects.where((p) => p.id == ref.watch(selectedProjectProvider)).firstOrNull;
+    final members =
+        ProjectGroup.find(projects, ref.watch(selectedProjectProvider))?.members ?? const <Project>[];
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -361,12 +366,20 @@ class _EmptyState extends ConsumerWidget {
             style: TextStyle(fontSize: 13, color: AppColors.textMuted),
           ),
           const SizedBox(height: 16),
-          if (selected != null)
-            FilledButton.icon(
-              onPressed: () => ref.read(terminalTabsProvider.notifier).openHost(selected),
-              icon: const Icon(Icons.terminal, size: 16),
-              label: Text('Host shell in ${selected.name}'),
-            ),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            alignment: WrapAlignment.center,
+            children: [
+              for (final p in members)
+                FilledButton.icon(
+                  key: Key('terminal.host.${p.id}'),
+                  onPressed: () => ref.read(terminalTabsProvider.notifier).openHost(p),
+                  icon: const Icon(Icons.terminal, size: 16),
+                  label: Text('Host shell in ${p.name}'),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -379,16 +392,22 @@ class _SidePanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final projectId = ref.watch(selectedProjectProvider);
+    // Servers of every repo in the selected (possibly combined) project.
+    final ids = {
+      projectId,
+      ...?ProjectGroup.find(
+        ref.watch(projectsProvider).value ?? const <Project>[],
+        projectId,
+      )?.members.map((p) => p.id),
+    };
     final servers = (ref.watch(serversProvider).value ?? const <ServerProfile>[])
-        .where((s) => s.projectId == projectId)
+        .where((s) => ids.contains(s.projectId))
         .toList();
     final tabs = ref.watch(terminalTabsProvider);
     final controller = ref.read(terminalTabsProvider.notifier);
     final state = ref.watch(switchStateProvider).value;
-    final running = state is SwitchActive ? state.project : null;
-    final containers = running == null
-        ? const <ContainerInfo>[]
-        : ref.watch(containersProvider(running.composeProject)).value ?? const <ContainerInfo>[];
+    final stack = state is SwitchActive ? state.stack : const <Project>[];
+    final containers = [for (final p in stack) ...?ref.watch(containersProvider(p.composeProject)).value];
 
     Widget title(String t) => Padding(
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),

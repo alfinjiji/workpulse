@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/link_opener.dart';
+import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
@@ -294,9 +295,19 @@ class _PullList extends StatelessWidget {
               ),
               Expanded(
                 flex: _flex[1],
-                child: Text(
-                  pr.projectId,
-                  style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                child: Row(
+                  children: [
+                    ProjectSwatch(pr.projectId, size: 8),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        pr.projectId,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Expanded(
@@ -327,6 +338,18 @@ class _PullList extends StatelessWidget {
     );
   }
 }
+
+/// "21s", "1m 05s", "2h 03m". GitHub sometimes reports a finish a moment
+/// before the start (skipped jobs): never show a negative time.
+String formatCheckDuration(Duration d) {
+  final s = d.isNegative ? 0 : d.inSeconds;
+  if (s < 60) return '${s}s';
+  if (s < 3600) return '${s ~/ 60}m ${(s % 60).toString().padLeft(2, '0')}s';
+  return '${s ~/ 3600}h ${(s % 3600 ~/ 60).toString().padLeft(2, '0')}m';
+}
+
+/// Fetches the PR branch and switches to it.
+String checkoutCommand(String branch) => 'git fetch origin $branch && git switch $branch';
 
 class _PullDetail extends ConsumerWidget {
   const _PullDetail({required this.pr});
@@ -388,7 +411,7 @@ class _PullDetail extends ConsumerWidget {
                   Text(switch (c.state) {
                     ChecksState.pending => 'running',
                     ChecksState.none => 'queued',
-                    _ => c.duration == null ? '' : '${c.duration!.inSeconds}s',
+                    _ => c.duration == null ? '' : formatCheckDuration(c.duration!),
                   }, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
                 ],
               ),
@@ -397,8 +420,20 @@ class _PullDetail extends ConsumerWidget {
           FilledButton(onPressed: () => links.open(pr.htmlUrl), child: const Text('Open on GitHub ↗')),
           const SizedBox(height: 8),
           Tooltip(
-            message: 'Needs the local project link from task 09',
-            child: OutlinedButton(onPressed: null, child: Text('Checkout ${pr.headRef} locally')),
+            message: checkoutCommand(pr.headRef),
+            waitDuration: const Duration(milliseconds: 600),
+            child: OutlinedButton.icon(
+              key: const Key('pulls.copyCheckout'),
+              onPressed: () async {
+                await links.copy(checkoutCommand(pr.headRef));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text('Copied the command to check out ${pr.headRef}')));
+                }
+              },
+              icon: const Icon(Icons.content_copy, size: 14),
+              label: const Text('Copy checkout command'),
+            ),
           ),
         ],
       ),

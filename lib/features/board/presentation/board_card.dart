@@ -23,6 +23,7 @@ class BoardCard extends StatelessWidget {
     this.onOpen,
     this.dragging = false,
     this.dimmed = false,
+    this.showRepo = false,
   });
 
   final BoardItem item;
@@ -34,6 +35,9 @@ class BoardCard extends StatelessWidget {
   final VoidCallback? onOpen;
   final bool dragging;
   final bool dimmed;
+
+  /// Prefix the number with the repo (`be#12`) on a combined project's board.
+  final bool showRepo;
 
   @override
   Widget build(BuildContext context) {
@@ -80,7 +84,10 @@ class BoardCard extends StatelessWidget {
                 else if (item.number == null)
                   Text('New issue', style: AppText.mono.copyWith(color: AppColors.textMuted))
                 else
-                  Text('#${item.number}', style: AppText.mono.copyWith(color: AppColors.textMuted)),
+                  Text(
+                    '${showRepo && item.repo != null ? item.repo!.name : ''}#${item.number}',
+                    style: AppText.mono.copyWith(color: AppColors.textMuted),
+                  ),
                 const Spacer(),
                 if (item.assignees.isNotEmpty)
                   Tooltip(

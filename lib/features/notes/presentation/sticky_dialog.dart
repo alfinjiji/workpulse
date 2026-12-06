@@ -119,7 +119,7 @@ class _StickyDialogState extends ConsumerState<StickyDialog> {
                   decoration: const InputDecoration(labelText: 'Project'),
                   items: [
                     const DropdownMenuItem(value: null, child: Text('General')),
-                    for (final p in projects) DropdownMenuItem(value: p.id, child: Text(p.name)),
+                    for (final p in projects) DropdownMenuItem(value: p.id, child: Text(p.label)),
                   ],
                   onChanged: (v) => setState(() => _project = v),
                 ),

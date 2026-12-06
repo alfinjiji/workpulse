@@ -121,9 +121,9 @@ class RunningProjectPill extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(switchStateProvider).value ?? const SwitchIdle();
     final (label, detail, dot, fg, bg, border, tooltip) = switch (state) {
-      SwitchActive(:final project, :final since) => _activeLook(ref, project, since),
+      SwitchActive(:final project, :final since) => _activeLook(ref, state.stack, project, since),
       SwitchStarting(:final project, :final running, :final total) => (
-        project.name,
+        project.groupName,
         'starting $running/$total',
         AppColors.warning,
         AppColors.text,
@@ -211,14 +211,15 @@ class RunningProjectPill extends ConsumerWidget {
 
   (String, String?, Color, Color, Color, Color, String) _activeLook(
     WidgetRef ref,
+    List<Project> stack,
     Project project,
     DateTime since,
   ) {
-    final containers = ref.watch(containersProvider(project.composeProject)).value ?? const <ContainerInfo>[];
+    final containers = [for (final p in stack) ...?ref.watch(containersProvider(p.composeProject)).value];
     final running = containers.where((c) => c.isRunning).length;
     final all = running == containers.length;
     return (
-      project.name,
+      project.groupName,
       '$running/${containers.length} running',
       all ? AppColors.success : AppColors.warning,
       const Color(0xFFDDF5EA),

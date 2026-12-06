@@ -17,10 +17,14 @@ class NewTaskDialog extends ConsumerStatefulWidget {
     required this.columns,
     required this.initialColumn,
     this.me,
+    this.repos = const [],
   });
 
   final String projectId;
   final RepoRef repo;
+
+  /// Every repo of a combined project (the issue can go to any of them).
+  final List<RepoRef> repos;
   final List<BoardColumn> columns;
   final String initialColumn;
   final String? me;
@@ -35,6 +39,7 @@ class _NewTaskDialogState extends ConsumerState<NewTaskDialog> {
   late String _column = widget.initialColumn;
   late final List<String> _assignees = [?widget.me];
   final List<String> _labels = [];
+  late RepoRef _repo = widget.repo;
   bool _draft = false;
   bool _preview = false;
   bool _busy = false;
@@ -71,6 +76,7 @@ class _NewTaskDialogState extends ConsumerState<NewTaskDialog> {
             asDraft: _draft,
             labels: List.of(_labels),
             assignees: List.of(_assignees),
+            repo: _repo == widget.repo ? null : _repo,
           ),
         );
     if (!mounted) return;
@@ -95,7 +101,7 @@ class _NewTaskDialogState extends ConsumerState<NewTaskDialog> {
     final canCreate = _title.text.trim().isNotEmpty && !_busy;
     return AppDialog(
       title: 'New task',
-      subtitle: Text(widget.repo.fullName, style: AppText.mono.copyWith(color: AppColors.textMuted)),
+      subtitle: Text(_repo.fullName, style: AppText.mono.copyWith(color: AppColors.textMuted)),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -108,6 +114,20 @@ class _NewTaskDialogState extends ConsumerState<NewTaskDialog> {
               onChanged: (v) => setState(() => _draft = v),
             ),
           ),
+          if (widget.repos.length > 1 && !_draft) ...[
+            const SizedBox(height: 16),
+            const FieldLabel('Repository'),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Segmented<RepoRef>(
+                key: const Key('newTask.repo'),
+                semanticLabel: 'Repository',
+                options: {for (final r in widget.repos) r: r.name},
+                value: _repo,
+                onChanged: (v) => setState(() => _repo = v),
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           const FieldLabel('Title'),
           TextField(
@@ -274,6 +294,13 @@ class TaskChipList extends StatelessWidget {
         ),
       TextButton(
         onPressed: onAdd,
+        // Flush with the field label when there are no chips yet.
+        style: TextButton.styleFrom(
+          minimumSize: const Size(0, 32),
+          padding: values.isEmpty
+              ? const EdgeInsets.only(right: 8)
+              : const EdgeInsets.symmetric(horizontal: 8),
+        ),
         child: Text(addLabel, style: const TextStyle(fontSize: 12)),
       ),
     ],

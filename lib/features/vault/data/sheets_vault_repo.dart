@@ -81,10 +81,87 @@ class SheetsVaultStore implements VaultStore {
   @override
   Future<List<VaultRow>> rows(String projectId) async {
     final id = await _sheetId(create: false);
-    if (id == null || !(await _tabIds(id)).containsKey(projectId)) return const [];
-    final values = await _values(id, '${_q(projectId)}!A2:J');
-    return values.map(VaultRow.fromCells).whereType<VaultRow>().toList();
+    if (id == null || !await _hasTab(id, projectId)) return const [];
+    final values = await _values(id, '${_q(projectId)}!A1:Z');
+    return _parse(id, projectId, values);
   }
+
+  /// Whether [tab] exists. A miss re-reads the tab list once: the cached
+  /// one may predate a tab added elsewhere.
+  Future<bool> _hasTab(String id, String tab) async {
+    if ((await _tabIds(id)).containsKey(tab)) return true;
+    _tabs = null;
+    return (await _tabIds(id)).containsKey(tab);
+  }
+
+  /// Rows under the header, matched to [VaultRow.columns] by header name, so
+  /// a moved or inserted column doesn't hide rows. A row that lost its id
+  /// (column A cleared) gets a new one written back instead of vanishing.
+  Future<List<VaultRow>> _parse(String id, String projectId, List<List<Object?>> values) async {
+    var header = 0;
+    var index = {for (var i = 0; i < VaultRow.columns.length; i++) VaultRow.columns[i]: i};
+    for (var r = 0; r < values.length && r < 5; r++) {
+      final names = [for (final c in values[r]) '${c ?? ''}'.trim().toLowerCase()];
+      if (names.contains('label') && names.contains('secret_ct')) {
+        header = r + 1;
+        index = {
+          for (final c in VaultRow.columns)
+            if (names.contains(c)) c: names.indexOf(c),
+        };
+        break;
+      }
+    }
+    final out = <VaultRow>[];
+    final fixes = <Map<String, Object?>>[];
+    final idCol = index['id'];
+    for (var r = header; r < values.length; r++) {
+      final cells = values[r];
+      String at(String c) {
+        final i = index[c];
+        return i == null || i >= cells.length ? '' : '${cells[i] ?? ''}'.trim();
+      }
+
+      if (at('label').isEmpty && at('secret_ct').isEmpty) continue; // blank line
+      var rowId = at('id');
+      if (rowId.isEmpty) {
+        if (idCol == null) continue;
+        rowId = _newRowId(r);
+        fixes.add({
+          'range': '${_q(projectId)}!${_col(idCol)}${r + 1}',
+          'values': [
+            [rowId],
+          ],
+        });
+      }
+      out.add(
+        VaultRow(
+          id: rowId,
+          env: at('env'),
+          label: at('label'),
+          kind: at('kind'),
+          username: at('username'),
+          secretCt: at('secret_ct'),
+          nonce: at('nonce'),
+          notes: at('notes'),
+          hint: at('hint'),
+          updatedAt: at('updated_at'),
+        ),
+      );
+    }
+    if (fixes.isNotEmpty) {
+      await _send(
+        'POST',
+        '/v4/spreadsheets/$id/values:batchUpdate',
+        body: {'valueInputOption': 'RAW', 'data': fixes},
+      );
+    }
+    return out;
+  }
+
+  static String _newRowId(int row) => 'r${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}$row';
+
+  /// 0 → A, 25 → Z.
+  static String _col(int i) => String.fromCharCode(65 + i);
 
   @override
   Future<void> append(String projectId, VaultRow row) async {
@@ -220,7 +297,7 @@ class SheetsVaultStore implements VaultStore {
   /// The project's tab, created with its header row and hidden id column.
   Future<String> _ensureTab(String projectId) async {
     final id = (await _sheetId(create: false)) ?? (throw const NotFoundFailure('No vault yet'));
-    if ((await _tabIds(id)).containsKey(projectId)) return id;
+    if (await _hasTab(id, projectId)) return id;
     final j = await _batch(id, [
       {
         'addSheet': {

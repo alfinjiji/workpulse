@@ -125,7 +125,7 @@ class _AddCredentialDialogState extends ConsumerState<AddCredentialDialog> {
               DropdownButtonFormField<String>(
                 initialValue: _project,
                 dropdownColor: AppColors.surface,
-                items: [for (final p in projects) DropdownMenuItem(value: p.id, child: Text(p.name))],
+                items: [for (final p in projects) DropdownMenuItem(value: p.id, child: Text(p.label))],
                 onChanged: (v) => setState(() => _project = v ?? _project),
               ),
             ),

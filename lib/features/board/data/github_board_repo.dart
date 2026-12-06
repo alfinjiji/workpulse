@@ -24,7 +24,7 @@ query($id: ID!, $after: String) {
             __typename
             ... on DraftIssue { id updatedAt title body assignees(first: 5) { nodes { login } } }
             ... on Issue {
-              id updatedAt number title body
+              id updatedAt number title body repository { name owner { login } }
               assignees(first: 5) { nodes { login } }
               labels(first: 10) { nodes { name } }
               closedByPullRequestsReferences(first: 1, includeClosedPrs: true) {
@@ -32,7 +32,7 @@ query($id: ID!, $after: String) {
               }
             }
             ... on PullRequest {
-              id updatedAt number title body
+              id updatedAt number title body repository { name owner { login } }
               assignees(first: 5) { nodes { login } }
               labels(first: 10) { nodes { name } }
             }
@@ -108,6 +108,10 @@ Board boardFromGraphQL(Project project, Map<String, Object?> data, {DateTime? sy
       BoardItem(
         id: n.str('id') ?? '',
         contentId: c.str('id'),
+        repo: switch (c.obj('repository')) {
+          final r? when r.str('name') != null => RepoRef(r.obj('owner')?.str('login') ?? '', r.str('name')!),
+          _ => null,
+        },
         kind: kind,
         number: c.integer('number'),
         title: c.str('title') ?? '(untitled)',

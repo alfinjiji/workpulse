@@ -545,7 +545,7 @@ class _NoteEditorState extends ConsumerState<_NoteEditor> {
                       ),
                       items: [
                         const DropdownMenuItem(value: null, child: Text('General')),
-                        for (final p in projects) DropdownMenuItem(value: p.id, child: Text(p.name)),
+                        for (final p in projects) DropdownMenuItem(value: p.id, child: Text(p.label)),
                       ],
                       onChanged: (v) {
                         setState(() => _project = v);

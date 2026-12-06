@@ -89,7 +89,7 @@ class _EditTaskDialogState extends ConsumerState<EditTaskDialog> {
     return AppDialog(
       title: 'Edit task',
       subtitle: Text(
-        '${widget.repo.fullName} · $ref',
+        '${(widget.item.repo ?? widget.repo).fullName} · $ref',
         style: AppText.mono.copyWith(color: AppColors.textMuted),
       ),
       body: Column(

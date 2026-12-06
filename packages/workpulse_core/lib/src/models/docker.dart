@@ -43,6 +43,10 @@ class ContainerInfo {
 
   bool get isRunning => state == ContainerState.running;
 
+  /// Not running and not about to: `docker rm` can remove it as it is.
+  bool get isStopped =>
+      state == ContainerState.exited || state == ContainerState.dead || state == ContainerState.created;
+
   ContainerInfo copyWith({ContainerState? state, ContainerHealth? health, DateTime? startedAt}) =>
       ContainerInfo(
         id: id,
@@ -163,36 +167,69 @@ class ProjectDiskUsage {
 /// What a single cleanup action removes. Volumes are never pruned in bulk.
 enum PruneTarget { unusedImages, buildCache, stoppedContainers }
 
-/// The state of the one-active-project switcher.
+/// The state of the one-active-project switcher. A combined project's repos
+/// count as one project: their stacks run together ([SwitchActive.also]).
 sealed class SwitchState {
   const SwitchState();
+
+  /// Every repo whose stack is (or is being brought) up: the one started
+  /// plus the other repos of its combined project.
+  List<Project> get stack => switch (this) {
+    SwitchActive(:final project, :final also) ||
+    SwitchStarting(:final project, :final also) ||
+    SwitchFailed(:final project, :final also) => [project, ...also],
+    SwitchStopping(:final from) => [from],
+    SwitchIdle() => const [],
+  };
+
+  /// Whether [p]'s stack belongs to this state's project.
+  bool covers(Project p) => stack.any((s) => s.id == p.id);
 }
 
 final class SwitchIdle extends SwitchState {
   const SwitchIdle();
 }
 
+/// [from] is going down: to start [to], or on its own (Down) when [to] is null.
 final class SwitchStopping extends SwitchState {
-  const SwitchStopping({required this.from, required this.to});
+  const SwitchStopping({required this.from, this.to, this.done = 0, this.total = 0});
   final Project from;
-  final Project to;
+  final Project? to;
+
+  /// Containers of [from] no longer running, out of [total] (0 = not known yet).
+  final int done;
+  final int total;
 }
 
 final class SwitchStarting extends SwitchState {
-  const SwitchStarting({required this.project, required this.running, required this.total});
+  const SwitchStarting({
+    required this.project,
+    required this.running,
+    required this.total,
+    this.also = const [],
+  });
   final Project project;
+
+  /// The other repos of [project]'s combined project, started with it.
+  final List<Project> also;
+
+  /// Containers running / total, across every repo.
   final int running;
   final int total;
 }
 
 final class SwitchActive extends SwitchState {
-  const SwitchActive({required this.project, required this.since});
+  const SwitchActive({required this.project, required this.since, this.also = const []});
   final Project project;
+
+  /// The other repos of [project]'s combined project, running with it.
+  final List<Project> also;
   final DateTime since;
 }
 
 final class SwitchFailed extends SwitchState {
-  const SwitchFailed({required this.project, required this.failure});
+  const SwitchFailed({required this.project, required this.failure, this.also = const []});
   final Project project;
+  final List<Project> also;
   final AppFailure failure;
 }

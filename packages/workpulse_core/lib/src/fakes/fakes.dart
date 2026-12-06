@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../crypto/encrypted_vault_repo.dart';
 import '../failures.dart';
 import '../models/docker.dart';
 import '../models/github.dart';
@@ -81,6 +82,20 @@ class FakeProjectRegistry implements ProjectRegistry {
 
   @override
   Stream<List<Project>> watchProjects() => _projects.stream;
+
+  @override
+  Future<void> rename(String projectId, String? name) async => _projects.value = [
+    for (final p in _projects.value)
+      p.id == projectId ? p.copyWith(name: (name?.trim().isEmpty ?? true) ? p.id : name!.trim()) : p,
+  ];
+
+  @override
+  Future<void> setGroup(List<String> projectIds, String? name) async => _projects.value = [
+    for (final p in _projects.value)
+      projectIds.contains(p.id)
+          ? p.copyWith(group: () => (name?.trim().isEmpty ?? true) ? null : name!.trim())
+          : p,
+  ];
 }
 
 class FakeGitHubBoardRepo implements GitHubBoardRepo {
@@ -247,32 +262,43 @@ class FakeDockerEngine implements DockerEngine {
       for (final p in Seed.projects)
         if (running.contains(p.id)) p.composeProject,
     });
+    _syncStopped();
   }
 
   final Duration latency;
   final _containers = <String, ValueStream<List<ContainerInfo>>>{};
   late final ValueStream<Set<String>> _running;
+  final _stopped = ValueStream<List<ContainerInfo>>(const []);
   final _events = StreamController<DockerEvent>.broadcast();
 
   ValueStream<List<ContainerInfo>> _project(String name) =>
       _containers.putIfAbsent(name, () => ValueStream(const []));
 
+  /// Every write to a project's containers goes through here, so
+  /// [watchStopped] stays in step.
+  void _set(String project, List<ContainerInfo> containers) {
+    _project(project).value = containers;
+    _syncStopped();
+  }
+
+  void _syncStopped() =>
+      _stopped.value = [for (final list in _containers.values) ...list.value.where((c) => c.isStopped)];
+
   /// Used by [FakeComposeRunner] to bring a whole stack up or down.
   void setProjectRunning(String project, bool running) {
-    final c = _project(project);
-    c.value = [
-      for (final x in c.value)
+    _set(project, [
+      for (final x in _project(project).value)
         x.copyWith(
           state: running ? ContainerState.running : ContainerState.exited,
           health: running ? ContainerHealth.healthy : ContainerHealth.none,
           startedAt: running ? DateTime.now() : null,
         ),
-    ];
+    ]);
     _running.value = {..._running.value.where((p) => p != project), if (running) project};
   }
 
   /// Replaces the containers of [project] (tests).
-  void seed(String project, List<ContainerInfo> containers) => _project(project).value = containers;
+  void seed(String project, List<ContainerInfo> containers) => _set(project, containers);
 
   /// Simulates a container event (tests and demo).
   void emit(DockerEvent event) => _events.add(event);
@@ -356,9 +382,9 @@ class FakeDockerEngine implements DockerEngine {
       final list = entry.value.value;
       if (list.any((c) => c.id == containerId)) {
         await Future<void>.delayed(latency);
-        entry.value.value = [
+        _set(entry.key, [
           for (final c in list) c.id == containerId ? c.copyWith(state: state, startedAt: DateTime.now()) : c,
-        ];
+        ]);
         final up = entry.value.value.any((c) => c.isRunning);
         _running.value = {..._running.value.where((p) => p != entry.key), if (up) entry.key};
         return const Ok(null);
@@ -372,6 +398,22 @@ class FakeDockerEngine implements DockerEngine {
 
   @override
   Future<AppResult<void>> stop(String containerId) => _setState(containerId, ContainerState.exited);
+
+  @override
+  Stream<List<ContainerInfo>> watchStopped() => _stopped.stream;
+
+  @override
+  Future<AppResult<void>> remove(String containerId) async {
+    for (final entry in _containers.entries) {
+      final c = entry.value.value.where((c) => c.id == containerId).firstOrNull;
+      if (c == null) continue;
+      await Future<void>.delayed(latency);
+      if (!c.isStopped) return Err(DockerFailure('${c.name} is running; stop it first'));
+      _set(entry.key, [...entry.value.value.where((x) => x.id != containerId)]);
+      return const Ok(null);
+    }
+    return const Err(NotFoundFailure('No such container'));
+  }
 
   @override
   Stream<String> logs(String containerId, {int tail = 200}) => Stream.fromIterable([
@@ -428,13 +470,19 @@ class FakeComposeRunner implements ComposeRunner {
 }
 
 class FakeProjectSwitcher implements ProjectSwitcher {
-  FakeProjectSwitcher(this.compose, {this.latency = Duration.zero, Project? active})
-    : _state = ValueStream(
-        active == null ? const SwitchIdle() : SwitchActive(project: active, since: Seed.now),
-      );
+  FakeProjectSwitcher(
+    this.compose, {
+    this.latency = Duration.zero,
+    Project? active,
+    Future<List<Project>> Function()? projects,
+  }) : _projects = projects, // ignore: prefer_initializing_formals
+       _state = ValueStream(
+         active == null ? const SwitchIdle() : SwitchActive(project: active, since: Seed.now),
+       );
 
   final FakeComposeRunner compose;
   final Duration latency;
+  final Future<List<Project>> Function()? _projects;
   final ValueStream<SwitchState> _state;
   Future<AppResult<void>>? _inFlight;
 
@@ -453,39 +501,50 @@ class FakeProjectSwitcher implements ProjectSwitcher {
     return run.whenComplete(() => _inFlight = null);
   }
 
+  /// [p] plus the other repos of its combined project with a stack.
+  Future<List<Project>> _stackOf(Project p) async => [
+    p,
+    for (final m in await _projects?.call() ?? const <Project>[])
+      if (m.id != p.id && m.groupId == p.groupId && m.hasLocalStack) m,
+  ];
+
   Future<AppResult<void>> _activate(Project next) async {
     final prev = _state.value;
+    // No await without a project list: state changes stay where they were.
+    final stack = _projects == null ? [next] : await _stackOf(next);
+    final also = stack.skip(1).toList();
     if (prev is SwitchActive) {
-      if (prev.project == next) return const Ok(null);
-      _state.value = SwitchStopping(from: prev.project, to: next);
-      final down = await compose.down(prev.project);
-      if (down case Err(:final error)) {
-        _state.value = SwitchFailed(project: prev.project, failure: error);
+      if (prev.covers(next) && prev.stack.length == stack.length) return const Ok(null);
+      for (final from in prev.stack.where((p) => !stack.any((s) => s.id == p.id))) {
+        _state.value = SwitchStopping(from: from, to: next);
+        final down = await compose.down(from);
+        if (down case Err(:final error)) {
+          _state.value = SwitchFailed(project: from, failure: error);
+          return Err(error);
+        }
+      }
+    }
+    final total = [for (final p in stack) ...Seed.containers(p, running: true)].length;
+    for (var i = 0; i < total; i++) {
+      _state.value = SwitchStarting(project: next, also: also, running: i, total: total);
+      await Future<void>.delayed(latency);
+    }
+    for (final p in stack) {
+      final up = await compose.up(p);
+      if (up case Err(:final error)) {
+        _state.value = SwitchFailed(project: next, also: also, failure: error);
         return Err(error);
       }
     }
-    final total = Seed.containers(next, running: true).length;
-    for (var i = 0; i < total; i++) {
-      _state.value = SwitchStarting(project: next, running: i, total: total);
-      await Future<void>.delayed(latency);
-    }
-    final up = await compose.up(next);
-    if (up case Err(:final error)) {
-      _state.value = SwitchFailed(project: next, failure: error);
-      return Err(error);
-    }
-    _state.value = SwitchActive(project: next, since: DateTime.now());
+    _state.value = SwitchActive(project: next, also: also, since: DateTime.now());
     return const Ok(null);
   }
 
   @override
   Future<AppResult<void>> stopOthers() async {
-    final active = switch (_state.value) {
-      SwitchActive(:final project) => project.composeProject,
-      _ => null,
-    };
+    final keep = {for (final p in _state.value.stack) p.composeProject};
     final running = await compose.engine.watchRunningProjects().first;
-    for (final p in running.where((p) => p != active)) {
+    for (final p in running.where((p) => !keep.contains(p))) {
       compose.engine.setProjectRunning(p, false);
     }
     return const Ok(null);
@@ -495,9 +554,17 @@ class FakeProjectSwitcher implements ProjectSwitcher {
   Future<AppResult<void>> stopActive() async {
     final s = _state.value;
     if (s is! SwitchActive) return const Ok(null);
-    final r = await compose.down(s.project);
-    if (r.isOk) _state.value = const SwitchIdle();
-    return r;
+    for (final p in s.stack) {
+      final total = (await compose.engine.watchProject(p.composeProject).first).length;
+      _state.value = SwitchStopping(from: p, total: total);
+      final r = await compose.down(p);
+      if (r case Err(:final error)) {
+        _state.value = SwitchFailed(project: p, failure: error);
+        return r;
+      }
+    }
+    _state.value = const SwitchIdle();
+    return const Ok(null);
   }
 }
 
@@ -603,7 +670,9 @@ class FakeVaultRepo implements VaultRepo {
   @override
   Future<AppResult<void>> unlock(String passphrase) async {
     await Future<void>.delayed(latency);
-    if (passphrase != this.passphrase) return const Err(VaultFailure('Wrong passphrase'));
+    if (passphrase != this.passphrase && passphrase.trim() != this.passphrase) {
+      return const Err(VaultFailure(EncryptedVaultRepo.wrongPassphrase));
+    }
     _unlocked.value = true;
     return const Ok(null);
   }

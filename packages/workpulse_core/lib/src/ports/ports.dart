@@ -31,6 +31,14 @@ abstract interface class GitHubAuth {
 /// The projects WorkPulse knows about (repo + board + local folder).
 abstract interface class ProjectRegistry {
   Stream<List<Project>> watchProjects();
+
+  /// Shows [projectId] as [name]; null or blank goes back to the repo name.
+  /// The id (vault tab, compose project) stays the same.
+  Future<void> rename(String projectId, String? name);
+
+  /// Shows [projectIds] as one project called [name] (sharing a board);
+  /// a null [name] splits them back into separate projects.
+  Future<void> setGroup(List<String> projectIds, String? name);
 }
 
 /// A Projects (v2) board, read by polling and written through an outbox:
@@ -90,6 +98,14 @@ abstract interface class DockerEngine {
 
   /// Removes one volume (reviewed by the user). Fails while a container uses it.
   Future<AppResult<void>> removeVolume(String name);
+
+  /// Stopped containers ([ContainerInfo.isStopped]) of every compose project,
+  /// linked in WorkPulse or not. Plain `docker run` containers are left out.
+  Stream<List<ContainerInfo>> watchStopped();
+
+  /// `docker rm`: removes one stopped container. Its volumes are kept.
+  /// Fails while the container is running.
+  Future<AppResult<void>> remove(String containerId);
 }
 
 abstract interface class ComposeRunner {
