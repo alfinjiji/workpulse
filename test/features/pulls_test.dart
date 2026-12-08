@@ -5,6 +5,8 @@ import 'package:workpulse/core/settings_store.dart';
 import 'package:workpulse/features/pulls/presentation/pulls_controller.dart';
 import 'package:workpulse/features/pulls/presentation/pulls_page.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:workpulse/core/providers.dart';
+import 'package:workpulse_core/workpulse_core.dart';
 
 import '../helpers/pump_app.dart';
 
@@ -119,4 +121,74 @@ void main() {
     await tester.pumpAndSettle();
     expect(links.copied.single, startsWith('git fetch origin '));
   });
+
+  testWidgets('merges a PR from the detail, with the chosen method', (tester) async {
+    final pulls = FakePullRepo();
+    await pumpApp(tester, overrides: [pullRepoProvider.overrideWithValue(pulls)]);
+    await openPulls(tester);
+    await tester.tap(find.byKey(const Key('pr.nestofar#69')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('pulls.merge')));
+    await tester.tap(find.byKey(const Key('pulls.merge')));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Merge feat/55-privacy into main'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('merge.method.squash')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('merge.confirm')));
+    await tester.pumpAndSettle();
+
+    expect(pulls.merged.single, (69, MergeMethod.squash));
+    expect(find.text('Merged #69 into main'), findsOneWidget);
+    expect(rowCount(), 6); // gone from Open
+  });
+
+  testWidgets('merge failures show GitHub\'s reason; drafts have no Merge', (tester) async {
+    final failing = _FailingMerge();
+    await pumpApp(tester, overrides: [pullRepoProvider.overrideWithValue(failing)]);
+    await openPulls(tester);
+    await tester.tap(find.byKey(const Key('pr.nestofar#70')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('pulls.merge')));
+    await tester.tap(find.byKey(const Key('pulls.merge')));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Changes were requested.'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('merge.confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('Pull request is not mergeable'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('pr.core-be#409')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pulls.merge')), findsNothing);
+  });
+
+  testWidgets('the detail copies the PR link', (tester) async {
+    final links = RecordingLinkOpener();
+    await pumpApp(tester, links: links);
+    await openPulls(tester);
+    await tester.tap(find.byKey(const Key('pr.nestofar#70')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('pulls.copyLink')));
+    await tester.tap(find.byKey(const Key('pulls.copyLink')));
+    await tester.pumpAndSettle();
+    expect(links.copied.single, 'https://github.com/alfinjiji/nestofar/pull/70');
+  });
+
+  testWidgets('Sync now in the title bar refreshes the board and the PRs from any screen', (tester) async {
+    final pulls = FakePullRepo();
+    await pumpApp(tester, overrides: [pullRepoProvider.overrideWithValue(pulls)]);
+    await openPulls(tester);
+    expect(find.text('Synced just now'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('titlebar.sync')));
+    await tester.pumpAndSettle();
+    expect(pulls.refreshes, 1);
+    expect(find.text('Synced with GitHub'), findsOneWidget);
+  });
+}
+
+class _FailingMerge extends FakePullRepo {
+  @override
+  Future<AppResult<void>> merge(PullRequest pr, MergeMethod method) async =>
+      const Err(UnknownFailure('Pull request is not mergeable'));
 }

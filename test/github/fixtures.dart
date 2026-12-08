@@ -35,6 +35,7 @@ Map<String, Object?> boardPage({
     'node': {
       'id': 'PVT_1',
       'title': 'Roadmap',
+      'url': 'https://github.com/orgs/acme/projects/3',
       'field': {
         'id': 'F1',
         'options': [
@@ -60,6 +61,7 @@ Map<String, Object?> issueItem(
   Map<String, Object?>? pr,
 }) => {
   'id': id,
+  'fullDatabaseId': '${9000 + number}',
   'updatedAt': '2026-11-28T10:00:00Z',
   'fieldValueByName': option == null ? null : {'optionId': option},
   'content': {
@@ -75,7 +77,7 @@ Map<String, Object?> issueItem(
     },
     'labels': {
       'nodes': [
-        for (final l in labels) {'name': l},
+        for (final l in labels) {'name': l, 'color': l == 'bug' ? 'd73a4a' : '1d76db'},
       ],
     },
     'closedByPullRequestsReferences': {

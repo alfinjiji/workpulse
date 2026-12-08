@@ -51,3 +51,44 @@ TextEditingValue toggleList(TextEditingValue v, ListKind kind) {
         : TextSelection(baseOffset: start, extentOffset: start + out.length),
   );
 }
+
+/// A list item's marker: indent, then `- `, `* `, `+ `, `- [ ] ` or `3. `.
+final _item = RegExp(r'^(\s*)(?:([-*+])( \[[ xX]\])?|(\d+)([.)]))(\s+)');
+
+/// What Enter does in a Markdown list item, or null when the cursor is not
+/// in one (a plain newline then). Inside an item the new line gets the next
+/// marker (`- `, `- [ ] `, `4. `); on an empty item Enter ends the list (the
+/// marker is removed), as in most editors.
+///
+/// Called from the key handler, before the text input sees Enter: a
+/// formatter on the platform's own newline races with fast typing on Linux.
+TextEditingValue? continueListOnEnter(TextEditingValue v) {
+  final sel = v.selection;
+  if (!sel.isValid || !sel.isCollapsed) return null;
+  final text = v.text;
+  final at = sel.start;
+  final lineStart = at == 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1;
+  final line = text.substring(lineStart, at);
+  final m = _item.firstMatch(line);
+  if (m == null) return null;
+
+  final rest = text.substring(at).split('\n').first;
+  if (line.substring(m.end).trim().isEmpty && rest.trim().isEmpty) {
+    return TextEditingValue(
+      text: text.substring(0, lineStart) + text.substring(at),
+      selection: TextSelection.collapsed(offset: lineStart),
+    );
+  }
+
+  final String marker;
+  if (m[4] case final n?) {
+    marker = '${int.parse(n) + 1}${m[5]}${m[6]}';
+  } else {
+    marker = '${m[2]}${m[3] == null ? '' : ' [ ]'}${m[6]}';
+  }
+  final insert = '\n${m[1]}$marker';
+  return TextEditingValue(
+    text: text.substring(0, at) + insert + text.substring(at),
+    selection: TextSelection.collapsed(offset: at + insert.length),
+  );
+}

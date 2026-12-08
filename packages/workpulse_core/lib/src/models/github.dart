@@ -114,6 +114,7 @@ class BoardItem {
     this.syncState = SyncState.synced,
     this.syncError,
     this.repo,
+    this.itemDbId,
   });
 
   /// The Projects (v2) item id (`PVTI_…`), or `local:<op id>` for a card
@@ -142,6 +143,11 @@ class BoardItem {
   /// of combined projects hold cards from several repos.
   final RepoRef? repo;
 
+  /// The project item's database id: the `itemId` of its GitHub link
+  /// (`…/projects/3?pane=issue&itemId=…`). Null for cards GitHub hasn't
+  /// confirmed yet.
+  final String? itemDbId;
+
   bool get isDraft => kind == BoardItemKind.draft;
 
   /// Created here and not on GitHub yet.
@@ -165,6 +171,7 @@ class BoardItem {
     id: id ?? this.id,
     contentId: contentId ?? this.contentId,
     repo: repo,
+    itemDbId: itemDbId,
     kind: kind ?? this.kind,
     number: number ?? this.number,
     title: title ?? this.title,
@@ -191,6 +198,8 @@ class Board {
     required this.items,
     this.syncedAt,
     this.statusFieldId,
+    this.url,
+    this.labelColors = const {},
   });
   final String projectId;
   final String title;
@@ -198,6 +207,28 @@ class Board {
   final List<BoardColumn> columns;
   final List<BoardItem> items;
   final DateTime? syncedAt;
+
+  /// The board on GitHub (`https://github.com/orgs/acme/projects/3`).
+  final Uri? url;
+
+  /// GitHub's colour of each label on the board's cards, as `rrggbb`.
+  final Map<String, String> labelColors;
+
+  /// The card's issue / pull request page on GitHub; null for drafts and
+  /// cards without a number yet.
+  Uri? issueUrl(BoardItem item) => item.number == null || item.isDraft
+      ? null
+      : Uri.parse(
+          'https://github.com/${(item.repo ?? repo).fullName}/'
+          '${item.kind == BoardItemKind.pullRequest ? 'pull' : 'issues'}/${item.number}',
+        );
+
+  /// The card in the board's side pane on GitHub; null when the board's or
+  /// the card's id isn't known yet.
+  Uri? itemUrl(BoardItem item) => switch ((url, item.itemDbId)) {
+    (final u?, final id?) => u.replace(queryParameters: {'pane': 'issue', 'itemId': id}),
+    _ => null,
+  };
 
   /// The Status single-select field (`PVTSSF_…`) moves write to.
   final String? statusFieldId;
@@ -214,6 +245,8 @@ class Board {
     items: items ?? this.items,
     syncedAt: syncedAt ?? this.syncedAt,
     statusFieldId: statusFieldId,
+    url: url,
+    labelColors: labelColors,
   );
 }
 
@@ -292,6 +325,19 @@ class CheckRun {
   final Duration? duration;
 }
 
+/// How a pull request is merged, as on GitHub's merge button.
+enum MergeMethod {
+  merge('Create a merge commit', 'MERGE'),
+  squash('Squash and merge', 'SQUASH'),
+  rebase('Rebase and merge', 'REBASE');
+
+  const MergeMethod(this.label, this.graphql);
+  final String label;
+
+  /// The `PullRequestMergeMethod` value.
+  final String graphql;
+}
+
 @immutable
 class PullRequest {
   const PullRequest({
@@ -328,6 +374,29 @@ class PullRequest {
   final int additions;
   final int deletions;
   final DateTime updatedAt;
+
+  /// Open and ready for review (drafts, merged and closed PRs can't merge).
+  bool get canMerge => state == PrState.open;
+
+  /// The same PR in another [state] (e.g. merged from here).
+  PullRequest withState(PrState state, {DateTime? at}) => PullRequest(
+    id: id,
+    projectId: projectId,
+    repo: repo,
+    number: number,
+    title: title,
+    author: author,
+    state: state,
+    updatedAt: at ?? updatedAt,
+    reviewDecision: reviewDecision,
+    checks: checks,
+    checkRuns: checkRuns,
+    headRef: headRef,
+    baseRef: baseRef,
+    linkedIssues: linkedIssues,
+    additions: additions,
+    deletions: deletions,
+  );
 
   int get checksPassed => checkRuns.where((c) => c.state == ChecksState.success).length;
   int get checksFailed => checkRuns.where((c) => c.state == ChecksState.failure).length;

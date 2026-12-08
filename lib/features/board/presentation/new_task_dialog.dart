@@ -18,6 +18,7 @@ class NewTaskDialog extends ConsumerStatefulWidget {
     required this.initialColumn,
     this.me,
     this.repos = const [],
+    this.labelColors = const {},
   });
 
   final String projectId;
@@ -28,6 +29,9 @@ class NewTaskDialog extends ConsumerStatefulWidget {
   final List<BoardColumn> columns;
   final String initialColumn;
   final String? me;
+
+  /// GitHub label colours (`rrggbb`) of the board's labels.
+  final Map<String, String> labelColors;
 
   @override
   ConsumerState<NewTaskDialog> createState() => _NewTaskDialogState();
@@ -221,6 +225,7 @@ class _NewTaskDialogState extends ConsumerState<NewTaskDialog> {
             onRemove: (v) => setState(() => _labels.remove(v)),
             addLabel: '+ Add label',
             onAdd: () => _addTo(_labels, 'label'),
+            colors: widget.labelColors,
           ),
           if (_error != null) ...[
             const SizedBox(height: 12),
@@ -269,12 +274,16 @@ class TaskChipList extends StatelessWidget {
     required this.onRemove,
     required this.addLabel,
     required this.onAdd,
+    this.colors = const {},
   });
 
   final List<String> values;
   final ValueChanged<String> onRemove;
   final String addLabel;
   final VoidCallback onAdd;
+
+  /// GitHub label colours (`rrggbb`) by value, for label chips.
+  final Map<String, String> colors;
 
   @override
   Widget build(BuildContext context) => Wrap(
@@ -283,15 +292,31 @@ class TaskChipList extends StatelessWidget {
     crossAxisAlignment: WrapCrossAlignment.center,
     children: [
       for (final v in values)
-        InputChip(
-          label: Text(v, style: const TextStyle(fontSize: 12)),
-          backgroundColor: AppColors.input,
-          side: const BorderSide(color: AppColors.borderInput),
-          deleteIconColor: AppColors.textMuted,
-          onDeleted: () => onRemove(v),
-          deleteButtonTooltipMessage: 'Remove $v',
-          visualDensity: VisualDensity.compact,
-        ),
+        if (LabelChip.colorOf(colors[v]) case final c?)
+          InputChip(
+            label: Text(
+              v,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: LabelChip.textOn(c)),
+            ),
+            backgroundColor: c.withValues(alpha: .18),
+            side: BorderSide(color: c.withValues(alpha: .5)),
+            shape: const StadiumBorder(),
+            deleteIconColor: LabelChip.textOn(c),
+            onDeleted: () => onRemove(v),
+            deleteButtonTooltipMessage: 'Remove $v',
+            visualDensity: VisualDensity.compact,
+          )
+        else
+          InputChip(
+            label: Text(v, style: const TextStyle(fontSize: 12)),
+            backgroundColor: AppColors.input,
+            side: const BorderSide(color: AppColors.borderInput),
+            shape: const StadiumBorder(),
+            deleteIconColor: AppColors.textMuted,
+            onDeleted: () => onRemove(v),
+            deleteButtonTooltipMessage: 'Remove $v',
+            visualDensity: VisualDensity.compact,
+          ),
       TextButton(
         onPressed: onAdd,
         // Flush with the field label when there are no chips yet.

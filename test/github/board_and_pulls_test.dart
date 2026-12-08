@@ -56,6 +56,24 @@ void main() {
       expect(b.items.firstWhere((i) => i.id == 'd1').isDraft, isTrue);
       expect(b.itemsIn('').single.number, 70);
     });
+
+    test('GitHub links of a card and label colours', () {
+      final data =
+          boardPage(
+                items: [
+                  issueItem('i1', 58, 'S3 uploads', 'o2', labels: ['backend', 'bug']),
+                  draftItem('d1', 'Idea', 'o1'),
+                ],
+              )['data']!
+              as Map<String, Object?>;
+      final b = boardFromGraphQL(project, data);
+      final s3 = b.items.firstWhere((i) => i.number == 58);
+      expect(b.issueUrl(s3).toString(), 'https://github.com/${project.repo!.fullName}/issues/58');
+      expect(b.itemUrl(s3).toString(), 'https://github.com/orgs/acme/projects/3?pane=issue&itemId=9058');
+      final draft = b.items.firstWhere((i) => i.isDraft);
+      expect(b.issueUrl(draft), isNull);
+      expect(b.labelColors, {'backend': '1d76db', 'bug': 'd73a4a'});
+    });
   });
 
   group('GitHubBoardRepoImpl', () {

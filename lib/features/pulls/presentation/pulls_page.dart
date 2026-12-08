@@ -417,7 +417,36 @@ class _PullDetail extends ConsumerWidget {
               ),
             ),
           const SizedBox(height: 18),
-          FilledButton(onPressed: () => links.open(pr.htmlUrl), child: const Text('Open on GitHub ↗')),
+          if (pr.canMerge) ...[
+            FilledButton.icon(
+              key: const Key('pulls.merge'),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF238636),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => MergePullDialog(pr: pr),
+              ),
+              icon: const Icon(Icons.merge, size: 16),
+              label: const Text('Merge pull request'),
+            ),
+            const SizedBox(height: 8),
+          ],
+          OutlinedButton(onPressed: () => links.open(pr.htmlUrl), child: const Text('Open on GitHub ↗')),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const Key('pulls.copyLink'),
+            onPressed: () async {
+              await links.copy(pr.htmlUrl.toString());
+              if (context.mounted) {
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text('Copied the link to #${pr.number}')));
+              }
+            },
+            icon: const Icon(Icons.link, size: 14),
+            label: const Text('Copy link'),
+          ),
           const SizedBox(height: 8),
           Tooltip(
             message: checkoutCommand(pr.headRef),
@@ -434,6 +463,129 @@ class _PullDetail extends ConsumerWidget {
               icon: const Icon(Icons.content_copy, size: 14),
               label: const Text('Copy checkout command'),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Confirms a merge from WorkPulse: the method (as on GitHub), and what
+/// GitHub might still block on (failing checks, missing approval).
+class MergePullDialog extends ConsumerStatefulWidget {
+  const MergePullDialog({super.key, required this.pr});
+
+  final PullRequest pr;
+
+  @override
+  ConsumerState<MergePullDialog> createState() => _MergePullDialogState();
+}
+
+class _MergePullDialogState extends ConsumerState<MergePullDialog> {
+  MergeMethod _method = MergeMethod.merge;
+  bool _busy = false;
+  String? _error;
+
+  PullRequest get pr => widget.pr;
+
+  Future<void> _merge() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final r = await ref.read(pullRepoProvider).merge(pr, _method);
+    if (!mounted) return;
+    switch (r) {
+      case Ok():
+        final messenger = ScaffoldMessenger.of(context);
+        Navigator.of(context).pop();
+        messenger.showSnackBar(SnackBar(content: Text('Merged #${pr.number} into ${pr.baseRef}')));
+      case Err(:final error):
+        setState(() {
+          _busy = false;
+          _error = error.message;
+        });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final warnings = [
+      if (pr.checks == ChecksState.failure) 'Some checks are failing.',
+      if (pr.checks == ChecksState.pending) 'Checks are still running.',
+      if (pr.reviewDecision == ReviewDecision.changesRequested) 'Changes were requested.',
+      if (pr.reviewDecision == ReviewDecision.reviewRequired) 'A review is required.',
+    ];
+    return AppDialog(
+      title: 'Merge pull request',
+      width: 520,
+      subtitle: Text(
+        '${pr.repo.fullName} · #${pr.number}',
+        style: AppText.mono.copyWith(color: AppColors.textMuted),
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(pr.title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          Text(
+            'Merge ${pr.headRef} into ${pr.baseRef}',
+            style: AppText.mono.copyWith(color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 16),
+          const FieldLabel('Method'),
+          RadioGroup<MergeMethod>(
+            groupValue: _method,
+            onChanged: (m) => _busy || m == null ? null : setState(() => _method = m),
+            child: Column(
+              children: [
+                for (final m in MergeMethod.values)
+                  RadioListTile<MergeMethod>(
+                    key: Key('merge.method.${m.name}'),
+                    value: m,
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(m.label, style: const TextStyle(fontSize: 13)),
+                  ),
+              ],
+            ),
+          ),
+          for (final w in warnings)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                children: [
+                  const Icon(Icons.warning_amber_rounded, size: 15, color: AppColors.warning),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(w, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                  ),
+                ],
+              ),
+            ),
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              _error!,
+              key: const Key('merge.error'),
+              style: const TextStyle(fontSize: 13, color: AppColors.dangerText),
+            ),
+          ],
+        ],
+      ),
+      footer: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+          const SizedBox(width: 10),
+          FilledButton(
+            key: const Key('merge.confirm'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF238636),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: _busy ? null : _merge,
+            child: Text(_busy ? 'Merging…' : 'Confirm merge'),
           ),
         ],
       ),

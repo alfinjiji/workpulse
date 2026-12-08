@@ -6,13 +6,15 @@ import '../theme/app_theme.dart';
 /// Renders the Markdown WorkPulse needs (headings, bold/italic, inline and
 /// fenced code, bullet/numbered lists, task lists, links, quotes) with the
 /// app's theme. `#58`-style task references can be turned into chips via
-/// [taskRefBuilder].
+/// [taskRefBuilder]. Images (`![alt](src)`) show through [imageBuilder];
+/// without one they show as their alt text.
 class MarkdownView extends StatelessWidget {
-  const MarkdownView(this.source, {super.key, this.taskRefBuilder, this.onLink});
+  const MarkdownView(this.source, {super.key, this.taskRefBuilder, this.onLink, this.imageBuilder});
 
   final String source;
   final InlineSpan Function(int number)? taskRefBuilder;
   final ValueChanged<String>? onLink;
+  final Widget Function(String src, String alt)? imageBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -185,6 +187,11 @@ class MarkdownView extends StatelessWidget {
         s = style.copyWith(color: AppColors.accentSoft, decoration: TextDecoration.underline);
       case 'br':
         return [const TextSpan(text: '\n')];
+      case 'img':
+        final src = n.attributes['src'] ?? '';
+        final alt = n.attributes['alt'] ?? '';
+        if (imageBuilder == null) return [TextSpan(text: alt.isEmpty ? '[image]' : '[$alt]', style: style)];
+        return [WidgetSpan(child: imageBuilder!(src, alt))];
     }
     return [for (final k in kids) ..._inlineNode(k, s)];
   }

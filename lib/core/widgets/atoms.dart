@@ -31,8 +31,56 @@ class TagChip extends StatelessWidget {
       borderRadius: BorderRadius.circular(999),
       border: Border.all(color: border),
     ),
-    child: Text(label, style: TextStyle(fontSize: 11, color: fg)),
+    child: Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(fontSize: 11, color: fg),
+    ),
   );
+}
+
+/// A GitHub label in its GitHub colour ([hex] `rrggbb`), toned for the dark
+/// theme the way github.com does: tinted fill, stronger border, light text.
+/// Without a colour it is a plain [TagChip] (red for `bug`).
+class LabelChip extends StatelessWidget {
+  const LabelChip(this.label, {super.key, this.hex});
+
+  final String label;
+  final String? hex;
+
+  /// The label's colour, or null when [hex] is missing or malformed.
+  static Color? colorOf(String? hex) {
+    final v = hex == null || hex.length != 6 ? null : int.tryParse(hex, radix: 16);
+    return v == null ? null : Color(0xFF000000 | v);
+  }
+
+  /// Readable text on the dark theme in the label's hue.
+  static Color textOn(Color c) {
+    final hsl = HSLColor.fromColor(c);
+    return hsl.withLightness(hsl.lightness < .72 ? .72 : hsl.lightness).toColor();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colorOf(hex);
+    if (c == null) return label == 'bug' ? TagChip.danger(label) : TagChip(label);
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 200),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: .18),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: c.withValues(alpha: .5)),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: textOn(c)),
+      ),
+    );
+  }
 }
 
 /// Filled status pill, e.g. `12/12 passed` or `Approved`.

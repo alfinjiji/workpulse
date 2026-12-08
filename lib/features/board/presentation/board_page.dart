@@ -87,7 +87,6 @@ class _BoardView extends ConsumerStatefulWidget {
 }
 
 class _BoardViewState extends ConsumerState<_BoardView> {
-  bool _refreshing = false;
   bool _showAllDone = false;
   String? _hoverColumn;
   final _hScroll = ScrollController();
@@ -151,6 +150,7 @@ class _BoardViewState extends ConsumerState<_BoardView> {
         columns: board.columns,
         initialColumn: column ?? board.columns.first.id,
         me: ref.read(accountProvider).value?.login,
+        labelColors: board.labelColors,
       ),
     );
     if (created == null || !mounted) return;
@@ -165,7 +165,14 @@ class _BoardViewState extends ConsumerState<_BoardView> {
 
   Future<void> _edit(BoardItem item) => showDialog<bool>(
     context: context,
-    builder: (_) => EditTaskDialog(projectId: board.projectId, repo: board.repo, item: item),
+    builder: (_) => EditTaskDialog(
+      projectId: board.projectId,
+      repo: board.repo,
+      item: item,
+      issueUrl: board.issueUrl(item),
+      projectItemUrl: board.itemUrl(item),
+      labelColors: board.labelColors,
+    ),
   );
 
   @override
@@ -242,7 +249,6 @@ class _BoardViewState extends ConsumerState<_BoardView> {
 
   Widget _header(BuildContext context, BoardFilter filter, List<String> allLabels) {
     final projects = ref.watch(projectsProvider).value ?? const <Project>[];
-    final synced = board.syncedAt;
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 14),
       decoration: const BoxDecoration(
@@ -328,30 +334,6 @@ class _BoardViewState extends ConsumerState<_BoardView> {
                 ),
               ),
               const SizedBox(width: 16),
-              const StatusDot(AppColors.success),
-              const SizedBox(width: 6),
-              Text(
-                synced == null ? 'Not synced yet' : 'Synced ${formatRelative(synced)}',
-                style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-              ),
-              const SizedBox(width: 10),
-              Tooltip(
-                message: 'Refresh from GitHub',
-                child: _IconBox(
-                  onPressed: _refreshing
-                      ? null
-                      : () async {
-                          setState(() => _refreshing = true);
-                          final f = await ref.read(boardActionsProvider).refresh(board.projectId);
-                          if (mounted) setState(() => _refreshing = false);
-                          await _report(f);
-                        },
-                  child: _refreshing
-                      ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.refresh, size: 16),
-                ),
-              ),
-              const SizedBox(width: 10),
               FilledButton.icon(
                 onPressed: _newTask,
                 icon: const Icon(Icons.add, size: 16),
@@ -401,7 +383,16 @@ class _BoardViewState extends ConsumerState<_BoardView> {
                       child: Text("No labels on this board's cards", style: TextStyle(fontSize: 13)),
                     ),
                   for (final l in allLabels)
-                    CheckedPopupMenuItem(value: l, checked: filter.labels.contains(l), child: Text(l)),
+                    PopupMenuItem(
+                      key: Key('board.label.$l'),
+                      value: l,
+                      height: 36,
+                      child: _LabelOption(
+                        label: l,
+                        color: LabelChip.colorOf(board.labelColors[l]),
+                        checked: filter.labels.contains(l),
+                      ),
+                    ),
                 ],
                 child: IgnorePointer(
                   child: _FilterButton(
@@ -612,6 +603,7 @@ class _BoardViewState extends ConsumerState<_BoardView> {
       dragging: dragging,
       dimmed: dimmed && !dragging,
       showRepo: widget.group?.isCombined ?? false,
+      labelColors: board.labelColors,
       initialsFor: _initials,
       onRetry: () => actions.retry(board.projectId, item),
       onOpen: dragging ? null : () => _edit(item),
@@ -702,6 +694,37 @@ class _LocalStackBanner extends ConsumerWidget {
     }
     return null;
   }
+}
+
+/// A row of the Labels filter: check box, GitHub colour dot, name.
+class _LabelOption extends StatelessWidget {
+  const _LabelOption({required this.label, required this.color, required this.checked});
+
+  final String label;
+  final Color? color;
+  final bool checked;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    selected: checked,
+    child: Row(
+      children: [
+        Icon(
+          checked ? Icons.check_box : Icons.check_box_outline_blank,
+          size: 16,
+          color: checked ? AppColors.accent : AppColors.textFaint,
+        ),
+        const SizedBox(width: 10),
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(color: color ?? AppColors.textFaint, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 8),
+        Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+      ],
+    ),
+  );
 }
 
 class _FilterButton extends StatelessWidget {

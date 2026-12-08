@@ -34,6 +34,11 @@ query($q: String!, $after: String) {
 }''';
 
 /// `is:pr repo:a/b repo:c/d sort:updated-desc`: one search across linked repos.
+const mergeMutation = r'''
+mutation($id: ID!, $method: PullRequestMergeMethod!) {
+  mergePullRequest(input: {pullRequestId: $id, mergeMethod: $method}) { pullRequest { state } }
+}''';
+
 String pullsSearch(Iterable<RepoRef> repos) =>
     ['is:pr', for (final r in repos) 'repo:${r.fullName}', 'sort:updated-desc'].join(' ');
 
@@ -163,8 +168,21 @@ class GitHubPullRepoImpl implements PullRepo {
 
   PolledResource<List<PullRequest>>? _active;
 
+  @override
+  Future<AppResult<void>> merge(PullRequest pr, MergeMethod method) async {
+    final r = await client.graphql(mergeMutation, variables: {'id': pr.id, 'method': method.graphql});
+    if (r case Err(:final error)) return Err(error);
+    unawaited(refresh());
+    return const Ok(null);
+  }
+
   /// Fetches the current list now (window focus, Refresh).
-  Future<void> refresh() async => _active?.refresh();
+  @override
+  Future<AppResult<void>> refresh() async {
+    final r = await _active?.refresh();
+    if (r case Err(:final error)) return Err(error);
+    return const Ok(null);
+  }
 
   Future<AppResult<Map<String, Object?>>> _fetch(String q) async {
     final nodes = <Map<String, Object?>>[];

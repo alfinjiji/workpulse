@@ -83,6 +83,13 @@ abstract interface class GitHubBoardRepo {
 abstract interface class PullRepo {
   /// Every matching PR across linked repos (filtering happens in the caller).
   Stream<List<PullRequest>> watch();
+
+  /// Fetches the list from GitHub now (Sync now).
+  Future<AppResult<void>> refresh();
+
+  /// Merges [pr] into its base branch. Fails with GitHub's reason (not
+  /// mergeable, checks or reviews required, …).
+  Future<AppResult<void>> merge(PullRequest pr, MergeMethod method);
 }
 
 abstract interface class DockerEngine {

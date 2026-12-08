@@ -73,6 +73,7 @@ abstract final class Seed {
       SyncState sync = SyncState.synced,
     }) => BoardItem(
       id: '${p.id}-${n ?? title.hashCode}',
+      itemDbId: '${1000 + (n ?? 0)}',
       kind: kind,
       number: n,
       title: title,
@@ -145,6 +146,17 @@ abstract final class Seed {
       columns: columns,
       items: items,
       syncedAt: now,
+      url: Uri.parse('https://github.com/users/${p.repo!.owner}/projects/1'),
+      labelColors: const {
+        'bug': 'd73a4a',
+        'backend': '1d76db',
+        'frontend': 'a2eeef',
+        'feature': '0e8a16',
+        'storage': 'fbca04',
+        'infra': '5319e7',
+        'queues': 'c5def5',
+        'payments': 'f9d0c4',
+      },
     );
   }
 
