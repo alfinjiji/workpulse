@@ -1,0 +1,33 @@
+[
+  {
+    "url": "https://api.github.com/repos/alfinjiji/workpulse/deployments/2456789012",
+    "id": 2456789012,
+    "node_id": "DE_kwDOMv1x2s6SbA1U",
+    "task": "deploy",
+    "original_environment": "production",
+    "environment": "production",
+    "description": null,
+    "created_at": "2026-12-08T08:00:10Z",
+    "updated_at": "2026-12-08T08:04:51Z",
+    "statuses_url": "https://api.github.com/repos/alfinjiji/workpulse/deployments/2456789012/statuses",
+    "repository_url": "https://api.github.com/repos/alfinjiji/workpulse",
+    "creator": { "login": "alfinjiji", "id": 1234567, "type": "User" },
+    "sha": "39c1db1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e",
+    "ref": "main",
+    "payload": { "source": "runner" },
+    "transient_environment": false,
+    "production_environment": true,
+    "performed_via_github_app": null
+  },
+  {
+    "id": 2456700001,
+    "environment": "staging",
+    "description": "manual",
+    "created_at": "2026-12-07T15:00:00Z",
+    "updated_at": "2026-12-07T15:00:00Z",
+    "creator": { "login": "github-actions[bot]", "id": 41898282, "type": "Bot" },
+    "sha": "9946deea1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e",
+    "ref": "release/1.4",
+    "payload": ""
+  }
+]

@@ -2,6 +2,7 @@ import '../models/docker.dart';
 import '../models/github.dart';
 import '../models/notes.dart';
 import '../models/notification.dart';
+import '../models/pipelines.dart';
 import '../models/project.dart';
 import '../models/servers.dart';
 import '../models/vault.dart';
@@ -608,4 +609,280 @@ abstract final class Seed {
     ),
     Sticky(id: 's5', text: 'Book dentist', color: StickyColor.purple, position: 4, updatedAt: now),
   ];
+
+  // --- Pipelines ----------------------------------------------------------------
+
+  static const pipelineProjects = [
+    PipelineProject(projectId: 'nestofar', repo: RepoRef('alfinjiji', 'nestofar'), maxParallel: 2),
+    PipelineProject(
+      projectId: 'core-be',
+      repo: RepoRef('alfinjiji', 'core-be'),
+      hostMode: HostMode.pinned,
+      pinnedHostIds: ['home'],
+      overflow: OverflowPolicy.afterWait(Duration(minutes: 10)),
+    ),
+    PipelineProject(
+      projectId: 'expense-tracker',
+      repo: RepoRef('alfinjiji', 'expense-tracker'),
+      hostMode: HostMode.hostedOnly,
+      hostLabels: [],
+      overflow: OverflowPolicy.always(),
+    ),
+  ];
+
+  /// Recent runs of [projectId]'s repo, newest first. Together (nestofar
+  /// alone) they cover every [RunStatus] and the common conclusions.
+  static List<WorkflowRun> runs(String projectId) {
+    final repo = pipelineProjects.where((p) => p.projectId == projectId).firstOrNull?.repo;
+    if (repo == null) return const [];
+    var n = 0;
+    WorkflowRun run(
+      String name,
+      RunStatus status, {
+      RunConclusion? conclusion,
+      required Duration ago,
+      String branch = 'main',
+      String event = 'push',
+      String? title,
+      String? host,
+    }) {
+      final number = 140 - n++;
+      final id = 9000000 + projectId.length * 1000 + number;
+      return WorkflowRun(
+        id: id,
+        name: name,
+        runNumber: number,
+        headBranch: branch,
+        headSha: (id * 7919).toRadixString(16).padLeft(40, 'a'),
+        event: event,
+        actor: 'alfinjiji',
+        status: status,
+        conclusion: conclusion,
+        createdAt: now.subtract(ago),
+        updatedAt: now.subtract(ago * 0.5),
+        htmlUrl: Uri.parse('https://github.com/${repo.fullName}/actions/runs/$id'),
+        displayTitle: title ?? name,
+        hostName: host,
+      );
+    }
+
+    return switch (projectId) {
+      'nestofar' => [
+        run('CI', RunStatus.queued, ago: const Duration(minutes: 1), branch: 'feat/58-multipart'),
+        run('CI', RunStatus.inProgress, ago: const Duration(minutes: 3), host: 'home'),
+        run('Deploy', RunStatus.waiting, ago: const Duration(minutes: 6), event: 'workflow_dispatch'),
+        run('CI', RunStatus.pending, ago: const Duration(minutes: 8), event: 'pull_request'),
+        run('CI', RunStatus.requested, ago: const Duration(minutes: 9), event: 'pull_request'),
+        run(
+          'CI',
+          RunStatus.completed,
+          conclusion: RunConclusion.success,
+          ago: const Duration(minutes: 25),
+          host: 'home',
+        ),
+        run(
+          'CI',
+          RunStatus.completed,
+          conclusion: RunConclusion.failure,
+          ago: const Duration(hours: 1),
+          branch: 'fix/61-upload-retry',
+          host: 'home',
+        ),
+        run(
+          'Deploy',
+          RunStatus.completed,
+          conclusion: RunConclusion.success,
+          ago: const Duration(hours: 3),
+          event: 'workflow_dispatch',
+          host: 'home',
+        ),
+        run('CI', RunStatus.completed, conclusion: RunConclusion.cancelled, ago: const Duration(hours: 5)),
+        run('CI', RunStatus.completed, conclusion: RunConclusion.timedOut, ago: const Duration(days: 1)),
+        run('Lint', RunStatus.completed, conclusion: RunConclusion.skipped, ago: const Duration(days: 1)),
+      ],
+      'core-be' => [
+        run('Tests', RunStatus.inProgress, ago: const Duration(minutes: 2), host: 'home'),
+        run(
+          'Tests',
+          RunStatus.completed,
+          conclusion: RunConclusion.success,
+          ago: const Duration(hours: 2),
+          host: 'home',
+        ),
+      ],
+      _ => [
+        run('Build', RunStatus.completed, conclusion: RunConclusion.success, ago: const Duration(days: 2)),
+      ],
+    };
+  }
+
+  /// The jobs of [run]: a self-hosted build and test.
+  static List<WorkflowJob> jobs(WorkflowRun run) {
+    final started = run.status == RunStatus.inProgress || run.status == RunStatus.completed;
+    WorkflowJob job(int i, String name, String runnerClass) => WorkflowJob(
+      id: run.id * 10 + i,
+      runId: run.id,
+      name: name,
+      status: run.status,
+      conclusion: run.conclusion,
+      startedAt: started ? run.createdAt.add(const Duration(seconds: 20)) : null,
+      completedAt: run.status == RunStatus.completed ? run.updatedAt : null,
+      runnerName: run.hostName == null ? null : 'wp-${run.hostName}-${run.name.toLowerCase()}-$i',
+      labels: ['self-hosted', 'linux', 'x64', 'workpulse', runnerClass],
+      steps: [
+        JobStep(number: 1, name: 'Set up job', status: run.status, conclusion: run.conclusion),
+        JobStep(number: 2, name: 'Run checks', status: run.status, conclusion: run.conclusion),
+      ],
+      htmlUrl: Uri.parse('${run.htmlUrl}/job/${run.id * 10 + i}'),
+    );
+    return run.name == 'Deploy' ? [job(1, 'deploy', 'wp-deploy')] : [job(1, 'check', 'wp-ci')];
+  }
+
+  static List<Deployment> deployments(String projectId) => switch (projectId) {
+    'nestofar' => [
+      Deployment(
+        id: 501,
+        sha: 'c4da9561e2f0a7b3d8e94c1f5a6b2d7e8f9a0b1c',
+        ref: 'main',
+        environment: 'staging',
+        creator: 'alfinjiji',
+        state: DeploymentState.inProgress,
+        source: DeploySource.runner,
+        createdAt: now.subtract(const Duration(minutes: 6)),
+        updatedAt: now.subtract(const Duration(minutes: 5)),
+      ),
+      Deployment(
+        id: 498,
+        sha: '2aac8a2b7c1d3e4f5a6b7c8d9e0f1a2b3c4d5e6f',
+        ref: 'main',
+        environment: 'production',
+        creator: 'alfinjiji',
+        state: DeploymentState.success,
+        source: DeploySource.runner,
+        createdAt: now.subtract(const Duration(hours: 3)),
+        updatedAt: now.subtract(const Duration(hours: 3)),
+        environmentUrl: Uri.parse('https://nestofar.app'),
+      ),
+      Deployment(
+        id: 470,
+        sha: '9946deea1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e',
+        ref: 'main',
+        environment: 'staging',
+        creator: 'alfinjiji',
+        state: DeploymentState.failure,
+        source: DeploySource.local,
+        createdAt: now.subtract(const Duration(days: 1)),
+        updatedAt: now.subtract(const Duration(days: 1)),
+        description: 'exit code 1',
+      ),
+    ],
+    'core-be' => [
+      Deployment(
+        id: 77,
+        sha: '8709c36a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e',
+        ref: 'release/2.4',
+        environment: 'production',
+        creator: 'alfinjiji',
+        state: DeploymentState.success,
+        source: DeploySource.hosted,
+        createdAt: now.subtract(const Duration(days: 2)),
+        updatedAt: now.subtract(const Duration(days: 2)),
+      ),
+    ],
+    _ => const [],
+  };
+
+  /// Two hosts: `home` (this machine) healthy with a queue, `office` offline for 2 hours.
+  static List<RunnerHost> runnerHosts() {
+    const capability = HostCapability(
+      cpus: 8,
+      memoryMb: 31890,
+      arch: 'x64',
+      os: 'linux',
+      classes: ['wp-ci', 'wp-deploy'],
+    );
+    HostRunner runner(String repo, String cls, int n, RunnerState state, {String host = 'home'}) =>
+        HostRunner(
+          name: 'wp-$host-$repo-$cls-$n',
+          slotId: '$repo-$cls-$n',
+          repo: 'alfinjiji/$repo',
+          runnerClass: cls,
+          state: state,
+          since: now.subtract(Duration(minutes: n * 3)),
+          jobsCompleted: 3 * n,
+        );
+    return [
+      RunnerHost(
+        id: 'home',
+        name: 'Home server',
+        status: HostStatus(
+          hostId: 'home',
+          hostName: 'Home server',
+          agentVersion: '0.1.0',
+          appliedConfigVersion: 3,
+          updatedAt: now,
+          startedAt: now.subtract(const Duration(hours: 6)),
+          capability: capability,
+          load: const HostLoad(load1: 2.4, cpuPercent: 38, memoryUsedPercent: 61.5),
+          slots: const {'wp-ci': 2, 'wp-deploy': 1},
+          runners: [
+            runner('nestofar', 'wp-ci', 1, RunnerState.busy),
+            runner('core-be', 'wp-ci', 1, RunnerState.busy),
+            runner('nestofar', 'wp-deploy', 1, RunnerState.idle),
+          ],
+          queuedJobs: [
+            QueuedJob(
+              repo: 'alfinjiji/nestofar',
+              runId: 9008140,
+              jobId: 90081401,
+              name: 'check',
+              runnerClass: 'wp-ci',
+              queuedAt: now.subtract(const Duration(minutes: 1)),
+            ),
+            QueuedJob(
+              repo: 'alfinjiji/core-be',
+              runId: 9007140,
+              jobId: 90071402,
+              name: 'check',
+              runnerClass: 'wp-ci',
+              queuedAt: now.subtract(const Duration(seconds: 30)),
+            ),
+          ],
+          refusedRepos: const [
+            RefusedRepo(
+              repo: 'alfinjiji/workpulse',
+              reason: 'public repository: self-hosted runners are only allowed on private repos',
+            ),
+          ],
+        ),
+      ),
+      RunnerHost(
+        id: 'office',
+        name: 'Office desktop',
+        serverId: 'srv-office',
+        status: HostStatus(
+          hostId: 'office',
+          hostName: 'Office desktop',
+          agentVersion: '0.1.0',
+          appliedConfigVersion: 1,
+          updatedAt: now.subtract(const Duration(hours: 2)),
+          startedAt: now.subtract(const Duration(days: 3)),
+          capability: const HostCapability(
+            cpus: 4,
+            memoryMb: 15890,
+            arch: 'x64',
+            os: 'linux',
+            classes: ['wp-ci'],
+          ),
+          load: const HostLoad(load1: 0.3, memoryUsedPercent: 22),
+          slots: const {'wp-ci': 1},
+          runners: [runner('core-be', 'wp-ci', 1, RunnerState.idle, host: 'office')],
+          errors: [
+            HostError(at: now.subtract(const Duration(hours: 2)), message: 'docker: connection refused'),
+          ],
+        ),
+        readError: 'ssh: connect to host office.lan port 22: No route to host',
+      ),
+    ];
+  }
 }

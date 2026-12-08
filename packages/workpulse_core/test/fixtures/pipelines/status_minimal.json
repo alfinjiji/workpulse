@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "hostId": "laptop",
+  "updatedAt": "2026-12-08T10:00:00Z",
+  "gate": "memory 92% > 85%",
+  "futureField": { "anything": true }
+}

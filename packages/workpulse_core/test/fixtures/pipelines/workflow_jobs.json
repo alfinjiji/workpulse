@@ -1,0 +1,50 @@
+{
+  "total_count": 2,
+  "jobs": [
+    {
+      "id": 34101234567,
+      "run_id": 12218876543,
+      "workflow_name": "CI",
+      "head_branch": "feat/44-pipeline-core-models",
+      "run_url": "https://api.github.com/repos/alfinjiji/workpulse/actions/runs/12218876543",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOMv1x2s8AAAAH8a9b0c",
+      "head_sha": "8709c36f1b2e7d8a9c0e1f2a3b4c5d6e7f8a9b0c",
+      "url": "https://api.github.com/repos/alfinjiji/workpulse/actions/jobs/34101234567",
+      "html_url": "https://github.com/alfinjiji/workpulse/actions/runs/12218876543/job/34101234567",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-08T09:58:13Z",
+      "started_at": "2026-12-08T09:58:20Z",
+      "completed_at": "2026-12-08T09:59:35Z",
+      "name": "check",
+      "steps": [
+        { "name": "Set up job", "status": "completed", "conclusion": "success", "number": 1, "started_at": "2026-12-08T09:58:20Z", "completed_at": "2026-12-08T09:58:22Z" },
+        { "name": "Run dart test", "status": "completed", "conclusion": "success", "number": 2, "started_at": "2026-12-08T09:58:22Z", "completed_at": "2026-12-08T09:59:30Z" }
+      ],
+      "check_run_url": "https://api.github.com/repos/alfinjiji/workpulse/check-runs/34101234567",
+      "labels": ["self-hosted", "linux", "x64", "workpulse", "wp-ci"],
+      "runner_id": 42,
+      "runner_name": "wp-home-workpulse-wp-ci-1",
+      "runner_group_id": 1,
+      "runner_group_name": "Default"
+    },
+    {
+      "id": 34101234999,
+      "run_id": 12218876543,
+      "html_url": "https://github.com/alfinjiji/workpulse/actions/runs/12218876543/job/34101234999",
+      "status": "queued",
+      "conclusion": null,
+      "created_at": "2026-12-08T09:58:13Z",
+      "started_at": "2026-12-08T09:58:13Z",
+      "completed_at": null,
+      "name": "build linux",
+      "steps": [],
+      "labels": ["ubuntu-24.04"],
+      "runner_id": null,
+      "runner_name": null,
+      "runner_group_id": null,
+      "runner_group_name": null
+    }
+  ]
+}
