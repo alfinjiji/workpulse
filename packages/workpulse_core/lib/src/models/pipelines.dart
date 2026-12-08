@@ -614,7 +614,8 @@ class DeployRecipe {
   static const version = 1;
   static final envNamePattern = RegExp(r'^[A-Z_][A-Z0-9_]*$');
 
-  /// Run with `sh -c` in the project's folder.
+  /// Run with `bash -c` from the repo root, with `DEPLOY_ENV` and
+  /// `DEPLOY_REF` set (docs/pipelines/deploy-contract.md).
   final String command;
 
   /// The environments it may deploy to.

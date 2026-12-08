@@ -316,7 +316,9 @@ abstract interface class LocalDeployRun {
 abstract interface class LocalDeployer {
   /// Runs [recipe]'s command in the project's folder for [environment].
   /// [secrets] holds a value (read from the vault by the caller) for every
-  /// name in `recipe.env`; only those are passed to the command.
+  /// name in `recipe.env`; only those are passed to the command, plus
+  /// `DEPLOY_ENV` (the environment name) and `DEPLOY_REF` (the checked-out
+  /// ref), as in docs/pipelines/deploy-contract.md.
   ///
   /// Fails without starting when [environment] isn't in the recipe, a
   /// secret is missing, or a deploy of the project is already running.
