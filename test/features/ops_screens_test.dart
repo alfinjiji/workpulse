@@ -1,8 +1,13 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:workpulse/core/app_settings.dart';
 import 'package:workpulse/core/link_opener.dart';
+import 'package:workpulse/core/note_images.dart';
 import 'package:workpulse/core/providers.dart';
 import 'package:workpulse/core/router/router.dart';
 import 'package:workpulse/core/router/routes.dart';
@@ -394,6 +399,82 @@ void main() {
       expect(body(), 'milk'); // toggled off
     });
 
+    testWidgets('Enter continues a list; Enter on an empty item ends it', (tester) async {
+      String body() => tester.widget<TextField>(find.byKey(const Key('note.body'))).controller!.text;
+      await pumpApp(tester);
+      await go(tester, 'notes');
+      await tester.tap(find.byKey(const Key('note.note-2')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('note.body')), '1. milk');
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(body(), '1. milk\n2. ');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(body(), '1. milk\n');
+    });
+
+    testWidgets('Copy note copies the title and body as Markdown', (tester) async {
+      final links = RecordingLinkOpener();
+      await pumpApp(tester, links: links);
+      await go(tester, 'notes');
+      await tester.tap(find.byKey(const Key('note.note-2')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('note.title')), 'Standup');
+      await tester.enterText(find.byKey(const Key('note.body')), '- shipped #57');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('note.copy')));
+      await tester.pumpAndSettle();
+      expect(links.copied.single, '# Standup\n\n- shipped #57\n');
+      expect(find.text('Copied the note'), findsOneWidget);
+    });
+
+    testWidgets('the project picker moves a note to another project', (tester) async {
+      final c = await pumpApp(tester);
+      await go(tester, 'notes');
+      await tester.tap(find.byKey(const Key('note.project')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('note.project.core-be')));
+      await tester.pumpAndSettle();
+      final notes = (await tester.runAsync(() => c.read(notesRepoProvider).watchNotes().first))!;
+      expect(notes.firstWhere((n) => n.title == 'S3 multipart rollout').projectId, 'core-be');
+    });
+
+    testWidgets('Ctrl+V pastes a clipboard image into the note and shows it', (tester) async {
+      String body() => tester.widget<TextField>(find.byKey(const Key('note.body'))).controller!.text;
+      final dir = (await tester.runAsync(() => Directory.systemTemp.createTemp('wp-img')))!;
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final png = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+      );
+      await pumpApp(
+        tester,
+        overrides: [
+          clipboardImageProvider.overrideWithValue(_ClipboardWith(png)),
+          noteImagesRootProvider.overrideWith((_) async => dir),
+        ],
+      );
+      await go(tester, 'notes');
+      await tester.tap(find.byKey(const Key('note.note-2')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('note.body')), 'see:');
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      // The image is written with real file I/O: let it run, then rebuild.
+      for (var i = 0; i < 10 && !body().contains('note-images/'); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+      }
+
+      final src = RegExp(r'note-images/img-\d+\.png').firstMatch(body())![0]!;
+      expect(body(), 'see:\n![pasted image]($src)\n');
+      expect(File('${dir.path}/$src').readAsBytesSync(), png);
+      expect(find.byKey(Key('note.image.$src')), findsOneWidget);
+    });
+
     testWidgets('toolbar inserts Markdown; Preview renders it', (tester) async {
       await pumpApp(tester);
       await go(tester, 'notes');
@@ -437,4 +518,12 @@ void main() {
 class _OfflineUpdater extends FakeUpdater {
   @override
   Future<Release?> latest({bool prerelease = false}) async => throw const NetworkFailure();
+}
+
+class _ClipboardWith implements ClipboardImageReader {
+  _ClipboardWith(this.png);
+  final Uint8List png;
+
+  @override
+  Future<Uint8List?> readPng() async => png;
 }

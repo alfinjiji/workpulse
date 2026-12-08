@@ -13,12 +13,12 @@ query($id: ID!, $after: String) {
   rateLimit { remaining resetAt }
   node(id: $id) {
     ... on ProjectV2 {
-      id title
+      id title url
       field(name: "Status") { ... on ProjectV2SingleSelectField { id options { id name color } } }
       items(first: 100, after: $after, orderBy: {field: POSITION, direction: ASC}) {
         pageInfo { hasNextPage endCursor }
         nodes {
-          id updatedAt
+          id fullDatabaseId updatedAt
           fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { optionId } }
           content {
             __typename
@@ -26,7 +26,7 @@ query($id: ID!, $after: String) {
             ... on Issue {
               id updatedAt number title body repository { name owner { login } }
               assignees(first: 5) { nodes { login } }
-              labels(first: 10) { nodes { name } }
+              labels(first: 10) { nodes { name color } }
               closedByPullRequestsReferences(first: 1, includeClosedPrs: true) {
                 nodes { number state isDraft reviewDecision statusCheckRollup { state } }
               }
@@ -34,7 +34,7 @@ query($id: ID!, $after: String) {
             ... on PullRequest {
               id updatedAt number title body repository { name owner { login } }
               assignees(first: 5) { nodes { login } }
-              labels(first: 10) { nodes { name } }
+              labels(first: 10) { nodes { name color } }
             }
           }
         }
@@ -107,6 +107,7 @@ Board boardFromGraphQL(Project project, Map<String, Object?> data, {DateTime? sy
     items.add(
       BoardItem(
         id: n.str('id') ?? '',
+        itemDbId: n.str('fullDatabaseId') ?? n.integer('fullDatabaseId')?.toString(),
         contentId: c.str('id'),
         repo: switch (c.obj('repository')) {
           final r? when r.str('name') != null => RepoRef(r.obj('owner')?.str('login') ?? '', r.str('name')!),
@@ -140,6 +141,15 @@ Board boardFromGraphQL(Project project, Map<String, Object?> data, {DateTime? sy
     items: items,
     syncedAt: syncedAt,
     statusFieldId: node.obj('field')?.str('id'),
+    url: switch (node.str('url')) {
+      final u? => Uri.tryParse(u),
+      _ => null,
+    },
+    labelColors: {
+      for (final n in node.obj('items')?.list('nodes') ?? const <Map<String, Object?>>[])
+        for (final l in n.obj('content')?.nodes('labels') ?? const <Map<String, Object?>>[])
+          ?l.str('name'): ?l.str('color'),
+    },
   );
 }
 

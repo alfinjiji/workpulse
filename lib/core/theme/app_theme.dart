@@ -192,6 +192,21 @@ abstract final class AppTheme {
         showCloseIcon: true,
         closeIconColor: AppColors.textMuted,
       ),
+      // Menus open under their button as compact, rounded panels (Material's
+      // default covers the button with tall, square rows).
+      popupMenuTheme: PopupMenuThemeData(
+        color: AppColors.surface,
+        elevation: 12,
+        position: PopupMenuPosition.under,
+        menuPadding: const EdgeInsets.all(4),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.xl),
+          side: const BorderSide(color: AppColors.borderInput),
+        ),
+        labelTextStyle: const WidgetStatePropertyAll(
+          TextStyle(fontSize: 13, color: AppColors.text, fontFamily: AppFonts.sans),
+        ),
+      ),
       scrollbarTheme: const ScrollbarThemeData(
         thumbColor: WidgetStatePropertyAll(AppColors.borderInput),
         radius: Radius.circular(4),

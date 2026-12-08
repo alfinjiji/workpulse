@@ -38,4 +38,36 @@ void main() {
   test('a cursor at 0 on an empty first line stays on that line', () {
     expect(toggleList(_v('\nx', 0), ListKind.bullet).text, '- \nx');
   });
+
+  group('Enter in a list', () {
+    String enter(String text) => continueListOnEnter(_v(text, text.length))?.text ?? '(plain newline)';
+
+    test('continues bullets, checklists and numbers', () {
+      expect(enter('- milk'), '- milk\n- ');
+      expect(enter('* milk'), '* milk\n* ');
+      expect(enter('- [x] done'), '- [x] done\n- [ ] ');
+      expect(enter('1. one'), '1. one\n2. ');
+      expect(enter('a\n9) nine'), 'a\n9) nine\n10) ');
+      expect(enter('  - nested'), '  - nested\n  - ');
+    });
+
+    test('an empty item ends the list', () {
+      final r = continueListOnEnter(_v('- a\n- ', 6))!;
+      expect(r.text, '- a\n');
+      expect(r.selection.baseOffset, 4);
+      expect(enter('1. a\n2. '), '1. a\n');
+    });
+
+    test('splits an item at the cursor', () {
+      final r = continueListOnEnter(_v('- milkbread', 6))!;
+      expect(r.text, '- milk\n- bread');
+      expect(r.selection.baseOffset, 9);
+    });
+
+    test('plain lines and selections get a normal newline', () {
+      expect(enter('hello'), '(plain newline)');
+      expect(enter('-5 degrees'), '(plain newline)');
+      expect(continueListOnEnter(_v('- milk', 2, 6)), isNull);
+    });
+  });
 }

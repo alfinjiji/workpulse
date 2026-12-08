@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../../core/link_opener.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import '../../../core/widgets/markdown_view.dart';
@@ -11,11 +12,28 @@ import 'new_task_dialog.dart';
 /// Edit a card's title, description, labels and assignees. Saving queues the
 /// change (it shows at once) and pops with true.
 class EditTaskDialog extends ConsumerStatefulWidget {
-  const EditTaskDialog({super.key, required this.projectId, required this.repo, required this.item});
+  const EditTaskDialog({
+    super.key,
+    required this.projectId,
+    required this.repo,
+    required this.item,
+    this.issueUrl,
+    this.projectItemUrl,
+    this.labelColors = const {},
+  });
 
   final String projectId;
   final RepoRef repo;
   final BoardItem item;
+
+  /// The issue / pull request page (null for drafts and unsynced cards).
+  final Uri? issueUrl;
+
+  /// The card in the project board's side pane on GitHub.
+  final Uri? projectItemUrl;
+
+  /// GitHub label colours (`rrggbb`).
+  final Map<String, String> labelColors;
 
   @override
   ConsumerState<EditTaskDialog> createState() => _EditTaskDialogState();
@@ -28,6 +46,7 @@ class _EditTaskDialogState extends ConsumerState<EditTaskDialog> {
   late final List<String> _assignees = [...widget.item.assignees];
   bool _preview = false;
   bool _busy = false;
+  bool _copied = false;
   String? _error;
 
   BoardItem get item => widget.item;
@@ -73,6 +92,57 @@ class _EditTaskDialogState extends ConsumerState<EditTaskDialog> {
     }
   }
 
+  /// The issue's link, else (drafts) the card's link on the project board.
+  Uri? get _link => widget.issueUrl ?? widget.projectItemUrl;
+
+  Future<void> _copyLink() async {
+    await ref.read(linkOpenerProvider).copy(_link.toString());
+    if (!mounted) return;
+    setState(() => _copied = true);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (mounted) setState(() => _copied = false);
+  }
+
+  Widget _links() {
+    final links = ref.read(linkOpenerProvider);
+    final issueUrl = widget.issueUrl;
+    final itemUrl = widget.projectItemUrl;
+    ButtonStyle small() => OutlinedButton.styleFrom(
+      minimumSize: const Size(0, 30),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, fontFamily: AppFonts.sans),
+    );
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (issueUrl != null)
+          OutlinedButton.icon(
+            key: const Key('editTask.openIssue'),
+            style: small(),
+            onPressed: () => links.open(issueUrl),
+            icon: const Icon(Icons.open_in_new, size: 14),
+            label: Text(item.kind == BoardItemKind.pullRequest ? 'Open pull request' : 'Open issue'),
+          ),
+        if (itemUrl != null)
+          OutlinedButton.icon(
+            key: const Key('editTask.openProject'),
+            style: small(),
+            onPressed: () => links.open(itemUrl),
+            icon: const Icon(Icons.view_kanban_outlined, size: 14),
+            label: const Text('Open in project'),
+          ),
+        OutlinedButton.icon(
+          key: const Key('editTask.copyLink'),
+          style: small(),
+          onPressed: _copyLink,
+          icon: Icon(_copied ? Icons.check : Icons.link, size: 14, color: _copied ? AppColors.success : null),
+          label: Text(_copied ? 'Link copied' : 'Copy link'),
+        ),
+      ],
+    );
+  }
+
   Future<void> _addTo(List<String> list, String what) async {
     final v = await askValue(context, what);
     if (v != null && !list.contains(v)) setState(() => list.add(v));
@@ -95,6 +165,7 @@ class _EditTaskDialogState extends ConsumerState<EditTaskDialog> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_link != null) ...[_links(), const SizedBox(height: 16)],
           const FieldLabel('Title'),
           TextField(
             key: const Key('editTask.title'),
@@ -155,6 +226,7 @@ class _EditTaskDialogState extends ConsumerState<EditTaskDialog> {
               onRemove: (v) => setState(() => _labels.remove(v)),
               addLabel: '+ Add label',
               onAdd: () => _addTo(_labels, 'label'),
+              colors: widget.labelColors,
             ),
           ],
           if (_error != null) ...[

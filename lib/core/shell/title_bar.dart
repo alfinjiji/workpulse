@@ -8,6 +8,7 @@ import '../providers.dart';
 import '../router/routes.dart';
 import '../theme/app_theme.dart';
 import '../widgets/status_dot.dart';
+import 'sync_now_button.dart';
 import 'window_controls.dart';
 
 /// The app's own title bar: drag area, running-project pill, bell and
@@ -55,6 +56,8 @@ class TitleBar extends ConsumerWidget {
               ),
             ),
           ),
+          const SyncNowButton(),
+          const SizedBox(width: 6),
           const ProjectSwitcher(),
           if (hasDocker) ...[const SizedBox(width: 6), const RunningProjectPill()],
           const SizedBox(width: 6),

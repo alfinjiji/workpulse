@@ -262,6 +262,25 @@ class FakePullRepo implements PullRepo {
 
   @override
   Stream<List<PullRequest>> watch() => _pulls.stream;
+
+  final merged = <(int, MergeMethod)>[];
+  int refreshes = 0;
+
+  @override
+  Future<AppResult<void>> refresh() async {
+    refreshes++;
+    return const Ok(null);
+  }
+
+  @override
+  Future<AppResult<void>> merge(PullRequest pr, MergeMethod method) async {
+    if (!pr.canMerge) return const Err(UnknownFailure('Pull request is not mergeable'));
+    merged.add((pr.number, method));
+    _pulls.value = [
+      for (final p in _pulls.value) p.id == pr.id ? p.withState(PrState.merged, at: DateTime.now()) : p,
+    ];
+    return const Ok(null);
+  }
 }
 
 class FakeDockerEngine implements DockerEngine {

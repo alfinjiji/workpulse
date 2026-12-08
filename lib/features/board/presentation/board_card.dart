@@ -24,6 +24,7 @@ class BoardCard extends StatelessWidget {
     this.dragging = false,
     this.dimmed = false,
     this.showRepo = false,
+    this.labelColors = const {},
   });
 
   final BoardItem item;
@@ -38,6 +39,9 @@ class BoardCard extends StatelessWidget {
 
   /// Prefix the number with the repo (`be#12`) on a combined project's board.
   final bool showRepo;
+
+  /// GitHub's colour (`rrggbb`) of each label.
+  final Map<String, String> labelColors;
 
   @override
   Widget build(BuildContext context) {
@@ -103,7 +107,7 @@ class BoardCard extends StatelessWidget {
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
-                children: [for (final l in item.labels) l == 'bug' ? TagChip.danger(l) : TagChip(l)],
+                children: [for (final l in item.labels) LabelChip(l, hex: labelColors[l])],
               ),
             ],
             if (item.linkedPr case final pr?) ...[

@@ -1,8 +1,14 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../../core/link_opener.dart';
+import '../../../core/note_images.dart';
+import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
 import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
@@ -13,6 +19,15 @@ import '../../pulls/presentation/project_filter.dart';
 import 'list_format.dart';
 import 'notes_controller.dart';
 import 'sticky_dialog.dart';
+
+/// The whole note as Markdown, for the clipboard: the title as a heading,
+/// then the body (without repeating a body that already starts with it).
+String noteMarkdown(String title, String body) {
+  final t = title.trim();
+  final b = body.trimRight();
+  if (t.isEmpty || b.trimLeft().startsWith('# $t')) return b;
+  return b.isEmpty ? '# $t\n' : '# $t\n\n$b\n';
+}
 
 /// Asks, then deletes [note]; the snackbar offers Undo.
 Future<void> deleteNoteWithConfirm(BuildContext context, WidgetRef ref, Note note) async {
@@ -246,12 +261,19 @@ class _NotesViewState extends ConsumerState<_NotesView> {
                           if (v == 'pin') {
                             await ref.read(noteAutosaveProvider).flush();
                             await repo.upsertNote(n.copyWith(pinned: !n.pinned));
+                          } else if (v == 'copy') {
+                            await ref.read(linkOpenerProvider).copy(noteMarkdown(n.title, n.body));
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context)
+                                  .showSnackBar(const SnackBar(content: Text('Copied the note')));
+                            }
                           } else if (context.mounted) {
                             await deleteNoteWithConfirm(context, ref, n);
                           }
                         },
                         itemBuilder: (_) => [
                           PopupMenuItem(value: 'pin', child: Text(n.pinned ? 'Unpin' : 'Pin to top')),
+                          const PopupMenuItem(value: 'copy', child: Text('Copy note')),
                           const PopupMenuItem(
                             value: 'delete',
                             child: Text('Delete note', style: TextStyle(color: AppColors.dangerText)),
@@ -412,6 +434,59 @@ class _NoteEditorState extends ConsumerState<_NoteEditor> {
     _changed();
   }
 
+  Future<void> _copyNote() async {
+    await ref.read(linkOpenerProvider).copy(noteMarkdown(_title.text, _body.text));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied the note')));
+    }
+  }
+
+  /// Ctrl+V with an image on the clipboard: saves it and inserts
+  /// `![pasted image](note-images/…)` on its own line. False when the
+  /// clipboard holds no image (the normal text paste runs instead).
+  Future<bool> _pasteImage() async {
+    final png = await ref.read(clipboardImageProvider).readPng();
+    if (png == null || !mounted) return false;
+    final root = await ref.read(noteImagesRootProvider.future);
+    final src = await saveNoteImage(root, png);
+    if (!mounted) return true;
+    final v = _body.value;
+    final sel = v.selection.isValid ? v.selection : TextSelection.collapsed(offset: v.text.length);
+    final before = sel.textBefore(v.text);
+    final after = sel.textAfter(v.text);
+    final insert =
+        '${before.isEmpty || before.endsWith('\n') ? '' : '\n'}![pasted image]($src)'
+        '${after.startsWith('\n') ? '' : '\n'}';
+    _body.value = TextEditingValue(
+      text: before + insert + after,
+      selection: TextSelection.collapsed(offset: before.length + insert.length),
+    );
+    _changed();
+    return true;
+  }
+
+  /// A pasted image (or a web image) in Preview and under the editor.
+  Widget _image(String src, String alt, {double maxHeight = 420}) {
+    final root = ref.watch(noteImagesRootProvider).value;
+    final file = root == null ? null : resolveNoteImage(root, src);
+    Widget missing(BuildContext _, Object _, StackTrace? _) => Text(
+      '[image not on this device: ${alt.isEmpty ? src : alt}]',
+      style: const TextStyle(fontSize: 12, color: AppColors.textFaint),
+    );
+    final Widget image;
+    if (file != null) {
+      image = Image.file(file, errorBuilder: missing);
+    } else if (src.startsWith('https://') || src.startsWith('http://')) {
+      image = Image.network(src, errorBuilder: missing);
+    } else {
+      return Text('[${alt.isEmpty ? src : alt}]', style: const TextStyle(color: AppColors.textMuted));
+    }
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: 720, maxHeight: maxHeight),
+      child: ClipRRect(borderRadius: BorderRadius.circular(AppRadii.md), child: image),
+    );
+  }
+
   void _openTask(int n) {
     final String pid = _project ?? ref.read(selectedProjectProvider);
     ref.read(selectedProjectProvider.notifier).select(pid);
@@ -455,6 +530,12 @@ class _NoteEditorState extends ConsumerState<_NoteEditor> {
                       tool('Checklist', Icons.checklist, () => _linePrefix('- [ ] ')),
                       tool('Code', Icons.code, () => _wrap('`', '`')),
                       tool('Link a task', Icons.tag, () => _wrap('#')),
+                      tool('Paste image (Ctrl+V)', Icons.image_outlined, () async {
+                        if (!await _pasteImage() && context.mounted) {
+                          ScaffoldMessenger.of(context)
+                              .showSnackBar(const SnackBar(content: Text('No image on the clipboard')));
+                        }
+                      }),
                       const SizedBox(width: 8),
                       Segmented<bool>(
                         options: const {false: 'Write', true: 'Preview'},
@@ -470,6 +551,14 @@ class _NoteEditorState extends ConsumerState<_NoteEditor> {
                 _saving ? 'Saving…' : 'Saved',
                 key: const Key('note.saveState'),
                 style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+              ),
+              IconButton(
+                key: const Key('note.copy'),
+                tooltip: 'Copy note',
+                iconSize: 18,
+                color: AppColors.textSecondary,
+                onPressed: _copyNote,
+                icon: const Icon(Icons.content_copy),
               ),
               IconButton(
                 tooltip: _pinned ? 'Unpin note' : 'Pin note',
@@ -546,24 +635,13 @@ class _NoteEditorState extends ConsumerState<_NoteEditor> {
               const SizedBox(height: 6),
               Row(
                 children: [
-                  DropdownButtonHideUnderline(
-                    child: DropdownButton<String?>(
-                      value: _project,
-                      dropdownColor: AppColors.surface,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                        fontFamily: AppFonts.sans,
-                      ),
-                      items: [
-                        const DropdownMenuItem(value: null, child: Text('General')),
-                        for (final p in projects) DropdownMenuItem(value: p.id, child: Text(p.label)),
-                      ],
-                      onChanged: (v) {
-                        setState(() => _project = v);
-                        _changed();
-                      },
-                    ),
+                  _ProjectPicker(
+                    projects: projects,
+                    value: _project,
+                    onChanged: (v) {
+                      setState(() => _project = v);
+                      _changed();
+                    },
                   ),
                   const SizedBox(width: 8),
                   for (final n in Note(id: '', title: '', body: _body.text, updatedAt: DateTime(0)).taskRefs)
@@ -588,6 +666,7 @@ class _NoteEditorState extends ConsumerState<_NoteEditor> {
               if (_preview)
                 MarkdownView(
                   _body.text,
+                  imageBuilder: _image,
                   taskRefBuilder: (n) => WidgetSpan(
                     alignment: PlaceholderAlignment.middle,
                     child: InkWell(
@@ -603,20 +682,152 @@ class _NoteEditorState extends ConsumerState<_NoteEditor> {
                     ),
                   ),
                 )
-              else
-                TextField(
-                  key: const Key('note.body'),
-                  controller: _body,
-                  onChanged: (_) => _changed(),
-                  maxLines: null,
-                  minLines: 16,
-                  style: AppText.mono.copyWith(fontSize: 13.5, height: 1.6, color: AppColors.text),
-                  decoration: const InputDecoration(hintText: 'Write in Markdown. #58 links a task.'),
+              else ...[
+                Actions(
+                  actions: {PasteTextIntent: _PasteImageAction(_pasteImage)},
+                  child: Focus(
+                    canRequestFocus: false,
+                    skipTraversal: true,
+                    onKeyEvent: (_, e) {
+                      if (e is KeyUpEvent ||
+                          (e.logicalKey != LogicalKeyboardKey.enter &&
+                              e.logicalKey != LogicalKeyboardKey.numpadEnter) ||
+                          HardwareKeyboard.instance.isShiftPressed ||
+                          HardwareKeyboard.instance.isControlPressed ||
+                          HardwareKeyboard.instance.isAltPressed) {
+                        return KeyEventResult.ignored;
+                      }
+                      final next = continueListOnEnter(_body.value);
+                      if (next == null) return KeyEventResult.ignored;
+                      _body.value = next;
+                      _changed();
+                      return KeyEventResult.handled;
+                    },
+                    child: TextField(
+                      key: const Key('note.body'),
+                      controller: _body,
+                      onChanged: (_) => _changed(),
+                      maxLines: null,
+                      minLines: 16,
+                      style: AppText.mono.copyWith(fontSize: 13.5, height: 1.6, color: AppColors.text),
+                      decoration: const InputDecoration(
+                        hintText: 'Write in Markdown. #58 links a task. Ctrl+V pastes images.',
+                      ),
+                    ),
+                  ),
                 ),
+                if (noteImageRef.allMatches(_body.text).toList() case final refs when refs.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      for (final m in refs)
+                        Tooltip(
+                          message: m[2]!,
+                          child: SizedBox(
+                            key: Key('note.image.${m[2]}'),
+                            height: 96,
+                            child: _image(m[2]!, m[1]!, maxHeight: 96),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Ctrl+V in the note body: pastes the clipboard's image when it holds
+/// one, else does the normal text paste.
+class _PasteImageAction extends ContextAction<PasteTextIntent> {
+  _PasteImageAction(this.pasteImage);
+
+  final Future<bool> Function() pasteImage;
+
+  @override
+  Object? invoke(PasteTextIntent intent, [BuildContext? context]) {
+    final textPaste = callingAction;
+    unawaited(
+      pasteImage().then((pasted) {
+        if (!pasted) textPaste?.invoke(intent);
+      }),
+    );
+    return null;
+  }
+}
+
+/// The note's project as a compact pill with its colour; opens a menu of
+/// General and every project.
+class _ProjectPicker extends ConsumerWidget {
+  const _ProjectPicker({required this.projects, required this.value, required this.onChanged});
+
+  final List<Project> projects;
+  final String? value;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final options = <(String, String)>[('', 'General'), for (final p in projects) (p.id, p.label)];
+    final current = value ?? '';
+    final label = options.where((o) => o.$1 == current).firstOrNull?.$2 ?? current;
+    Widget dot(String id) => id.isEmpty
+        ? const Icon(Icons.public, size: 12, color: AppColors.textMuted)
+        : Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: ref.watch(projectColorProvider(id)), shape: BoxShape.circle),
+          );
+    return PopupMenuButton<String>(
+      key: const Key('note.project'),
+      tooltip: 'Project',
+      onSelected: (v) => onChanged(v.isEmpty ? null : v),
+      itemBuilder: (_) => [
+        for (final (id, name) in options)
+          PopupMenuItem(
+            key: Key('note.project.${id.isEmpty ? 'general' : id}'),
+            value: id,
+            height: 34,
+            child: Row(
+              children: [
+                SizedBox(width: 14, child: Center(child: dot(id))),
+                const SizedBox(width: 10),
+                Expanded(child: Text(name, overflow: TextOverflow.ellipsis)),
+                if (id == current) const Icon(Icons.check, size: 15, color: AppColors.accentSoft),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(10, 4, 6, 4),
+        decoration: BoxDecoration(
+          color: AppColors.input,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: AppColors.borderInput),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            dot(current),
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
+            ),
+            const SizedBox(width: 4),
+            const Icon(Icons.expand_more, size: 16, color: AppColors.textMuted),
+          ],
+        ),
+      ),
     );
   }
 }

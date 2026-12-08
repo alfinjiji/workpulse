@@ -11,6 +11,35 @@ struct _MyApplication {
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+// workpulse/clipboard: `readImage` returns the clipboard's image as PNG
+// bytes, or null when it holds no image (Flutter's Clipboard is text-only).
+static void clipboard_method_cb(FlMethodChannel* channel,
+                                FlMethodCall* method_call,
+                                gpointer user_data) {
+  g_autoptr(FlMethodResponse) response = nullptr;
+  if (g_strcmp0(fl_method_call_get_name(method_call), "readImage") == 0) {
+    GtkClipboard* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+    g_autoptr(FlValue) result = nullptr;
+    if (gtk_clipboard_wait_is_image_available(clipboard)) {
+      g_autoptr(GdkPixbuf) pixbuf = gtk_clipboard_wait_for_image(clipboard);
+      gchar* buffer = nullptr;
+      gsize size = 0;
+      if (pixbuf != nullptr &&
+          gdk_pixbuf_save_to_buffer(pixbuf, &buffer, &size, "png", nullptr,
+                                    nullptr)) {
+        result = fl_value_new_uint8_list(
+            reinterpret_cast<const uint8_t*>(buffer), size);
+        g_free(buffer);
+      }
+    }
+    if (result == nullptr) result = fl_value_new_null();
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+  } else {
+    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+  fl_method_call_respond(method_call, response, nullptr);
+}
+
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
@@ -71,6 +100,17 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  FlMethodChannel* clipboard_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "workpulse/clipboard", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(clipboard_channel,
+                                            clipboard_method_cb, nullptr,
+                                            nullptr);
+  // Lives as long as the app (the channel is never torn down).
+  g_object_set_data_full(G_OBJECT(view), "workpulse-clipboard",
+                         clipboard_channel, g_object_unref);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

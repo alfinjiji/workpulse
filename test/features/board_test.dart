@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:workpulse/core/link_opener.dart';
 import 'package:workpulse/core/providers.dart';
+import 'package:workpulse/core/widgets/atoms.dart';
 import 'package:workpulse/features/board/presentation/board_controller.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
@@ -204,5 +206,40 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('#58 changed on GitHub (title); your edit was discarded.'), findsOneWidget);
+  });
+
+  testWidgets('Edit task opens the issue and the project card, and copies the link', (tester) async {
+    final links = RecordingLinkOpener();
+    await pumpApp(tester, links: links);
+    await tester.tap(find.text('QR code for album invite'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('editTask.openIssue')));
+    expect(links.opened.last.toString(), 'https://github.com/alfinjiji/nestofar/issues/64');
+    await tester.tap(find.byKey(const Key('editTask.openProject')));
+    expect(
+      links.opened.last.toString(),
+      'https://github.com/users/alfinjiji/projects/1?pane=issue&itemId=1064',
+    );
+    await tester.tap(find.byKey(const Key('editTask.copyLink')));
+    await tester.pump();
+    expect(links.copied.single, 'https://github.com/alfinjiji/nestofar/issues/64');
+    expect(find.text('Link copied'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Copy link'), findsOneWidget);
+  });
+
+  testWidgets('labels show in their GitHub colours, also in the Labels filter', (tester) async {
+    await pumpApp(tester);
+    final chip = tester.widget<LabelChip>(find.widgetWithText(LabelChip, 'frontend'));
+    expect(chip.hex, 'a2eeef');
+
+    await tester.tap(find.byKey(const Key('board.labels')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('board.label.bug')));
+    await tester.pumpAndSettle();
+    expect(find.text('Fix timezone on event date'), findsOneWidget);
+    expect(find.text('QR code for album invite'), findsNothing);
+    expect(find.text('Labels · 1'), findsOneWidget);
   });
 }
