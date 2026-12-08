@@ -1,0 +1,218 @@
+# WorkPulse runner host
+
+Self-hosted GitHub Actions runners for the private repos, run on a runner host (the home server
+first), not on the laptop that runs WorkPulse. Self-hosted runner minutes are not billed.
+
+`wp-agent` (Dart, `packages/workpulse_runner_agent`) runs in a container and keeps a fixed number
+of **ephemeral** runner slots per repo and class. Each slot is a pair:
+
+| container | image | what it is |
+|---|---|---|
+| `runner-<slotId>` | `workpulse-runner:22.04` (`runner.Dockerfile`) | the official actions runner, `config.sh --ephemeral`: takes exactly one job, then exits |
+| `dind-<slotId>` | `docker:dind` (privileged) | the slot's own Docker daemon; jobs' `docker` commands go here |
+
+When the runner exits, the agent removes both containers and their volumes, fetches a new
+registration token, and starts a fresh pair. `slotId` = `<repoName>-<class>-<n>`, runner name =
+`<namePrefix>-<slotId>`. Runners register with the labels
+`self-hosted, linux, x64, workpulse, <class>` (GitHub adds the first three itself).
+
+Isolation rules the agent enforces:
+
+- Only the agent container mounts `/var/run/docker.sock`. Runner and dind containers get **no host
+  bind mounts**, only per-slot named volumes.
+- Everything the agent creates (containers, volumes, networks) is labelled `workpulse.agent=1` and
+  `workpulse.slot=<slotId>`; it never lists or removes anything without that label.
+- **Public repos are refused.** Before every runner start (and every minute while runners are up)
+  the agent checks `GET /repos/{owner}/{repo}`; anything that is not `private` gets no runners, is
+  listed under `refusedRepos` in `status.json`, and logged as `REFUSED`. Other repos keep working.
+
+Files on the host:
+
+| path | written by | |
+|---|---|---|
+| `~/.config/workpulse-agent/config.json` | you (WorkPulse later) | repos, classes, slot counts. Schema v1, see `config.example.json` |
+| `~/.local/state/workpulse-agent/status.json` | the agent, atomically, every ~5 s | runners and their state, load, capability, errors |
+| `infra/runners/.env` | you | `WP_RUNNER_PAT`. Git-ignored, must be `0600` |
+
+## Setup on the home server
+
+Needs Docker Engine with the compose plugin, `make`, and this repo checked out. Your user must be
+in the `docker` group. Run everything **on the host** (e.g. `ssh home`, then `cd
+workpulse/infra/runners`).
+
+1. **Create the PAT** (GitHub → Settings → Developer settings → Fine-grained tokens):
+   - Resource owner: you. Repository access: **Only select repositories** → the private repos from
+     `config.json`. Never a public repo.
+   - Repository permissions: **Administration: Read and write** (runner registration tokens, list
+     and delete runners), **Variables: Read and write** (for the routing variables used by later
+     issues), **Metadata: Read** (added automatically).
+   - Expiry: as short as you can live with; see *PAT rotation*.
+2. `make init` creates `~/.config/workpulse-agent/config.json` from `config.example.json` and
+   `.env` (mode `0600`) from `.env.example`.
+3. Put the PAT in `.env` (`WP_RUNNER_PAT=github_pat_...`). Use an editor, not `echo`, so it does
+   not end up in your shell history.
+4. Edit `config.json`:
+   ```json
+   {
+     "version": 1,
+     "configVersion": 1,
+     "hostId": "home",
+     "hostName": "Home server",
+     "runnerImage": "workpulse-runner:22.04",
+     "namePrefix": "wp-home",
+     "repos": [
+       { "repo": "alfinjiji/nestofar-be", "slots": { "wp-ci": 1, "wp-deploy": 1 } }
+     ]
+   }
+   ```
+   - `version` must be `1`. Bump `configVersion` on every edit; the agent reloads the file when it
+     changes (no restart needed) and echoes the applied value as `appliedConfigVersion`.
+   - Classes must match `^wp-[a-z0-9-]+$`, at most 16 slots per class and repo. Each slot is a
+     privileged Docker daemon plus a runner; size it to the host's CPU and RAM.
+   - Runner names must stay ≤ 64 characters (keep `namePrefix` short).
+5. `make smoke` (optional, no GitHub involved): builds the images, starts one dind + runner pair,
+   runs `docker run hello-world` and a `_ping` on `/var/run/docker.sock` as the runner user, checks
+   TLS on tcp/2376, sudo and the shared work dir, verifies there are no host mounts, cleans up.
+6. `make up`: builds `workpulse-runner:22.04` and `workpulse-agent:local`, starts the agent.
+   The first runner image build downloads a few hundred MB.
+
+## Make targets
+
+| target | does |
+|---|---|
+| `make init` | create `config.json` and `.env` from the examples if missing |
+| `make up` | check `.env` (exists, `0600`, has a PAT) and `config.json`, build both images, `docker compose up -d` |
+| `make status` | pretty-print `status.json` (`jq` if installed, else `cat`) |
+| `make logs` | follow the agent's log |
+| `make smoke` | the local wiring test above |
+| `make down` | stop the agent. On SIGTERM it removes every runner + dind and **deregisters the runners from GitHub** (`stop_grace_period: 2m`), then a sweep removes any labelled leftovers. Tool caches are kept |
+| `make clean` | `make down` plus remove all `workpulse.agent=1` volumes, including the tool caches |
+
+## Verifying the acceptance criteria on the host
+
+1. `make up`, wait ~30 s, then `make status`: every runner `idle`. On GitHub → repo → Settings →
+   Actions → Runners they show as **Idle** with `self-hosted, Linux, X64, workpulse, wp-ci`.
+2. Test job via dind: in a test branch of a configured repo add
+   ```yaml
+   on: workflow_dispatch
+   jobs:
+     hello:
+       runs-on: [self-hosted, workpulse, wp-ci]
+       steps:
+         - run: docker run --rm hello-world
+         - run: curl -fsS --unix-socket /var/run/docker.sock http://localhost/_ping
+   ```
+   and run it. Afterwards `make logs` shows `runner exited after its job; recycling` and a new
+   `started runner-...`; `docker ps --filter label=workpulse.agent=1` shows fresh containers;
+   the runner is Idle again on GitHub; `jobsCompleted` went up in `make status`.
+3. Public repo: add a public repo to `config.json` (bump `configVersion`). `make logs` shows
+   `REFUSED owner/repo: public repository: ...`, `make status` lists it under `refusedRepos`, no
+   containers start for it, the other runners keep working. Remove it again afterwards.
+4. No host mounts:
+   ```sh
+   for c in $(docker ps --filter label=workpulse.agent=1 --format '{{.Names}}'); do
+     echo "$c $(docker inspect --format '{{json .Mounts}}' "$c")"
+   done
+   ```
+   Every entry is `"Type":"volume"`; there is no `"Type":"bind"`.
+5. `make down`: the runners disappear from GitHub's runner list, `docker ps -a --filter
+   label=workpulse.agent=1` is empty, `make status` shows every runner `stopped`.
+6. Existing CI is unaffected: no workflow uses these labels yet.
+
+## Start on boot
+
+`compose.yml` uses `restart: unless-stopped`, so the agent comes back after a reboot as long as the
+Docker service starts on boot:
+
+```sh
+sudo systemctl enable --now docker
+```
+
+(`make down` stops it for good until the next `make up`.) On start the agent removes leftover
+runner/dind containers of the previous run and deregisters their names before starting fresh
+ones. If you prefer systemd to own it, a unit like this works too (adjust the path and user):
+
+```ini
+# /etc/systemd/system/workpulse-runners.service
+[Unit]
+Description=WorkPulse runner host (wp-agent)
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=alfin
+WorkingDirectory=/home/alfin/workpulse/infra/runners
+ExecStart=/usr/bin/make up
+ExecStop=/usr/bin/make down
+TimeoutStopSec=180
+
+[Install]
+WantedBy=multi-user.target
+```
+
+## Cleanup
+
+- `make down` — stop everything, deregister runners, keep the tool caches.
+- `make clean` — also delete the tool-cache volumes.
+- Remove the images: `docker rmi workpulse-runner:22.04 workpulse-agent:local`.
+- If the agent was killed hard (no deregistration), leftover offline runners can be removed in
+  GitHub → Settings → Actions → Runners; the next `make up` also deletes runners with the
+  configured names, and `--replace` takes over a stale name anyway.
+
+## PAT rotation
+
+1. Create the new fine-grained PAT (same repos and permissions).
+2. Put it in `.env`, then `make down && make up` (compose only reads `.env` on start).
+3. Revoke the old PAT on GitHub.
+
+Running jobs are unaffected by the PAT (they use their own job token), but `make down` cancels jobs
+in progress; rotate when the runners are idle. A revoked or expired PAT shows as
+`401 Bad credentials` errors in `make status`; the slots retry with backoff (5 s doubling to 5 min).
+
+## Hosted-image differences
+
+The runner image aims at parity with GitHub's `ubuntu-22.04` image for what our workflows use, but
+it is not the same image:
+
+- **sudo / apt work**: the job runs as `runner` (uid 1001) with passwordless sudo, so steps like
+  `sudo apt-get install -y openssh-server` work. Preinstalled: git, curl, jq, unzip/zip/xz, python3,
+  build-essential, clang, cmake, ninja, pkg-config, GTK 3 / libsecret / X11 / Xi headers, docker
+  CLI + buildx + compose, gh, openssh-client. Anything else, install in the workflow.
+- **Docker is a per-slot dind**: `/var/run/docker.sock` in the runner is the slot's own dind daemon
+  (via a socket in a named volume), so both the `docker` CLI and clients hard-wired to that socket
+  work. The daemon is also reachable over TLS at `tcp://$WP_DIND_HOST:2376` with the client certs
+  in `/certs/client`. Its images and containers are wiped with the slot after every job (no image
+  cache between jobs).
+- **Published ports live on the dind container, not on localhost.** `docker run -p 8080:80` makes
+  the port reachable at `$WP_DIND_HOST:8080` (hostname `dind-<slotId>`), not at `localhost:8080`
+  inside the runner. Tests that connect to `localhost:<published port>` need to use
+  `${WP_DIND_HOST:-localhost}` instead.
+- **Bind mounts from jobs**: only `/home/runner/_work` (the checkout) is shared with dind at the
+  same path, so `docker run -v "$PWD:/src" ...` works from the workspace. Other runner paths
+  (e.g. `/tmp`) do not exist inside dind. Job-level `container:` and service containers are not
+  supported yet (the runner's externals are not shared with dind).
+- **Tool cache per slot**: `RUNNER_TOOL_CACHE=/opt/hostedtoolcache` is a named volume per slot
+  (`wp-toolcache-<slotId>`, labelled `workpulse.kind=cache`) that survives recycling and `make
+  down`, so e.g. the Flutter SDK is downloaded once per slot, not per job. It starts empty (no
+  preinstalled toolchains) and costs ~1–2 GB of disk per slot; `make clean` removes it. Jobs of
+  the same slot (same repo) share it.
+- **Runner version** is pinned in `runner.Dockerfile` (`RUNNER_VERSION` + sha256) and started with
+  `--disableupdate`. GitHub rejects runners that fall too far behind, so bump it and `make up`
+  every few months (or when registration starts failing with a version error).
+- **Load numbers** in `status.json` come from `/proc/loadavg` and `/proc/meminfo` as seen from
+  the agent container. Those files are not namespaced, so they are the host's values; `cpus` is
+  what the container may use (all host CPUs unless you limit the agent).
+
+## Security notes
+
+- Never add a public repo. The agent refuses them, but the PAT should not even have access to one:
+  a fork PR on a public repo could run arbitrary code on this host.
+- dind runs `--privileged`: a job can effectively become root on the host. That is acceptable
+  only because every repo is private and its contributors are trusted.
+- The PAT stays in `.env` (`0600`) and the agent's environment; the agent masks it and every
+  registration token in its log. Registration tokens reach the runner container through its
+  environment, not the command line, and are single-use and short-lived.
+- The agent itself has the Docker socket, i.e. root on the host. It only touches resources
+  labelled `workpulse.agent=1`.
