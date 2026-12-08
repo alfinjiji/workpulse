@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:workpulse_core/workpulse_core.dart' show CapacityConfig;
+
+import 'capability.dart';
 import 'config.dart';
 import 'docker.dart';
 import 'log.dart';
@@ -14,7 +17,11 @@ Future<int> smokeTest({required CliDocker docker, required Log log, required Str
   final spec = SlotSpec(repo: 'local/smoke', cls: 'wp-smoke', n: 1, namePrefix: 'wp-smoke');
   final vols = SlotVolumes(spec.slotId);
   final labels = {agentLabel: '1', slotLabel: spec.slotId};
-  final base = Supervisor.runnerSpec(spec, runnerImage, 'unused');
+  // The default per-job budget, as a schema 2 host would apply it.
+  final cores = ProcHostProbe().capability().cpus;
+  const budget = CapacityConfig();
+  final limits = JobLimits(cpus: budget.jobCpus(cores), memoryMb: budget.jobMemoryMb);
+  final base = Supervisor.runnerSpec(spec, runnerImage, 'unused', limits: limits);
   final runner = ContainerSpec(
     name: base.name,
     image: base.image,
@@ -23,6 +30,7 @@ Future<int> smokeTest({required CliDocker docker, required Log log, required Str
     network: base.network,
     env: {...base.env, 'WP_SMOKE_TEST': '1'},
     mounts: base.mounts,
+    limits: base.limits,
   );
   var ok = false;
   try {
@@ -30,7 +38,7 @@ Future<int> smokeTest({required CliDocker docker, required Log log, required Str
     for (final v in [...vols.recycled, vols.toolCache]) {
       await docker.createVolume(v, labels);
     }
-    await docker.run(Supervisor.dindSpec(spec));
+    await docker.run(Supervisor.dindSpec(spec, limits: limits));
     await docker.run(runner);
     log.info('started ${spec.dindContainer} + ${spec.runnerContainer}; waiting for the runner to finish');
 
@@ -57,6 +65,13 @@ Future<int> smokeTest({required CliDocker docker, required Log log, required Str
       );
       if (types.any((t) => t != 'volume')) {
         log.error('$name has a non-volume mount: $types');
+        ok = false;
+      }
+      final (nanoCpus, memory) = await docker.inspectLimits(name);
+      final wantCpus = (limits.cpus * 1e9).round(), wantMemory = limits.memoryMb * 1024 * 1024;
+      log.info('$name limits: NanoCpus=$nanoCpus Memory=$memory');
+      if (nanoCpus != wantCpus || memory != wantMemory) {
+        log.error('$name limits are not the job budget (want NanoCpus=$wantCpus Memory=$wantMemory)');
         ok = false;
       }
     }

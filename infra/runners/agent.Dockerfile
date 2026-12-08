@@ -1,10 +1,14 @@
-# wp-agent image. Build context: packages/workpulse_runner_agent (the Makefile does this):
-#   docker build -f infra/runners/agent.Dockerfile -t workpulse-agent:local packages/workpulse_runner_agent
+# wp-agent image. Build context: packages/ (the agent depends on ../workpulse_core by path);
+# the Makefile does this:
+#   docker build -f infra/runners/agent.Dockerfile -t workpulse-agent:local packages
+# agent.Dockerfile.dockerignore keeps the context to pubspecs and lib/bin sources.
 FROM dart:stable AS build
-WORKDIR /src
-COPY pubspec.yaml pubspec.lock ./
+WORKDIR /src/workpulse_runner_agent
+COPY workpulse_core/pubspec.yaml /src/workpulse_core/
+COPY workpulse_runner_agent/pubspec.yaml workpulse_runner_agent/pubspec.lock ./
 RUN dart pub get
-COPY . .
+COPY workpulse_core/lib /src/workpulse_core/lib
+COPY workpulse_runner_agent/ ./
 RUN mkdir -p /out && dart pub get --offline && dart compile exe bin/wp_agent.dart -o /out/wp_agent
 
 FROM docker:cli AS dockercli

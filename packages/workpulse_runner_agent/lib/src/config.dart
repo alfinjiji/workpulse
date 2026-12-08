@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:workpulse_core/workpulse_core.dart' show CapacityConfig;
+
 /// Thrown when config.json is missing, malformed or fails validation.
 class ConfigException implements Exception {
   ConfigException(this.message);
@@ -8,8 +10,9 @@ class ConfigException implements Exception {
   String toString() => 'config.json: $message';
 }
 
-/// The only config.json schema this agent understands.
-const supportedConfigSchema = 1;
+/// config.json schemas this agent understands. 1: fixed slots, no gate, no limits (the #40
+/// behaviour). 2: adds the optional `capacity` block (slot sizing, per-job limits, load gate).
+const supportedConfigSchemas = {1, 2};
 
 final _classPattern = RegExp(r'^wp-[a-z0-9-]+$');
 final _repoPattern = RegExp(r'^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$');
@@ -56,7 +59,7 @@ class SlotSpec {
   List<String> get effectiveLabels => ['self-hosted', 'linux', 'x64', 'workpulse', cls];
 }
 
-/// Parsed `~/.config/workpulse-agent/config.json` (schema v1).
+/// Parsed `~/.config/workpulse-agent/config.json` (schema 1 or 2).
 class AgentConfig {
   AgentConfig({
     required this.configVersion,
@@ -65,6 +68,7 @@ class AgentConfig {
     required this.runnerImage,
     required this.namePrefix,
     required this.repos,
+    this.capacity,
   });
 
   final int configVersion;
@@ -73,6 +77,10 @@ class AgentConfig {
   final String runnerImage;
   final String namePrefix;
   final List<RepoConfig> repos;
+
+  /// Schema 2 `capacity` block (defaults when the block is missing). Null for schema 1 files,
+  /// which keep the #40 behaviour: every configured slot, no load gate, no container limits.
+  final CapacityConfig? capacity;
 
   /// Every slot, in config order (repo, then class, then n from 1).
   List<SlotSpec> get slotSpecs => [
@@ -102,9 +110,10 @@ class AgentConfig {
     if (raw is! Map<String, Object?>) throw ConfigException('top level must be an object');
 
     final version = raw['version'];
-    if (version != supportedConfigSchema) {
+    if (!supportedConfigSchemas.contains(version)) {
       throw ConfigException(
-        'unsupported schema "version": ${jsonEncode(version)} (this agent understands $supportedConfigSchema)',
+        'unsupported schema "version": ${jsonEncode(version)} '
+        '(this agent understands ${supportedConfigSchemas.join(', ')})',
       );
     }
     final configVersion = raw['configVersion'];
@@ -159,7 +168,19 @@ class AgentConfig {
       repos.add(RepoConfig(repo: repo, slots: slots));
     }
 
+    CapacityConfig? capacity;
+    if (version == 2) {
+      final c = raw['capacity'];
+      if (c != null && c is! Map<String, Object?>) throw ConfigException('"capacity" must be an object');
+      try {
+        capacity = CapacityConfig.fromJson(c as Map<String, Object?>? ?? const {});
+      } on FormatException catch (e) {
+        throw ConfigException(e.message);
+      }
+    }
+
     final config = AgentConfig(
+      capacity: capacity,
       configVersion: configVersion,
       hostId: hostId,
       hostName: hostName,

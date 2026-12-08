@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:ffi' show Abi;
 import 'dart:io';
 
 /// status.json schema written by this agent.
@@ -9,86 +8,71 @@ const statusSchemaVersion = 1;
 enum RunnerState { starting, idle, busy, restarting, error, stopped }
 
 class HostCapability {
-  HostCapability({required this.cpus, required this.memoryMb, required this.arch, required this.os});
+  HostCapability({
+    required this.cpus,
+    required this.memoryMb,
+    required this.arch,
+    required this.os,
+    this.diskFreeGb,
+  });
   final int cpus;
   final int memoryMb;
   final String arch;
   final String os;
+
+  /// Free GiB on the Docker data root; null when not measured.
+  final double? diskFreeGb;
+
+  double get memoryGb => memoryMb / 1024;
+
+  HostCapability withDisk(double? diskFreeGb) =>
+      HostCapability(cpus: cpus, memoryMb: memoryMb, arch: arch, os: os, diskFreeGb: diskFreeGb);
 }
 
 class HostLoad {
-  HostLoad({this.load1, this.cpuPercent, this.memoryUsedPercent});
+  HostLoad({this.load1, this.cpuPercent, this.memoryUsedPercent, this.diskFreeGb});
   final double? load1;
   final double? cpuPercent;
   final double? memoryUsedPercent;
+  final double? diskFreeGb;
+
+  HostLoad withDisk(double? diskFreeGb) => HostLoad(
+    load1: load1,
+    cpuPercent: cpuPercent,
+    memoryUsedPercent: memoryUsedPercent,
+    diskFreeGb: diskFreeGb,
+  );
 
   Map<String, Object?> toJson() => {
     'load1': load1,
     'cpuPercent': cpuPercent,
     'memoryUsedPercent': memoryUsedPercent,
+    'diskFreeGb': diskFreeGb,
   };
 }
 
-/// Reads host size and load. Inside the agent container `/proc/loadavg` and `/proc/meminfo` are the
-/// host kernel's values (they are not namespaced), so this reports the host.
-abstract interface class HostProbe {
-  HostCapability capability();
-  HostLoad load();
-}
+/// `status.json` → `capacity` (config schema 2 only).
+class CapacityStatus {
+  CapacityStatus({
+    required this.slotsMode,
+    required this.slotLimit,
+    required this.activeSlots,
+    required this.cpusPerJob,
+    required this.memoryMbPerJob,
+  });
+  final String slotsMode;
+  final int? slotLimit;
+  final int activeSlots;
+  final double? cpusPerJob;
+  final int? memoryMbPerJob;
 
-class ProcHostProbe implements HostProbe {
-  ProcHostProbe({this.procRoot = '/proc'});
-  final String procRoot;
-
-  @override
-  HostCapability capability() {
-    final mem = _meminfo();
-    return HostCapability(
-      cpus: Platform.numberOfProcessors,
-      memoryMb: (mem['MemTotal'] ?? 0) ~/ 1024,
-      arch: _arch(),
-      os: Platform.operatingSystem,
-    );
-  }
-
-  @override
-  HostLoad load() {
-    double? load1;
-    try {
-      load1 = double.tryParse(File('$procRoot/loadavg').readAsStringSync().split(' ').first);
-    } on FileSystemException {
-      load1 = null;
-    }
-    final mem = _meminfo();
-    final total = mem['MemTotal'];
-    final avail = mem['MemAvailable'];
-    double? used;
-    if (total != null && avail != null && total > 0) {
-      used = ((total - avail) * 1000 / total).round() / 10;
-    }
-    return HostLoad(load1: load1, memoryUsedPercent: used);
-  }
-
-  /// kB values from /proc/meminfo.
-  Map<String, int> _meminfo() {
-    try {
-      final out = <String, int>{};
-      for (final line in File('$procRoot/meminfo').readAsLinesSync()) {
-        final m = RegExp(r'^(\w+):\s+(\d+)').firstMatch(line);
-        if (m != null) out[m.group(1)!] = int.parse(m.group(2)!);
-      }
-      return out;
-    } on FileSystemException {
-      return const {};
-    }
-  }
-
-  static String _arch() {
-    final abi = Abi.current();
-    if (abi == Abi.linuxX64 || abi == Abi.macosX64 || abi == Abi.windowsX64) return 'x64';
-    if (abi == Abi.linuxArm64 || abi == Abi.macosArm64 || abi == Abi.windowsArm64) return 'arm64';
-    return abi.toString().split('_').last;
-  }
+  Map<String, Object?> toJson() => {
+    'slotsMode': slotsMode,
+    'slotLimit': slotLimit,
+    'activeSlots': activeSlots,
+    'cpusPerJob': cpusPerJob,
+    'memoryMbPerJob': memoryMbPerJob,
+  };
 }
 
 class RunnerStatus {
@@ -141,6 +125,8 @@ class AgentStatus {
     required this.capability,
     required this.classes,
     required this.load,
+    this.gate,
+    this.capacity,
     required this.slots,
     required this.runners,
     required this.refusedRepos,
@@ -156,6 +142,12 @@ class AgentStatus {
   final HostCapability capability;
   final List<String> classes;
   final HostLoad load;
+
+  /// Why no new runner starts right now; null when the host accepts work.
+  final String? gate;
+
+  /// Null for config schema 1 (fixed slots, no gate).
+  final CapacityStatus? capacity;
   final Map<String, int> slots;
   final List<RunnerStatus> runners;
 
@@ -177,10 +169,11 @@ class AgentStatus {
       'arch': capability.arch,
       'os': capability.os,
       'classes': classes,
+      'diskFreeGb': capability.diskFreeGb,
     },
     'load': load.toJson(),
-    // Auto capacity gating is #57; the skeleton always accepts work.
-    'gate': null,
+    'gate': gate,
+    'capacity': capacity?.toJson(),
     'slots': slots,
     'runners': [for (final r in runners) r.toJson()],
     // Priority dispatch is #58.

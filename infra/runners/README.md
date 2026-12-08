@@ -3,8 +3,9 @@
 Self-hosted GitHub Actions runners for the private repos, run on a runner host (the home server
 first), not on the laptop that runs WorkPulse. Self-hosted runner minutes are not billed.
 
-`wp-agent` (Dart, `packages/workpulse_runner_agent`) runs in a container and keeps a fixed number
-of **ephemeral** runner slots per repo and class. Each slot is a pair:
+`wp-agent` (Dart, `packages/workpulse_runner_agent`) runs in a container and keeps **ephemeral**
+runner slots per repo and class alive, as many as the host can take (see *Capacity*). Each slot is
+a pair:
 
 | container | image | what it is |
 |---|---|---|
@@ -30,8 +31,8 @@ Files on the host:
 
 | path | written by | |
 |---|---|---|
-| `~/.config/workpulse-agent/config.json` | you (WorkPulse later) | repos, classes, slot counts. Schema v1, see `config.example.json` |
-| `~/.local/state/workpulse-agent/status.json` | the agent, atomically, every ~5 s | runners and their state, load, capability, errors |
+| `~/.config/workpulse-agent/config.json` | you (WorkPulse later) | repos, classes, slot counts, capacity. Schema 2 (1 still loads), see `config.example.json` |
+| `~/.local/state/workpulse-agent/status.json` | the agent, atomically, every ~5 s | runners and their state, capability, load, `gate`, `capacity`, errors |
 | `infra/runners/.env` | you | `WP_RUNNER_PAT`. Git-ignored, must be `0600` |
 
 ## Setup on the home server
@@ -54,27 +55,86 @@ workpulse/infra/runners`).
 4. Edit `config.json`:
    ```json
    {
-     "version": 1,
+     "version": 2,
      "configVersion": 1,
      "hostId": "home",
      "hostName": "Home server",
      "runnerImage": "workpulse-runner:22.04",
      "namePrefix": "wp-home",
+     "capacity": { "slotsMode": "auto" },
      "repos": [
        { "repo": "alfinjiji/nestofar-be", "slots": { "wp-ci": 1, "wp-deploy": 1 } }
      ]
    }
    ```
-   - `version` must be `1`. Bump `configVersion` on every edit; the agent reloads the file when it
-     changes (no restart needed) and echoes the applied value as `appliedConfigVersion`.
+   - `version` is `2` (`1` still loads: fixed slots, no gate, no limits, see *Capacity*). Bump
+     `configVersion` on every edit; the agent reloads the file when it changes (no restart needed)
+     and echoes the applied value as `appliedConfigVersion`.
    - Classes must match `^wp-[a-z0-9-]+$`, at most 16 slots per class and repo. Each slot is a
-     privileged Docker daemon plus a runner; size it to the host's CPU and RAM.
+     privileged Docker daemon plus a runner. The `repos[].slots` numbers are the most each repo and
+     class may get; `capacity` decides how many of them run at once on this host.
    - Runner names must stay ≤ 64 characters (keep `namePrefix` short).
 5. `make smoke` (optional, no GitHub involved): builds the images, starts one dind + runner pair,
    runs `docker run hello-world` and a `_ping` on `/var/run/docker.sock` as the runner user, checks
    TLS on tcp/2376, sudo and the shared work dir, verifies there are no host mounts, cleans up.
 6. `make up`: builds `workpulse-runner:22.04` and `workpulse-agent:local`, starts the agent.
    The first runner image build downloads a few hundred MB.
+
+## Capacity
+
+Protects the host from overload: it runs only as many jobs as its hardware and current load allow;
+the rest wait in GitHub's queue (a job only starts when one of our runners is registered and idle).
+
+`wp_agent --probe` (or `make probe`, which runs it in the agent image like the real agent) prints
+what the agent sees as JSON: `cpus` (`/proc/cpuinfo`), `memoryMb` (`MemTotal`), `arch`, the Docker
+data root and its free space, the live load, the slot count the rules give and the per-job limits.
+Compare with `nproc`, `free -g` and `df -h /var/lib/docker`.
+
+The `capacity` block of a schema 2 `config.json` (every key optional; missing keys take these
+defaults, unknown keys are ignored):
+
+| key | default | meaning |
+|---|---|---|
+| `slotsMode` | `fixed` | `fixed`: every configured slot (or `slots`). `auto`: from the hardware, see below |
+| `slots` | none | with `fixed`: host-wide number of jobs at once (overrides the hardware) |
+| `cpuPerJob` / `ramPerJobGb` | `2` / `4` | per-job budget; also the `--cpus` / `--memory` of **each** of a job's runner and dind containers |
+| `reserveCpu` / `reserveRamGb` | `1` / `2` | kept for the host itself |
+| `loadFactor` | `0.8` | gate closes while load avg (1 min) ≥ `loadFactor × cores` |
+| `maxMemoryUsedPercent` | `85` | gate closes while used RAM (total − available) ≥ this |
+| `minDiskFreeGb` | `15` | gate closes while free space on the Docker data root ≤ this |
+
+`auto`: `slots = max(1, floor(min((cores − reserveCpu) ÷ cpuPerJob, (ramGb − reserveRamGb) ÷
+ramPerJobGb)))`, GiB like `free -g`. An 8-core / 32 GB host gets 3, a 16-core / 64 GB host 7. The
+slots go round-robin: the first slot of every repo and class (config order), then every second
+one, and so on. Lowering the limit removes idle runners above it (deregistered); busy ones finish
+their job first.
+
+**Live-load gate**: checked every tick (5 s; disk every 60 s). While it is closed no new runner
+registers: finished runners are not replaced, waiting slots show `stopped`, running jobs carry on.
+`status.json` → `gate` has the reason (e.g. `load 7.10 >= 6.40 (0.80 x 8 cores)`), the log has one
+line when it closes and one when it opens again. When disk is the problem, the agent first prunes
+what finished slots left behind (containers, networks and volumes labelled `workpulse.agent=1` of
+every slot without a running pair: dind data including its images, work dirs, tool caches),
+measures again and only then reopens.
+
+Opt-in: schema 1 files keep the #40 behaviour exactly (every configured slot, no gate, no container
+limits). A schema 2 file applies the gate and the limits in both modes; `slotsMode` stays `fixed`
+until you set `auto`.
+
+How the numbers are measured, from inside the agent container:
+
+- **CPU, RAM, load**: `/proc/cpuinfo`, `/proc/meminfo` and `/proc/loadavg` are not namespaced, so
+  they are the host kernel's values (there is no lxcfs). Cgroup limits on the agent container do
+  not show up there, which is what we want: the host is what gets overloaded.
+- **Disk**: the agent can't stat host paths (it only has the Docker socket). It runs `df -Pk /` in
+  a throwaway container (`docker:dind` image, already pulled for the slots; `--rm`, `--network
+  none`, no mounts at all, labelled `workpulse.agent=1` / `workpulse.role=probe`). On the overlay2
+  / overlayfs storage drivers a container's root filesystem reports the filesystem holding the
+  data root (`docker info` → `DockerRootDir`), so this is the data root's free space without a host
+  mount. `docker system df` was not used: it shows what Docker uses, not what is free. On
+  btrfs / zfs / devicemapper the number is the container snapshot's; set `minDiskFreeGb` to `0`
+  there if it is meaningless. If the probe fails the error is reported once and the gate ignores
+  disk until it works again.
 
 ## Make targets
 
@@ -84,7 +144,8 @@ workpulse/infra/runners`).
 | `make up` | check `.env` (exists, `0600`, has a PAT) and `config.json`, build both images, `docker compose up -d` |
 | `make status` | pretty-print `status.json` (`jq` if installed, else `cat`) |
 | `make logs` | follow the agent's log |
-| `make smoke` | the local wiring test above |
+| `make smoke` | the local wiring test above, plus the default per-job `--cpus` / `--memory` on both containers |
+| `make probe` | print the capability probe and capacity numbers as JSON (see *Capacity*) |
 | `make down` | stop the agent. On SIGTERM it removes every runner + dind and **deregisters the runners from GitHub** (`stop_grace_period: 2m`), then a sweep removes any labelled leftovers. Tool caches are kept |
 | `make clean` | `make down` plus remove all `workpulse.agent=1` volumes, including the tool caches |
 
@@ -118,6 +179,18 @@ workpulse/infra/runners`).
 5. `make down`: the runners disappear from GitHub's runner list, `docker ps -a --filter
    label=workpulse.agent=1` is empty, `make status` shows every runner `stopped`.
 6. Existing CI is unaffected: no workflow uses these labels yet.
+7. Capacity (schema 2 config with `"capacity": {"slotsMode": "auto"}`):
+   - `make probe`: `cpus`, `memoryGb` and `disk.freeGb` match `nproc`, `free -g` and
+     `df -h /var/lib/docker`; `capacity.slotLimit` is the formula's result.
+   - `make status`: at most `capacity.slotLimit` runners are not `stopped`.
+   - Limits: `docker inspect --format '{{.Name}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}'
+     $(docker ps -q --filter label=workpulse.agent=1)` shows `2000000000 4294967296` (2 CPUs,
+     4 GiB) for every runner and dind container.
+   - Gate: load the host (`stress-ng --cpu $(nproc) --timeout 5m`, or `for i in $(seq $(nproc));
+     do timeout 300 sh -c 'while :; do :; done' & done`). Within a minute `make status` shows
+     `gate: "load ... >= ..."` and `make logs` `gate closed`. Run a job: when it finishes, no new
+     runner registers (the slot shows `stopped`, the runner disappears from GitHub's list). Stop
+     the load: about a minute later `gate open again` and a fresh runner registers.
 
 ## Start on boot
 
@@ -203,7 +276,10 @@ it is not the same image:
   every few months (or when registration starts failing with a version error).
 - **Load numbers** in `status.json` come from `/proc/loadavg` and `/proc/meminfo` as seen from
   the agent container. Those files are not namespaced, so they are the host's values; `cpus` is
-  what the container may use (all host CPUs unless you limit the agent).
+  the host's logical CPUs from `/proc/cpuinfo` (see *Capacity*).
+- **CPU and memory limits** (schema 2): every runner and dind container is capped at the per-job
+  budget (default 2 CPUs and 4 GiB each). A job that needs more (e.g. a big Flutter build) is
+  slower or OOM-killed; raise `cpuPerJob` / `ramPerJobGb`, which also lowers `auto` slots.
 
 ## Security notes
 

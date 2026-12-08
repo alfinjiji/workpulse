@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:workpulse_core/workpulse_core.dart'
+    show CapacityConfig, LoadSample, diskBelowThreshold, gateReason;
+
+import 'capability.dart';
 import 'config.dart';
 import 'docker.dart';
 import 'github_api.dart';
@@ -66,12 +70,14 @@ class Supervisor {
     required this.statusSink,
     required this.hostProbe,
     required this.log,
+    this.diskProbe,
     DateTime Function()? clock,
     this.tickInterval = const Duration(seconds: 5),
     this.githubPollInterval = const Duration(seconds: 15),
     this.visibilityRecheckInterval = const Duration(seconds: 60),
     this.minBackoff = const Duration(seconds: 5),
     this.maxBackoff = const Duration(minutes: 5),
+    this.diskProbeInterval = const Duration(seconds: 60),
   }) : _clock = clock ?? DateTime.now {
     _startedAt = _clock();
   }
@@ -80,6 +86,9 @@ class Supervisor {
   final Docker docker;
   final StatusSink statusSink;
   final HostProbe hostProbe;
+
+  /// Free space on the Docker data root, for the gate; null = never measured (disk is ignored).
+  final DiskProbe? diskProbe;
   final Log log;
   final DateTime Function() _clock;
   final Duration tickInterval;
@@ -87,6 +96,7 @@ class Supervisor {
   final Duration visibilityRecheckInterval;
   final Duration minBackoff;
   final Duration maxBackoff;
+  final Duration diskProbeInterval;
 
   late final DateTime _startedAt;
   AgentConfig? _config;
@@ -100,9 +110,21 @@ class Supervisor {
   final Map<String, DateTime> _ghPolledAt = {};
   final List<AgentError> _errors = [];
   final Completer<void> _stop = Completer<void>();
+
+  /// Live-load gate (schema 2 only): why no new runner starts; null = open.
+  String? _gate;
+
+  /// Host-wide cap on runner + dind pairs; null = every configured slot.
+  int? _slotLimit;
+  double? _diskFreeGb;
+  DateTime? _diskAt;
+  String? _diskError;
   bool _stopped = false;
 
   bool get stopping => _stop.isCompleted;
+
+  /// Current gate reason (null when open or on schema 1 configs).
+  String? get gate => _gate;
   AgentConfig? get config => _config;
 
   /// For a status file when there is no valid config yet.
@@ -174,11 +196,151 @@ class Supervisor {
       if (slot.active) {
         await _checkActive(slot, byName, now);
       }
-      if (!slot.active && !_clock().isBefore(slot.nextAttempt)) {
-        await _create(slot);
+    }
+
+    // Capacity (schema 2): host-wide slot cap and the live-load gate decide which of the
+    // inactive slots may register a runner now. The rest wait; their jobs queue on GitHub.
+    await _updateCapacity(now);
+    final limit = _slotLimit;
+    var active = _slots.values.where((s) => s.active).length;
+    if (limit != null && active > limit) {
+      active -= await _trimIdle(active - limit, now);
+    }
+    for (final slot in _creationOrder()) {
+      if (stopping) break;
+      if (slot.active || _clock().isBefore(slot.nextAttempt)) continue;
+      if (_gate != null || (limit != null && active >= limit)) {
+        _hold(slot, now);
+        continue;
       }
+      await _create(slot);
+      if (slot.active) active++;
     }
     await writeStatus();
+  }
+
+  /// Inactive slots in the order they get capacity: the first slot of every repo/class (config
+  /// order), then every second one, and so on, so one repo cannot take the whole host.
+  List<_Slot> _creationOrder() {
+    final list = _slots.values.toList();
+    final index = {for (final (i, s) in list.indexed) s: i};
+    return list..sort((a, b) {
+      final byN = a.spec.n.compareTo(b.spec.n);
+      return byN != 0 ? byN : index[a]!.compareTo(index[b]!);
+    });
+  }
+
+  /// A slot that may not start a runner yet (gate closed or host at its slot limit).
+  void _hold(_Slot slot, DateTime now) {
+    if (slot.state == RunnerState.error) return;
+    slot.set(RunnerState.stopped, now);
+  }
+
+  /// When the slot limit dropped below what is running (config edit): removes up to [excess]
+  /// idle runners, last in creation order first. Busy ones finish their job. Returns how many.
+  Future<int> _trimIdle(int excess, DateTime now) async {
+    var removed = 0;
+    for (final slot in _creationOrder().reversed) {
+      if (removed >= excess) break;
+      if (!slot.active || slot.state != RunnerState.idle) continue;
+      log.info('${slot.spec.runnerName}: above the host slot limit ($_slotLimit); removing idle runner');
+      await _teardownSlot(slot, deregister: true);
+      _hold(slot, now);
+      removed++;
+    }
+    return removed;
+  }
+
+  /// Recomputes [_slotLimit] and [_gate] from the config and the live load. When disk is at or
+  /// below the threshold, first prunes what finished slots left behind and measures again.
+  Future<void> _updateCapacity(DateTime now) async {
+    final capacity = _config?.capacity;
+    if (capacity == null) {
+      _slotLimit = null;
+      _setGate(null);
+      return;
+    }
+    final cap = hostProbe.capability();
+    _slotLimit = capacity.slotLimit(cores: cap.cpus, ramGb: cap.memoryGb);
+    await _measureDisk(now);
+    var sample = _sample(capacity);
+    if (diskBelowThreshold(sample, capacity)) {
+      await _pruneForDisk();
+      await _measureDisk(now, force: true);
+      sample = _sample(capacity);
+    }
+    _setGate(gateReason(cores: cap.cpus, load: sample, config: capacity));
+  }
+
+  LoadSample _sample(CapacityConfig capacity) {
+    final load = hostProbe.load();
+    return LoadSample(load1: load.load1, memoryUsedPercent: load.memoryUsedPercent, diskFreeGb: _diskFreeGb);
+  }
+
+  /// Logs transitions only (the reason's numbers change every tick; status.json has them).
+  void _setGate(String? reason) {
+    if (reason != null && _gate == null) {
+      log.warn('gate closed: $reason (no new runners until it reopens)');
+    } else if (reason == null && _gate != null) {
+      log.info('gate open again (was: $_gate)');
+    }
+    _gate = reason;
+  }
+
+  Future<void> _measureDisk(DateTime now, {bool force = false}) async {
+    final probe = diskProbe;
+    if (probe == null) return;
+    final last = _diskAt;
+    if (!force && last != null && now.difference(last) < diskProbeInterval) return;
+    _diskAt = now;
+    try {
+      final d = await probe.measure();
+      _diskFreeGb = d?.freeGb;
+      _diskError = null;
+    } on Object catch (e) {
+      _diskFreeGb = null;
+      final msg = 'disk probe failed, the gate ignores disk until it works: $e';
+      if (_diskError != msg) recordError(msg);
+      _diskError = msg;
+    }
+  }
+
+  /// Low disk: removes the leftovers of finished slots: labelled containers, networks and
+  /// volumes (dind data with its images, work dirs, tool caches) of every slot that has no
+  /// runner + dind pair right now. Never touches active slots or unlabelled resources.
+  Future<void> _pruneForDisk() async {
+    final activeIds = {
+      for (final s in _slots.values)
+        if (s.active) s.spec.slotId,
+    };
+    bool finished(Map<String, String> labels) {
+      final id = labels[slotLabel];
+      return id != null && !activeIds.contains(id);
+    }
+
+    try {
+      final containers = [
+        for (final c in await docker.listContainers())
+          if (finished(c.labels)) c.name,
+      ];
+      await docker.removeContainers(containers);
+      final volumes = [
+        for (final v in await docker.listVolumes())
+          if (finished(v.labels)) v.name,
+      ];
+      await docker.removeVolumes(volumes);
+      final networks = [
+        for (final n in await docker.listNetworks())
+          if (finished(n.labels)) n.name,
+      ];
+      await docker.removeNetworks(networks);
+      log.warn(
+        'low disk: pruned ${containers.length} container(s), ${volumes.length} volume(s) and '
+        '${networks.length} network(s) of finished slots',
+      );
+    } on DockerException catch (e) {
+      recordError('disk cleanup: $e');
+    }
   }
 
   /// Runs [tick] until [stop], then deregisters and removes everything. [beforeTick] can e.g.
@@ -215,7 +377,8 @@ class Supervisor {
 
   Future<void> writeStatus() async {
     final c = _config;
-    final cap = hostProbe.capability();
+    final cap = hostProbe.capability().withDisk(_diskFreeGb);
+    final capacity = c?.capacity;
     final totals = c?.slotTotals ?? const <String, int>{};
     final status = AgentStatus(
       hostId: c?.hostId ?? _fallbackHostId,
@@ -229,7 +392,17 @@ class Supervisor {
         for (final e in totals.entries)
           if (e.value > 0) e.key,
       ]..sort(),
-      load: hostProbe.load(),
+      load: hostProbe.load().withDisk(_diskFreeGb),
+      gate: _gate,
+      capacity: capacity == null
+          ? null
+          : CapacityStatus(
+              slotsMode: capacity.slotsMode.name,
+              slotLimit: _slotLimit,
+              activeSlots: _slots.values.where((s) => s.active).length,
+              cpusPerJob: capacity.jobCpus(cap.cpus),
+              memoryMbPerJob: capacity.jobMemoryMb,
+            ),
       slots: totals,
       runners: [
         for (final s in _slots.values)
@@ -337,8 +510,9 @@ class Supervisor {
         await docker.createVolume(v, labels);
       }
       await docker.createVolume(vols.toolCache, {...labels, kindLabel: kindCache});
-      await docker.run(dindSpec(spec));
-      await docker.run(runnerSpec(spec, config.runnerImage, token));
+      final limits = jobLimits(config, hostProbe.capability().cpus);
+      await docker.run(dindSpec(spec, limits: limits));
+      await docker.run(runnerSpec(spec, config.runnerImage, token, limits: limits));
     } on DockerException catch (e) {
       await _teardownSlot(slot, deregister: false);
       _fail(slot, 'docker: $e');
@@ -352,7 +526,15 @@ class Supervisor {
 
   /// `docker:dind` with TLS on tcp/2376 (entrypoint default) plus a unix socket in a per-slot
   /// volume that the runner container exposes as /var/run/docker.sock.
-  static ContainerSpec dindSpec(SlotSpec spec) {
+  /// The per-job budget as container limits (each of runner and dind gets it); null for
+  /// schema 1 configs (unlimited, as before).
+  static JobLimits? jobLimits(AgentConfig config, int cores) {
+    final c = config.capacity;
+    if (c == null) return null;
+    return JobLimits(cpus: c.jobCpus(cores), memoryMb: c.jobMemoryMb);
+  }
+
+  static ContainerSpec dindSpec(SlotSpec spec, {JobLimits? limits}) {
     final vols = SlotVolumes(spec.slotId);
     return ContainerSpec(
       name: spec.dindContainer,
@@ -362,6 +544,7 @@ class Supervisor {
       network: spec.network,
       networkAliases: ['docker'],
       privileged: true,
+      limits: limits,
       env: {'DOCKER_TLS_CERTDIR': '/certs'},
       mounts: [
         VolumeMount(vols.dindData, '/var/lib/docker'),
@@ -375,7 +558,7 @@ class Supervisor {
     );
   }
 
-  static ContainerSpec runnerSpec(SlotSpec spec, String image, String token) {
+  static ContainerSpec runnerSpec(SlotSpec spec, String image, String token, {JobLimits? limits}) {
     final vols = SlotVolumes(spec.slotId);
     return ContainerSpec(
       name: spec.runnerContainer,
@@ -383,6 +566,7 @@ class Supervisor {
       labels: {agentLabel: '1', slotLabel: spec.slotId, 'workpulse.role': 'runner'},
       hostname: spec.runnerContainer,
       network: spec.network,
+      limits: limits,
       env: {
         'RUNNER_URL': 'https://github.com/${spec.repo}',
         'RUNNER_NAME': spec.runnerName,

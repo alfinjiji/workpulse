@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:workpulse_core/workpulse_core.dart' show CapacityConfig;
 
 import 'package:workpulse_runner_agent/workpulse_runner_agent.dart';
 
@@ -9,14 +12,19 @@ wp-agent $agentVersion - keeps ephemeral GitHub Actions runners alive on this ho
 
 Usage: wp_agent [--config PATH] [--status PATH]
        wp_agent --smoke-test [--image IMAGE]
+       wp_agent --probe [--config PATH]
 
   --config  config.json (default: \$WP_AGENT_CONFIG or ~/.config/workpulse-agent/config.json)
   --status  status.json (default: \$WP_AGENT_STATUS or ~/.local/state/workpulse-agent/status.json)
 
   --smoke-test  start one dind + runner pair without GitHub, run hello-world through dind,
-                check there are no host mounts, clean up (image default: workpulse-runner:22.04)
+                check there are no host mounts and the job limits, clean up
+                (image default: workpulse-runner:22.04)
+  --probe       print this host's CPUs, RAM, arch, Docker data-root disk, load and the slot count
+                the capacity rules give (from config.json's capacity block if it has one) as JSON
 
-The runner PAT is read from the WP_RUNNER_PAT environment variable.
+The runner PAT is read from the WP_RUNNER_PAT environment variable. WP_GITHUB_API_URL overrides
+the API base (default https://api.github.com; for GitHub Enterprise Server or local testing).
 SIGTERM / SIGINT deregisters every runner and removes its containers before exiting.''';
 
 Future<void> main(List<String> args) async {
@@ -25,11 +33,14 @@ Future<void> main(List<String> args) async {
   var statusPath =
       Platform.environment['WP_AGENT_STATUS'] ?? '$home/.local/state/workpulse-agent/status.json';
   var smoke = false;
+  var probe = false;
   var image = 'workpulse-runner:22.04';
   for (var i = 0; i < args.length; i++) {
     switch (args[i]) {
       case '--smoke-test':
         smoke = true;
+      case '--probe':
+        probe = true;
       case '--image' when i + 1 < args.length:
         image = args[++i];
       case '--config' when i + 1 < args.length:
@@ -47,6 +58,10 @@ Future<void> main(List<String> args) async {
   }
 
   final log = Log();
+  if (probe) {
+    exitCode = await _probe(configPath);
+    return;
+  }
   if (smoke) {
     exitCode = await smokeTest(docker: CliDocker(), log: log, runnerImage: image);
     return;
@@ -57,7 +72,8 @@ Future<void> main(List<String> args) async {
     github = _NoTokenGitHubApi();
   } else {
     log.addSecret(pat, pinned: true);
-    github = HttpGitHubApi(token: pat);
+    final api = Platform.environment['WP_GITHUB_API_URL'];
+    github = HttpGitHubApi(token: pat, baseUri: api == null || api.isEmpty ? null : Uri.parse(api));
   }
 
   final sup = Supervisor(
@@ -65,6 +81,7 @@ Future<void> main(List<String> args) async {
     docker: CliDocker(),
     statusSink: FileStatusSink(statusPath),
     hostProbe: ProcHostProbe(),
+    diskProbe: DockerDiskProbe(),
     log: log,
   )..fallbackHostId = Platform.localHostname;
   if (pat.isEmpty) sup.recordError('WP_RUNNER_PAT is not set (put it in infra/runners/.env)');
@@ -108,6 +125,34 @@ Future<void> main(List<String> args) async {
     await s.cancel();
   }
   if (github is HttpGitHubApi) github.close();
+}
+
+Future<int> _probe(String configPath) async {
+  var capacity = const CapacityConfig();
+  String source = 'defaults (no config.json)';
+  final file = File(configPath);
+  if (file.existsSync()) {
+    try {
+      final c = AgentConfig.parse(file.readAsStringSync());
+      if (c.capacity != null) {
+        capacity = c.capacity!;
+        source = configPath;
+      } else {
+        source = 'defaults ($configPath is schema 1: fixed slots, no gate, no limits)';
+      }
+    } on ConfigException catch (e) {
+      stderr.writeln('$e (using defaults)');
+      source = 'defaults (invalid config.json)';
+    }
+  }
+  final report = await probeReport(
+    host: ProcHostProbe(),
+    disk: DockerDiskProbe(),
+    capacity: capacity,
+    capacitySource: source,
+  );
+  stdout.writeln(const JsonEncoder.withIndent('  ').convert(report));
+  return 0;
 }
 
 class _NoTokenGitHubApi implements GitHubApi {

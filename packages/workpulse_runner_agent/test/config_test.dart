@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
+import 'package:workpulse_core/workpulse_core.dart' show SlotsMode;
 import 'package:workpulse_runner_agent/workpulse_runner_agent.dart';
 
 Map<String, Object?> base() => {
@@ -72,8 +73,65 @@ void main() {
     expect(c.namePrefix, 'wp-home');
   });
 
+  test('schema 1 keeps fixed slots with no gate or limits; capacity keys there are ignored', () {
+    final c = parse(base()..['capacity'] = {'slotsMode': 'auto'});
+    expect(c.capacity, isNull);
+    expect(c.slotSpecs, hasLength(4));
+  });
+
+  test('schema 2: capacity block parses, missing keys default, unknown keys ignored', () {
+    final c = parse(
+      base()
+        ..['version'] = 2
+        ..['capacity'] = {'slotsMode': 'auto', 'ramPerJobGb': 3, 'somethingNew': 1}
+        ..['alsoUnknown'] = true,
+    );
+    expect(c.capacity!.slotsMode, SlotsMode.auto);
+    expect(c.capacity!.ramPerJobGb, 3);
+    expect(c.capacity!.cpuPerJob, 2);
+    expect(c.capacity!.loadFactor, 0.8);
+
+    final noBlock = parse(base()..['version'] = 2);
+    expect(noBlock.capacity!.slotsMode, SlotsMode.fixed);
+    expect(noBlock.capacity!.slots, isNull);
+
+    final fixed = parse(
+      base()
+        ..['version'] = 2
+        ..['capacity'] = {'slotsMode': 'fixed', 'slots': 2},
+    );
+    expect(fixed.capacity!.slotLimit(cores: 64, ramGb: 256), 2);
+  });
+
+  test('schema 2: bad capacity values are rejected with the key named', () {
+    expect(
+      () => parse(
+        base()
+          ..['version'] = 2
+          ..['capacity'] = {'slotsMode': 'turbo'},
+      ),
+      throwsConfig('capacity.slotsMode'),
+    );
+    expect(
+      () => parse(
+        base()
+          ..['version'] = 2
+          ..['capacity'] = {'cpuPerJob': 0},
+      ),
+      throwsConfig('capacity.cpuPerJob'),
+    );
+    expect(
+      () => parse(
+        base()
+          ..['version'] = 2
+          ..['capacity'] = [],
+      ),
+      throwsConfig('"capacity" must be an object'),
+    );
+  });
+
   test('rejects other schema versions', () {
-    expect(() => parse(base()..['version'] = 2), throwsConfig('unsupported schema "version": 2'));
+    expect(() => parse(base()..['version'] = 3), throwsConfig('unsupported schema "version": 3'));
     expect(() => parse(base()..remove('version')), throwsConfig('unsupported schema'));
     expect(() => parse(base()..['version'] = '1'), throwsConfig('unsupported schema'));
   });
