@@ -662,7 +662,7 @@ abstract final class Seed {
         name: name,
         runNumber: number,
         headBranch: branch,
-        headSha: (id * 7919).toRadixString(16).padLeft(40, 'a'),
+        headSha: ((id * 2654435761) & 0xFFFFFFFF).toRadixString(16).padLeft(8, '0').padRight(40, 'a'),
         event: event,
         actor: 'alfinjiji',
         status: status,
@@ -809,6 +809,7 @@ abstract final class Seed {
       arch: 'x64',
       os: 'linux',
       classes: ['wp-ci', 'wp-deploy'],
+      diskTotalGb: 468,
     );
     HostRunner runner(String repo, String cls, int n, RunnerState state, {String host = 'home'}) =>
         HostRunner(
@@ -832,7 +833,7 @@ abstract final class Seed {
           updatedAt: now,
           startedAt: now.subtract(const Duration(hours: 6)),
           capability: capability,
-          load: const HostLoad(load1: 2.4, cpuPercent: 38, memoryUsedPercent: 61.5),
+          load: const HostLoad(load1: 2.4, cpuPercent: 38, memoryUsedPercent: 61.5, diskFreeGb: 182),
           slots: const {'wp-ci': 2, 'wp-deploy': 1},
           runners: [
             runner('nestofar', 'wp-ci', 1, RunnerState.busy),

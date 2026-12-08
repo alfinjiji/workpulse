@@ -19,7 +19,8 @@ void main() {
   String location(ProviderContainer container) => container.read(routerProvider).state.uri.path;
 
   testWidgets('every sidebar item navigates to its route', (tester) async {
-    final container = await pumpApp(tester);
+    // With the pipelines preview on, so every screen (Deployments too) shows.
+    final container = await pumpApp(tester, overrides: [pipelinesEnabledProvider.overrideWithValue(true)]);
     expect(location(container), AppRoute.board.path);
 
     for (final r in AppRoute.values.where((r) => r.inSidebar)) {

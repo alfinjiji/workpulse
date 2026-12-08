@@ -694,6 +694,7 @@ class HostCapability {
     this.os = '',
     this.classes = const [],
     this.diskFreeGb,
+    this.diskTotalGb,
   });
   final int cpus;
   final int memoryMb;
@@ -706,6 +707,9 @@ class HostCapability {
   /// The runner classes it serves.
   final List<String> classes;
 
+  /// Size of the disk jobs run on; null when the agent doesn't report it.
+  final double? diskTotalGb;
+
   factory HostCapability.fromJson(Map<String, Object?> j) => HostCapability(
     cpus: _int(j['cpus']) ?? 0,
     memoryMb: _int(j['memoryMb']) ?? 0,
@@ -713,6 +717,7 @@ class HostCapability {
     os: _string(j['os']) ?? '',
     classes: [for (final c in _list(j['classes'])) ?_string(c)],
     diskFreeGb: _double(j['diskFreeGb']),
+    diskTotalGb: _double(j['diskTotalGb']),
   );
 }
 
@@ -724,7 +729,7 @@ class HostLoad {
   final double? cpuPercent;
   final double? memoryUsedPercent;
 
-  /// Free GiB on the Docker data root.
+  /// Free GiB on the Docker data root; null when the agent doesn't report it.
   final double? diskFreeGb;
 
   factory HostLoad.fromJson(Map<String, Object?> j) => HostLoad(

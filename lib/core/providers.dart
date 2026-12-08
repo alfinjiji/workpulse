@@ -380,6 +380,19 @@ final pipelineProjectsProvider = StreamProvider<List<PipelineProject>>(
   (ref) => ref.watch(pipelineProjectStoreProvider).watch(),
 );
 
+/// Workflow runs and deployments. On the fake in every mode for now: the
+/// Deployments screen is a preview built on sample data until the GitHub
+/// Actions adapter lands (#47).
+final ciProviderProvider = Provider<CiProvider>(
+  (ref) => FakeCiProvider(latency: ref.watch(demoLatencyProvider)),
+);
+
+/// The runner hosts and their `status.json`. On the fake in every mode for
+/// now, until the agent status reader lands (#50).
+final runnerHostRepoProvider = Provider<RunnerHostRepo>(
+  (ref) => FakeRunnerHostRepo(latency: ref.watch(demoLatencyProvider)),
+);
+
 /// Where SSH session logs go when Settings → Servers → Log sessions is on.
 String sshLogDir() => p.join(
   Platform.environment['XDG_DATA_HOME'] ?? p.join(Platform.environment['HOME'] ?? '', '.local', 'share'),

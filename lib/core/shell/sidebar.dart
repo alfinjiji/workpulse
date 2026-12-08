@@ -13,9 +13,12 @@ import '../../features/terminal/presentation/terminal_controller.dart';
 import '../../features/update/presentation/update_controller.dart';
 import '../../features/update/presentation/update_tile.dart';
 
-/// The screens in the sidebar, in order (Ctrl+1 … Ctrl+9 follow it).
-List<AppRoute> sidebarRoutes(Capabilities caps) =>
-    AppRoute.values.where((r) => r.inSidebar && (!r.needsDocker || caps.hasDocker)).toList();
+/// The screens in the sidebar, in order. Ctrl+1 … Ctrl+9 follow this list,
+/// so a hidden screen (no Docker, pipelines preview off) shifts the numbers
+/// of the ones after it and the tooltips always match the keys.
+List<AppRoute> sidebarRoutes(Capabilities caps, {bool pipelines = false}) => AppRoute.values
+    .where((r) => r.inSidebar && (!r.needsDocker || caps.hasDocker) && (!r.needsPipelines || pipelines))
+    .toList();
 
 /// Left navigation: brand, screens, projects, update card, resource meter
 /// and the signed-in account.
@@ -32,7 +35,7 @@ class Sidebar extends ConsumerWidget {
     final openTabs = ref.watch(terminalTabsProvider).tabs.length;
     final release = ref.watch(latestReleaseProvider).value;
 
-    final items = sidebarRoutes(caps);
+    final items = sidebarRoutes(caps, pipelines: ref.watch(pipelinesEnabledProvider));
 
     return Container(
       width: 232,
