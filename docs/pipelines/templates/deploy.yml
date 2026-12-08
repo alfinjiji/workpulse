@@ -1,0 +1,71 @@
+# WorkPulse deploy contract: .github/workflows/deploy.yml
+#
+# Copy this file to .github/workflows/deploy.yml in a selected repo, together
+# with .workpulse/deploy.yml (see workpulse-deploy.yml next to this file).
+# Contract: docs/pipelines/deploy-contract.md in alfinjiji/workpulse.
+#
+# - Runs on the runner host pool when the repo variable RUNS_ON_DEPLOY is set,
+#   e.g. gh variable set RUNS_ON_DEPLOY -b '["self-hosted","workpulse","wp-deploy"]'
+#   and on GitHub-hosted ubuntu-24.04 when it isn't (overflow / rollback).
+# - The job uses a GitHub Environment, so every run is recorded as a GitHub
+#   Deployment, and the Environment's secrets are available to it.
+# - One deploy per environment at a time; a second dispatch waits.
+# - Dispatch it by hand / from WorkPulse, or call it from another workflow.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy to
+        type: choice
+        options: [staging, prod]
+        default: staging
+      ref:
+        description: Branch, tag or SHA to deploy
+        type: string
+        default: main
+  # Lets another workflow (e.g. deploy on push to main) reuse this one:
+  #   deploy:
+  #     needs: test
+  #     uses: ./.github/workflows/deploy.yml
+  #     with: { environment: prod, ref: '${{ github.sha }}' }
+  #     secrets: inherit
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      ref:
+        type: string
+        default: main
+
+# GitHub records the Deployment itself (environment:), so read access is
+# enough, and a caller with the default read-only token can reuse this.
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ${{ fromJSON(vars.RUNS_ON_DEPLOY || '"ubuntu-24.04"') }}
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      # Keep this command identical to `command` in .workpulse/deploy.yml, so
+      # the WorkPulse laptop fallback runs exactly the same thing.
+      - name: Deploy
+        env:
+          DEPLOY_ENV: ${{ inputs.environment }}
+          DEPLOY_REF: ${{ inputs.ref }}
+          # One line per name in `env:` of .workpulse/deploy.yml, read from
+          # the GitHub Environment's secrets. Examples:
+          # DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          # SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: make deploy ENV="$DEPLOY_ENV"
