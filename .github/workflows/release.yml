@@ -26,7 +26,9 @@ concurrency:
 jobs:
   package:
     # 22.04's older glibc keeps the .deb installable on Ubuntu 22.04 and newer.
-    runs-on: ubuntu-22.04
+    # RUNS_ON_RELEASE (e.g. ["self-hosted","workpulse","wp-deploy"]) moves it to
+    # the runner host pool, whose image is also Ubuntu 22.04.
+    runs-on: ${{ fromJSON(vars.RUNS_ON_RELEASE || '"ubuntu-22.04"') }}
     steps:
       - uses: actions/checkout@v4
         with:
