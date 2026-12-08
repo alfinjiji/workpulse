@@ -1,0 +1,185 @@
+import 'dart:convert';
+
+/// Thrown when config.json is missing, malformed or fails validation.
+class ConfigException implements Exception {
+  ConfigException(this.message);
+  final String message;
+  @override
+  String toString() => 'config.json: $message';
+}
+
+/// The only config.json schema this agent understands.
+const supportedConfigSchema = 1;
+
+final _classPattern = RegExp(r'^wp-[a-z0-9-]+$');
+final _repoPattern = RegExp(r'^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$');
+final _idPattern = RegExp(r'^[a-z0-9][a-z0-9-]*$');
+
+/// GitHub limits runner names to 64 characters.
+const maxRunnerNameLength = 64;
+
+/// Hard cap per class and repo so a typo cannot start hundreds of privileged dind daemons.
+const maxSlotsPerClass = 16;
+
+/// One repo and how many runner slots of each class it gets.
+class RepoConfig {
+  RepoConfig({required this.repo, required this.slots});
+  final String repo;
+  final Map<String, int> slots;
+
+  String get owner => repo.split('/').first;
+  String get name => repo.split('/').last;
+}
+
+/// A single runner slot: one runner container plus its own dind daemon.
+class SlotSpec {
+  SlotSpec({required this.repo, required this.cls, required this.n, required this.namePrefix});
+  final String repo;
+  final String cls;
+  final int n;
+  final String namePrefix;
+
+  String get repoName => repo.split('/').last;
+
+  /// `<repoName>-<class>-<n>`; used in container, volume and network names.
+  String get slotId => '$repoName-$cls-$n';
+
+  /// Name the runner registers with on GitHub.
+  String get runnerName => '$namePrefix-$slotId';
+  String get runnerContainer => 'runner-$slotId';
+  String get dindContainer => 'dind-$slotId';
+  String get network => 'wp-net-$slotId';
+
+  /// Labels passed to `config.sh --labels`. GitHub always adds `self-hosted`, `linux` and `x64`
+  /// itself, so the effective label set is `self-hosted,linux,x64,workpulse,<class>`.
+  String get customLabels => 'workpulse,$cls';
+  List<String> get effectiveLabels => ['self-hosted', 'linux', 'x64', 'workpulse', cls];
+}
+
+/// Parsed `~/.config/workpulse-agent/config.json` (schema v1).
+class AgentConfig {
+  AgentConfig({
+    required this.configVersion,
+    required this.hostId,
+    required this.hostName,
+    required this.runnerImage,
+    required this.namePrefix,
+    required this.repos,
+  });
+
+  final int configVersion;
+  final String hostId;
+  final String hostName;
+  final String runnerImage;
+  final String namePrefix;
+  final List<RepoConfig> repos;
+
+  /// Every slot, in config order (repo, then class, then n from 1).
+  List<SlotSpec> get slotSpecs => [
+    for (final r in repos)
+      for (final e in r.slots.entries)
+        for (var n = 1; n <= e.value; n++) SlotSpec(repo: r.repo, cls: e.key, n: n, namePrefix: namePrefix),
+  ];
+
+  /// Class -> total configured slots on this host (summed across repos).
+  Map<String, int> get slotTotals {
+    final out = <String, int>{};
+    for (final r in repos) {
+      for (final e in r.slots.entries) {
+        out[e.key] = (out[e.key] ?? 0) + e.value;
+      }
+    }
+    return out;
+  }
+
+  static AgentConfig parse(String source) {
+    final Object? raw;
+    try {
+      raw = jsonDecode(source);
+    } on FormatException catch (e) {
+      throw ConfigException('not valid JSON (${e.message})');
+    }
+    if (raw is! Map<String, Object?>) throw ConfigException('top level must be an object');
+
+    final version = raw['version'];
+    if (version != supportedConfigSchema) {
+      throw ConfigException(
+        'unsupported schema "version": ${jsonEncode(version)} (this agent understands $supportedConfigSchema)',
+      );
+    }
+    final configVersion = raw['configVersion'];
+    if (configVersion is! int || configVersion < 0) {
+      throw ConfigException('"configVersion" must be a non-negative integer');
+    }
+    final hostId = _string(raw, 'hostId');
+    if (!_idPattern.hasMatch(hostId)) {
+      throw ConfigException('"hostId" must match ${_idPattern.pattern}');
+    }
+    final hostName = raw['hostName'] is String ? raw['hostName']! as String : hostId;
+    final runnerImage = raw['runnerImage'] is String && (raw['runnerImage']! as String).isNotEmpty
+        ? raw['runnerImage']! as String
+        : 'workpulse-runner:22.04';
+    final namePrefix = raw['namePrefix'] is String ? raw['namePrefix']! as String : 'wp-$hostId';
+    if (!_idPattern.hasMatch(namePrefix)) {
+      throw ConfigException('"namePrefix" must match ${_idPattern.pattern}');
+    }
+
+    final reposRaw = raw['repos'];
+    if (reposRaw is! List<Object?>) throw ConfigException('"repos" must be a list');
+    final repos = <RepoConfig>[];
+    final seenNames = <String, String>{};
+    for (final (i, r) in reposRaw.indexed) {
+      if (r is! Map<String, Object?>) throw ConfigException('repos[$i] must be an object');
+      final repo = r['repo'];
+      if (repo is! String || !_repoPattern.hasMatch(repo)) {
+        throw ConfigException('repos[$i].repo must be "owner/name", got ${jsonEncode(repo)}');
+      }
+      final name = repo.split('/').last.toLowerCase();
+      if (seenNames.containsKey(name)) {
+        throw ConfigException(
+          'repos[$i]: "$repo" and "${seenNames[name]}" share the repo name "$name"; slot ids would collide',
+        );
+      }
+      seenNames[name] = repo;
+      final slotsRaw = r['slots'];
+      if (slotsRaw is! Map<String, Object?>) throw ConfigException('repos[$i].slots must be an object');
+      final slots = <String, int>{};
+      for (final e in slotsRaw.entries) {
+        if (!_classPattern.hasMatch(e.key)) {
+          throw ConfigException(
+            'repos[$i].slots: class "${e.key}" must match ${_classPattern.pattern} (e.g. "wp-ci")',
+          );
+        }
+        final v = e.value;
+        if (v is! int || v < 0 || v > maxSlotsPerClass) {
+          throw ConfigException('repos[$i].slots["${e.key}"] must be an integer 0..$maxSlotsPerClass');
+        }
+        slots[e.key] = v;
+      }
+      repos.add(RepoConfig(repo: repo, slots: slots));
+    }
+
+    final config = AgentConfig(
+      configVersion: configVersion,
+      hostId: hostId,
+      hostName: hostName,
+      runnerImage: runnerImage,
+      namePrefix: namePrefix,
+      repos: repos,
+    );
+    for (final s in config.slotSpecs) {
+      if (s.runnerName.length > maxRunnerNameLength) {
+        throw ConfigException(
+          'runner name "${s.runnerName}" is longer than $maxRunnerNameLength characters; use a shorter namePrefix',
+        );
+      }
+    }
+    return config;
+  }
+
+  static String _string(Map<String, Object?> m, String key) {
+    final v = m[key];
+    if (v is! String || v.isEmpty) throw ConfigException('"$key" must be a non-empty string');
+    return v;
+  }
+}

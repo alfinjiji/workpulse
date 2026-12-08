@@ -1,0 +1,14 @@
+name: workpulse_runner_agent
+description: wp-agent, the runner host agent that keeps ephemeral GitHub Actions runners alive on a WorkPulse runner host.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+executables:
+  wp_agent:
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.6

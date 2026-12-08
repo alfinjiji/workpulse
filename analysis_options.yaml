@@ -9,6 +9,8 @@ analyzer:
     - "**/*.g.dart"
     - build/**
     - linux/**
+    # Standalone CLI with its own deps and options: `cd packages/workpulse_runner_agent && dart analyze`.
+    - packages/workpulse_runner_agent/**
 # Widgets talk to providers only; presentation/ must never import a data/
 # adapter. Enforced by test/architecture_test.dart.
 

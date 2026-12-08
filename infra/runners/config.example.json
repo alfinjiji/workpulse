@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "configVersion": 1,
+  "hostId": "home",
+  "hostName": "Home server",
+  "runnerImage": "workpulse-runner:22.04",
+  "namePrefix": "wp-home",
+  "repos": [
+    { "repo": "alfinjiji/nestofar-be", "slots": { "wp-ci": 1, "wp-deploy": 1 } },
+    { "repo": "alfinjiji/nestofar-fe", "slots": { "wp-ci": 1 } }
+  ]
+}
