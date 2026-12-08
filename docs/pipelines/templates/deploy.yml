@@ -10,6 +10,7 @@
 # - The job uses a GitHub Environment, so every run is recorded as a GitHub
 #   Deployment, and the Environment's secrets are available to it.
 # - One deploy per environment at a time; a second dispatch waits.
+# - Dispatch it by hand / from WorkPulse, or call it from another workflow.
 name: Deploy
 
 on:
@@ -24,19 +25,32 @@ on:
         description: Branch, tag or SHA to deploy
         type: string
         default: main
+  # Lets another workflow (e.g. deploy on push to main) reuse this one:
+  #   deploy:
+  #     needs: test
+  #     uses: ./.github/workflows/deploy.yml
+  #     with: { environment: prod, ref: '${{ github.sha }}' }
+  #     secrets: inherit
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      ref:
+        type: string
+        default: main
 
 permissions:
   contents: read
   deployments: write
 
-concurrency:
-  group: deploy-${{ inputs.environment }}
-  cancel-in-progress: false
-
 jobs:
   deploy:
     runs-on: ${{ fromJSON(vars.RUNS_ON_DEPLOY || '"ubuntu-24.04"') }}
     environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

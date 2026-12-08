@@ -47,7 +47,10 @@ Deployment. WorkPulse reads those back.
   they come from the Environment's secrets. On the laptop, WorkPulse injects
   the vault entries bound to each name for the chosen environment.
 - **One deploy at a time per environment.** The template sets
-  `concurrency: deploy-<environment>` and does not cancel a running deploy.
+  job-level `concurrency: deploy-<environment>` and does not cancel a running
+  deploy. It also has `workflow_call`, so a push-to-main job can reuse it
+  (`uses: ./.github/workflows/deploy.yml`, `secrets: inherit`) instead of
+  keeping a second deploy path.
 - **Runner placement**: `runs-on: ${{ fromJSON(vars.RUNS_ON_DEPLOY || '"ubuntu-24.04"') }}`.
   With `RUNS_ON_DEPLOY` set to `["self-hosted","workpulse","wp-deploy"]` the
   job goes to a runner host, where `wp-deploy` runs ahead of `wp-ci`. Delete
