@@ -40,9 +40,10 @@ on:
         type: string
         default: main
 
+# GitHub records the Deployment itself (environment:), so read access is
+# enough, and a caller with the default read-only token can reuse this.
 permissions:
   contents: read
-  deployments: write
 
 jobs:
   deploy:
