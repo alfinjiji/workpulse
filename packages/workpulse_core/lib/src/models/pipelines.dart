@@ -532,6 +532,7 @@ class PipelineProject {
   const PipelineProject({
     required this.projectId,
     required this.repo,
+    this.enabled = false,
     this.provider = CiProviderKind.githubActions,
     this.hostMode = HostMode.pool,
     this.hostLabels = const ['wp-ci', 'wp-deploy'],
@@ -545,6 +546,9 @@ class PipelineProject {
 
   /// The repo whose workflows run (a combined project has one per repo).
   final RepoRef repo;
+
+  /// Opted into pipelines (Settings → Pipelines). Off until the user turns it on.
+  final bool enabled;
   final CiProviderKind provider;
   final HostMode hostMode;
 
@@ -559,6 +563,7 @@ class PipelineProject {
   final OverflowPolicy overflow;
 
   PipelineProject copyWith({
+    bool? enabled,
     CiProviderKind? provider,
     HostMode? hostMode,
     List<String>? hostLabels,
@@ -568,6 +573,7 @@ class PipelineProject {
   }) => PipelineProject(
     projectId: projectId,
     repo: repo,
+    enabled: enabled ?? this.enabled,
     provider: provider ?? this.provider,
     hostMode: hostMode ?? this.hostMode,
     hostLabels: hostLabels ?? this.hostLabels,
@@ -579,6 +585,7 @@ class PipelineProject {
   Map<String, Object?> toJson() => {
     'projectId': projectId,
     'repo': repo.fullName,
+    'enabled': enabled,
     'provider': provider.name,
     'hostMode': hostMode.name,
     'hostLabels': hostLabels,
@@ -590,6 +597,7 @@ class PipelineProject {
   factory PipelineProject.fromJson(Map<String, Object?> j) => PipelineProject(
     projectId: _requiredString(j, 'projectId'),
     repo: RepoRef.parse(_string(j['repo'])) ?? (throw FormatException('Missing or invalid "repo"', j)),
+    enabled: j['enabled'] == true,
     provider: CiProviderKind.parse(j['provider']),
     hostMode: HostMode.parse(j['hostMode']),
     hostLabels: [for (final l in _list(j['hostLabels'])) ?_string(l)],

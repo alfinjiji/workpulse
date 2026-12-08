@@ -1,7 +1,11 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart' show Variable, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:workpulse/core/db/database.dart';
 import 'package:workpulse/core/sync/db_outbox_store.dart';
+import 'package:workpulse/features/deployments/data/db_pipeline_project_store.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 void main() {
@@ -59,5 +63,68 @@ void main() {
     expect(all[1].payload['statusOptionId'], 'done');
     await store.remove('a');
     expect((await store.all()).map((o) => o.id), ['b']);
+  });
+
+  group('pipeline_projects', () {
+    test('a v7 database gains the table on upgrade and keeps its data', () async {
+      final dir = await Directory.systemTemp.createTemp('wp-db-');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/workpulse.sqlite');
+      // The same file is opened twice on purpose (once as v7, then upgraded).
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      addTearDown(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = false);
+
+      // Build what a v7 install has on disk: everything but pipeline_projects.
+      final v7 = AppDatabase(NativeDatabase(file));
+      await v7.setSetting('theme', 'dark');
+      await v7.customStatement('DROP TABLE pipeline_projects');
+      await v7.customStatement('PRAGMA user_version = 7');
+      await v7.close();
+
+      final db = AppDatabase(NativeDatabase(file));
+      addTearDown(db.close);
+      expect(await db.getSetting('theme'), 'dark');
+      final version = await db.customSelect('PRAGMA user_version').getSingle();
+      expect(version.data.values.single, 8);
+      final store = DbPipelineProjectStore(db);
+      expect(await store.watch().first, isEmpty);
+
+      // Defaults use the core model's names.
+      await db.customInsert(
+        'INSERT INTO pipeline_projects (project_id, repo, created_at) VALUES (?, ?, ?)',
+        variables: [const Variable('amip'), const Variable('alfinjiji/amip'), Variable(DateTime.utc(2026))],
+        updates: {db.pipelineProjects},
+      );
+      final p = (await store.watch().first).single;
+      expect(p.enabled, isFalse);
+      expect(p.provider, CiProviderKind.githubActions);
+      expect(p.hostMode, HostMode.pool);
+      expect(p.hostLabels, const PipelineProject(projectId: 'x', repo: RepoRef('a', 'x')).hostLabels);
+      expect(p.pinnedHostIds, isEmpty);
+      expect(p.maxParallel, 1);
+      expect(p.overflow, const OverflowPolicy.never());
+    });
+
+    test('store round-trips, replaces and deletes', () async {
+      var now = DateTime.utc(2026, 12, 1);
+      final store = DbPipelineProjectStore(db, clock: () => now);
+      for (final p in Seed.pipelineProjects) {
+        expect(await store.save(p), isA<Ok<Object?, AppFailure>>());
+        now = now.add(const Duration(minutes: 1));
+      }
+      final saved = await store.watch().first;
+      expect([for (final p in saved) p.toJson()], [for (final p in Seed.pipelineProjects) p.toJson()]);
+
+      final first = Seed.pipelineProjects.first;
+      await store.save(first.copyWith(enabled: false));
+      final after = await store.watch().first;
+      expect(after.first.projectId, first.projectId, reason: 'replacing keeps created_at (and the order)');
+      expect(after.first.enabled, isFalse);
+
+      expect(await store.save(first.copyWith(maxParallel: 0)), isA<Err<Object?, AppFailure>>());
+      expect(await store.delete(first.projectId), isA<Ok<Object?, AppFailure>>());
+      expect(await store.delete(first.projectId), isA<Err<Object?, AppFailure>>());
+      expect((await store.watch().first).map((p) => p.projectId), isNot(contains(first.projectId)));
+    });
   });
 }

@@ -17,6 +17,7 @@ class Project {
     this.localPath,
     this.composeFile,
     this.appUrl,
+    this.isPrivate,
   });
 
   /// Stable id (the repo name): keys the vault tab, compose project, … It
@@ -36,6 +37,13 @@ class Project {
   final String? localPath;
   final String? composeFile;
   final Uri? appUrl;
+
+  /// The repo's visibility on GitHub; null when unknown (linked before
+  /// WorkPulse recorded it).
+  final bool? isPrivate;
+
+  /// Known to be public (self-hosted runners must never serve it).
+  bool get isPublic => isPrivate == false;
 
   bool get hasLocalStack => localPath != null && composeFile != null;
 
@@ -67,6 +75,7 @@ class Project {
     localPath: localPath,
     composeFile: composeFile,
     appUrl: appUrl,
+    isPrivate: isPrivate,
   );
 
   Project withLocal({required String localPath, required String composeFile}) => Project(
@@ -79,6 +88,7 @@ class Project {
     localPath: localPath,
     composeFile: composeFile,
     appUrl: appUrl,
+    isPrivate: isPrivate,
   );
 
   @override

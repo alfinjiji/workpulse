@@ -10,6 +10,7 @@ class LinkedRepo {
     this.boardTitle,
     this.alias,
     this.group,
+    this.isPrivate,
   });
   final String owner;
   final String name;
@@ -17,6 +18,10 @@ class LinkedRepo {
   final String? boardTitle;
   final String? alias;
   final String? group;
+
+  /// GitHub visibility, recorded when linked; null for links made before
+  /// WorkPulse kept it.
+  final bool? isPrivate;
 
   String get fullName => '$owner/$name';
 
@@ -27,6 +32,7 @@ class LinkedRepo {
     repo: RepoRef(owner, name),
     boardId: boardId,
     boardTitle: boardTitle,
+    isPrivate: isPrivate,
   );
 
   LinkedRepo copyWith({
@@ -41,6 +47,7 @@ class LinkedRepo {
     boardTitle: boardTitle ?? this.boardTitle,
     alias: alias == null ? this.alias : alias(),
     group: group == null ? this.group : group(),
+    isPrivate: isPrivate,
   );
 
   Map<String, Object?> toJson() => {
@@ -50,6 +57,7 @@ class LinkedRepo {
     'boardTitle': boardTitle,
     if (alias != null) 'alias': alias,
     if (group != null) 'group': group,
+    if (isPrivate != null) 'private': isPrivate,
   };
 
   static LinkedRepo? fromJson(Object? j) {
@@ -61,6 +69,7 @@ class LinkedRepo {
       boardTitle: j['boardTitle'] is String ? j['boardTitle'] as String : null,
       alias: j['alias'] is String ? j['alias'] as String : null,
       group: j['group'] is String ? j['group'] as String : null,
+      isPrivate: j['private'] is bool ? j['private'] as bool : null,
     );
   }
 }
@@ -75,9 +84,10 @@ class BoardChoice {
 }
 
 class RepoChoice {
-  const RepoChoice({required this.owner, required this.name, required this.boards});
+  const RepoChoice({required this.owner, required this.name, required this.boards, this.isPrivate});
   final String owner;
   final String name;
   final List<BoardChoice> boards;
+  final bool? isPrivate;
   String get fullName => '$owner/$name';
 }

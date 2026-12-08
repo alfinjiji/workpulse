@@ -3020,6 +3020,555 @@ class NotificationRowsCompanion extends UpdateCompanion<NotificationRow> {
   }
 }
 
+class $PipelineProjectsTable extends PipelineProjects
+    with TableInfo<$PipelineProjectsTable, PipelineProjectRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PipelineProjectsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _projectIdMeta = const VerificationMeta('projectId');
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+    'project_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _repoMeta = const VerificationMeta('repo');
+  @override
+  late final GeneratedColumn<String> repo = GeneratedColumn<String>(
+    'repo',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _enabledMeta = const VerificationMeta('enabled');
+  @override
+  late final GeneratedColumn<bool> enabled = GeneratedColumn<bool>(
+    'enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("enabled" IN (0, 1))'),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _providerMeta = const VerificationMeta('provider');
+  @override
+  late final GeneratedColumn<String> provider = GeneratedColumn<String>(
+    'provider',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('githubActions'),
+  );
+  static const VerificationMeta _hostModeMeta = const VerificationMeta('hostMode');
+  @override
+  late final GeneratedColumn<String> hostMode = GeneratedColumn<String>(
+    'host_mode',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pool'),
+  );
+  static const VerificationMeta _hostLabelsMeta = const VerificationMeta('hostLabels');
+  @override
+  late final GeneratedColumn<String> hostLabels = GeneratedColumn<String>(
+    'host_labels',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('["wp-ci","wp-deploy"]'),
+  );
+  static const VerificationMeta _pinnedHostIdsMeta = const VerificationMeta('pinnedHostIds');
+  @override
+  late final GeneratedColumn<String> pinnedHostIds = GeneratedColumn<String>(
+    'pinned_host_ids',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _maxParallelMeta = const VerificationMeta('maxParallel');
+  @override
+  late final GeneratedColumn<int> maxParallel = GeneratedColumn<int>(
+    'max_parallel',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _overflowJsonMeta = const VerificationMeta('overflowJson');
+  @override
+  late final GeneratedColumn<String> overflowJson = GeneratedColumn<String>(
+    'overflow_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{"kind":"never"}'),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta('createdAt');
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    projectId,
+    repo,
+    enabled,
+    provider,
+    hostMode,
+    hostLabels,
+    pinnedHostIds,
+    maxParallel,
+    overflowJson,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'pipeline_projects';
+  @override
+  VerificationContext validateIntegrity(Insertable<PipelineProjectRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('project_id')) {
+      context.handle(_projectIdMeta, projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta));
+    } else if (isInserting) {
+      context.missing(_projectIdMeta);
+    }
+    if (data.containsKey('repo')) {
+      context.handle(_repoMeta, repo.isAcceptableOrUnknown(data['repo']!, _repoMeta));
+    } else if (isInserting) {
+      context.missing(_repoMeta);
+    }
+    if (data.containsKey('enabled')) {
+      context.handle(_enabledMeta, enabled.isAcceptableOrUnknown(data['enabled']!, _enabledMeta));
+    }
+    if (data.containsKey('provider')) {
+      context.handle(_providerMeta, provider.isAcceptableOrUnknown(data['provider']!, _providerMeta));
+    }
+    if (data.containsKey('host_mode')) {
+      context.handle(_hostModeMeta, hostMode.isAcceptableOrUnknown(data['host_mode']!, _hostModeMeta));
+    }
+    if (data.containsKey('host_labels')) {
+      context.handle(
+        _hostLabelsMeta,
+        hostLabels.isAcceptableOrUnknown(data['host_labels']!, _hostLabelsMeta),
+      );
+    }
+    if (data.containsKey('pinned_host_ids')) {
+      context.handle(
+        _pinnedHostIdsMeta,
+        pinnedHostIds.isAcceptableOrUnknown(data['pinned_host_ids']!, _pinnedHostIdsMeta),
+      );
+    }
+    if (data.containsKey('max_parallel')) {
+      context.handle(
+        _maxParallelMeta,
+        maxParallel.isAcceptableOrUnknown(data['max_parallel']!, _maxParallelMeta),
+      );
+    }
+    if (data.containsKey('overflow_json')) {
+      context.handle(
+        _overflowJsonMeta,
+        overflowJson.isAcceptableOrUnknown(data['overflow_json']!, _overflowJsonMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(_createdAtMeta, createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {projectId};
+  @override
+  PipelineProjectRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PipelineProjectRow(
+      projectId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}project_id'],
+      )!,
+      repo: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}repo'])!,
+      enabled: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}enabled'])!,
+      provider: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}provider'])!,
+      hostMode: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}host_mode'])!,
+      hostLabels: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}host_labels'],
+      )!,
+      pinnedHostIds: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pinned_host_ids'],
+      )!,
+      maxParallel: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}max_parallel'],
+      ),
+      overflowJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}overflow_json'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $PipelineProjectsTable createAlias(String alias) {
+    return $PipelineProjectsTable(attachedDatabase, alias);
+  }
+}
+
+class PipelineProjectRow extends DataClass implements Insertable<PipelineProjectRow> {
+  final String projectId;
+
+  /// `owner/name` of the repo whose workflows run.
+  final String repo;
+  final bool enabled;
+  final String provider;
+  final String hostMode;
+  final String hostLabels;
+  final String pinnedHostIds;
+
+  /// Null reads as the model's default (1).
+  final int? maxParallel;
+  final String overflowJson;
+  final DateTime createdAt;
+  const PipelineProjectRow({
+    required this.projectId,
+    required this.repo,
+    required this.enabled,
+    required this.provider,
+    required this.hostMode,
+    required this.hostLabels,
+    required this.pinnedHostIds,
+    this.maxParallel,
+    required this.overflowJson,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['project_id'] = Variable<String>(projectId);
+    map['repo'] = Variable<String>(repo);
+    map['enabled'] = Variable<bool>(enabled);
+    map['provider'] = Variable<String>(provider);
+    map['host_mode'] = Variable<String>(hostMode);
+    map['host_labels'] = Variable<String>(hostLabels);
+    map['pinned_host_ids'] = Variable<String>(pinnedHostIds);
+    if (!nullToAbsent || maxParallel != null) {
+      map['max_parallel'] = Variable<int>(maxParallel);
+    }
+    map['overflow_json'] = Variable<String>(overflowJson);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  PipelineProjectsCompanion toCompanion(bool nullToAbsent) {
+    return PipelineProjectsCompanion(
+      projectId: Value(projectId),
+      repo: Value(repo),
+      enabled: Value(enabled),
+      provider: Value(provider),
+      hostMode: Value(hostMode),
+      hostLabels: Value(hostLabels),
+      pinnedHostIds: Value(pinnedHostIds),
+      maxParallel: maxParallel == null && nullToAbsent ? const Value.absent() : Value(maxParallel),
+      overflowJson: Value(overflowJson),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory PipelineProjectRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PipelineProjectRow(
+      projectId: serializer.fromJson<String>(json['projectId']),
+      repo: serializer.fromJson<String>(json['repo']),
+      enabled: serializer.fromJson<bool>(json['enabled']),
+      provider: serializer.fromJson<String>(json['provider']),
+      hostMode: serializer.fromJson<String>(json['hostMode']),
+      hostLabels: serializer.fromJson<String>(json['hostLabels']),
+      pinnedHostIds: serializer.fromJson<String>(json['pinnedHostIds']),
+      maxParallel: serializer.fromJson<int?>(json['maxParallel']),
+      overflowJson: serializer.fromJson<String>(json['overflowJson']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'projectId': serializer.toJson<String>(projectId),
+      'repo': serializer.toJson<String>(repo),
+      'enabled': serializer.toJson<bool>(enabled),
+      'provider': serializer.toJson<String>(provider),
+      'hostMode': serializer.toJson<String>(hostMode),
+      'hostLabels': serializer.toJson<String>(hostLabels),
+      'pinnedHostIds': serializer.toJson<String>(pinnedHostIds),
+      'maxParallel': serializer.toJson<int?>(maxParallel),
+      'overflowJson': serializer.toJson<String>(overflowJson),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  PipelineProjectRow copyWith({
+    String? projectId,
+    String? repo,
+    bool? enabled,
+    String? provider,
+    String? hostMode,
+    String? hostLabels,
+    String? pinnedHostIds,
+    Value<int?> maxParallel = const Value.absent(),
+    String? overflowJson,
+    DateTime? createdAt,
+  }) => PipelineProjectRow(
+    projectId: projectId ?? this.projectId,
+    repo: repo ?? this.repo,
+    enabled: enabled ?? this.enabled,
+    provider: provider ?? this.provider,
+    hostMode: hostMode ?? this.hostMode,
+    hostLabels: hostLabels ?? this.hostLabels,
+    pinnedHostIds: pinnedHostIds ?? this.pinnedHostIds,
+    maxParallel: maxParallel.present ? maxParallel.value : this.maxParallel,
+    overflowJson: overflowJson ?? this.overflowJson,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  PipelineProjectRow copyWithCompanion(PipelineProjectsCompanion data) {
+    return PipelineProjectRow(
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      repo: data.repo.present ? data.repo.value : this.repo,
+      enabled: data.enabled.present ? data.enabled.value : this.enabled,
+      provider: data.provider.present ? data.provider.value : this.provider,
+      hostMode: data.hostMode.present ? data.hostMode.value : this.hostMode,
+      hostLabels: data.hostLabels.present ? data.hostLabels.value : this.hostLabels,
+      pinnedHostIds: data.pinnedHostIds.present ? data.pinnedHostIds.value : this.pinnedHostIds,
+      maxParallel: data.maxParallel.present ? data.maxParallel.value : this.maxParallel,
+      overflowJson: data.overflowJson.present ? data.overflowJson.value : this.overflowJson,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PipelineProjectRow(')
+          ..write('projectId: $projectId, ')
+          ..write('repo: $repo, ')
+          ..write('enabled: $enabled, ')
+          ..write('provider: $provider, ')
+          ..write('hostMode: $hostMode, ')
+          ..write('hostLabels: $hostLabels, ')
+          ..write('pinnedHostIds: $pinnedHostIds, ')
+          ..write('maxParallel: $maxParallel, ')
+          ..write('overflowJson: $overflowJson, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    projectId,
+    repo,
+    enabled,
+    provider,
+    hostMode,
+    hostLabels,
+    pinnedHostIds,
+    maxParallel,
+    overflowJson,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PipelineProjectRow &&
+          other.projectId == this.projectId &&
+          other.repo == this.repo &&
+          other.enabled == this.enabled &&
+          other.provider == this.provider &&
+          other.hostMode == this.hostMode &&
+          other.hostLabels == this.hostLabels &&
+          other.pinnedHostIds == this.pinnedHostIds &&
+          other.maxParallel == this.maxParallel &&
+          other.overflowJson == this.overflowJson &&
+          other.createdAt == this.createdAt);
+}
+
+class PipelineProjectsCompanion extends UpdateCompanion<PipelineProjectRow> {
+  final Value<String> projectId;
+  final Value<String> repo;
+  final Value<bool> enabled;
+  final Value<String> provider;
+  final Value<String> hostMode;
+  final Value<String> hostLabels;
+  final Value<String> pinnedHostIds;
+  final Value<int?> maxParallel;
+  final Value<String> overflowJson;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const PipelineProjectsCompanion({
+    this.projectId = const Value.absent(),
+    this.repo = const Value.absent(),
+    this.enabled = const Value.absent(),
+    this.provider = const Value.absent(),
+    this.hostMode = const Value.absent(),
+    this.hostLabels = const Value.absent(),
+    this.pinnedHostIds = const Value.absent(),
+    this.maxParallel = const Value.absent(),
+    this.overflowJson = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  PipelineProjectsCompanion.insert({
+    required String projectId,
+    required String repo,
+    this.enabled = const Value.absent(),
+    this.provider = const Value.absent(),
+    this.hostMode = const Value.absent(),
+    this.hostLabels = const Value.absent(),
+    this.pinnedHostIds = const Value.absent(),
+    this.maxParallel = const Value.absent(),
+    this.overflowJson = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : projectId = Value(projectId),
+       repo = Value(repo),
+       createdAt = Value(createdAt);
+  static Insertable<PipelineProjectRow> custom({
+    Expression<String>? projectId,
+    Expression<String>? repo,
+    Expression<bool>? enabled,
+    Expression<String>? provider,
+    Expression<String>? hostMode,
+    Expression<String>? hostLabels,
+    Expression<String>? pinnedHostIds,
+    Expression<int>? maxParallel,
+    Expression<String>? overflowJson,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (projectId != null) 'project_id': projectId,
+      if (repo != null) 'repo': repo,
+      if (enabled != null) 'enabled': enabled,
+      if (provider != null) 'provider': provider,
+      if (hostMode != null) 'host_mode': hostMode,
+      if (hostLabels != null) 'host_labels': hostLabels,
+      if (pinnedHostIds != null) 'pinned_host_ids': pinnedHostIds,
+      if (maxParallel != null) 'max_parallel': maxParallel,
+      if (overflowJson != null) 'overflow_json': overflowJson,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  PipelineProjectsCompanion copyWith({
+    Value<String>? projectId,
+    Value<String>? repo,
+    Value<bool>? enabled,
+    Value<String>? provider,
+    Value<String>? hostMode,
+    Value<String>? hostLabels,
+    Value<String>? pinnedHostIds,
+    Value<int?>? maxParallel,
+    Value<String>? overflowJson,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return PipelineProjectsCompanion(
+      projectId: projectId ?? this.projectId,
+      repo: repo ?? this.repo,
+      enabled: enabled ?? this.enabled,
+      provider: provider ?? this.provider,
+      hostMode: hostMode ?? this.hostMode,
+      hostLabels: hostLabels ?? this.hostLabels,
+      pinnedHostIds: pinnedHostIds ?? this.pinnedHostIds,
+      maxParallel: maxParallel ?? this.maxParallel,
+      overflowJson: overflowJson ?? this.overflowJson,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
+    if (repo.present) {
+      map['repo'] = Variable<String>(repo.value);
+    }
+    if (enabled.present) {
+      map['enabled'] = Variable<bool>(enabled.value);
+    }
+    if (provider.present) {
+      map['provider'] = Variable<String>(provider.value);
+    }
+    if (hostMode.present) {
+      map['host_mode'] = Variable<String>(hostMode.value);
+    }
+    if (hostLabels.present) {
+      map['host_labels'] = Variable<String>(hostLabels.value);
+    }
+    if (pinnedHostIds.present) {
+      map['pinned_host_ids'] = Variable<String>(pinnedHostIds.value);
+    }
+    if (maxParallel.present) {
+      map['max_parallel'] = Variable<int>(maxParallel.value);
+    }
+    if (overflowJson.present) {
+      map['overflow_json'] = Variable<String>(overflowJson.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PipelineProjectsCompanion(')
+          ..write('projectId: $projectId, ')
+          ..write('repo: $repo, ')
+          ..write('enabled: $enabled, ')
+          ..write('provider: $provider, ')
+          ..write('hostMode: $hostMode, ')
+          ..write('hostLabels: $hostLabels, ')
+          ..write('pinnedHostIds: $pinnedHostIds, ')
+          ..write('maxParallel: $maxParallel, ')
+          ..write('overflowJson: $overflowJson, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -3031,6 +3580,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $NoteRowsTable noteRows = $NoteRowsTable(this);
   late final $StickyRowsTable stickyRows = $StickyRowsTable(this);
   late final $NotificationRowsTable notificationRows = $NotificationRowsTable(this);
+  late final $PipelineProjectsTable pipelineProjects = $PipelineProjectsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -3044,6 +3594,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     noteRows,
     stickyRows,
     notificationRows,
+    pipelineProjects,
   ];
 }
 
@@ -4553,6 +5104,252 @@ typedef $$NotificationRowsTableProcessedTableManager =
       NotificationRow,
       PrefetchHooks Function()
     >;
+typedef $$PipelineProjectsTableCreateCompanionBuilder = PipelineProjectsCompanion Function({
+  required String projectId,
+  required String repo,
+  Value<bool> enabled,
+  Value<String> provider,
+  Value<String> hostMode,
+  Value<String> hostLabels,
+  Value<String> pinnedHostIds,
+  Value<int?> maxParallel,
+  Value<String> overflowJson,
+  required DateTime createdAt,
+  Value<int> rowid,
+});
+typedef $$PipelineProjectsTableUpdateCompanionBuilder = PipelineProjectsCompanion Function({
+  Value<String> projectId,
+  Value<String> repo,
+  Value<bool> enabled,
+  Value<String> provider,
+  Value<String> hostMode,
+  Value<String> hostLabels,
+  Value<String> pinnedHostIds,
+  Value<int?> maxParallel,
+  Value<String> overflowJson,
+  Value<DateTime> createdAt,
+  Value<int> rowid,
+});
+
+class $$PipelineProjectsTableFilterComposer extends Composer<_$AppDatabase, $PipelineProjectsTable> {
+  $$PipelineProjectsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get repo =>
+      $composableBuilder(column: $table.repo, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get enabled =>
+      $composableBuilder(column: $table.enabled, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get provider =>
+      $composableBuilder(column: $table.provider, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get hostMode =>
+      $composableBuilder(column: $table.hostMode, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get hostLabels =>
+      $composableBuilder(column: $table.hostLabels, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get pinnedHostIds =>
+      $composableBuilder(column: $table.pinnedHostIds, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get maxParallel =>
+      $composableBuilder(column: $table.maxParallel, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get overflowJson =>
+      $composableBuilder(column: $table.overflowJson, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => ColumnFilters(column));
+}
+
+class $$PipelineProjectsTableOrderingComposer extends Composer<_$AppDatabase, $PipelineProjectsTable> {
+  $$PipelineProjectsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get repo =>
+      $composableBuilder(column: $table.repo, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get enabled =>
+      $composableBuilder(column: $table.enabled, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get provider =>
+      $composableBuilder(column: $table.provider, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get hostMode =>
+      $composableBuilder(column: $table.hostMode, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get hostLabels =>
+      $composableBuilder(column: $table.hostLabels, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get pinnedHostIds =>
+      $composableBuilder(column: $table.pinnedHostIds, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get maxParallel =>
+      $composableBuilder(column: $table.maxParallel, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get overflowJson =>
+      $composableBuilder(column: $table.overflowJson, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => ColumnOrderings(column));
+}
+
+class $$PipelineProjectsTableAnnotationComposer extends Composer<_$AppDatabase, $PipelineProjectsTable> {
+  $$PipelineProjectsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<String> get repo => $composableBuilder(column: $table.repo, builder: (column) => column);
+
+  GeneratedColumn<bool> get enabled =>
+      $composableBuilder(column: $table.enabled, builder: (column) => column);
+
+  GeneratedColumn<String> get provider =>
+      $composableBuilder(column: $table.provider, builder: (column) => column);
+
+  GeneratedColumn<String> get hostMode =>
+      $composableBuilder(column: $table.hostMode, builder: (column) => column);
+
+  GeneratedColumn<String> get hostLabels =>
+      $composableBuilder(column: $table.hostLabels, builder: (column) => column);
+
+  GeneratedColumn<String> get pinnedHostIds =>
+      $composableBuilder(column: $table.pinnedHostIds, builder: (column) => column);
+
+  GeneratedColumn<int> get maxParallel =>
+      $composableBuilder(column: $table.maxParallel, builder: (column) => column);
+
+  GeneratedColumn<String> get overflowJson =>
+      $composableBuilder(column: $table.overflowJson, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$PipelineProjectsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $PipelineProjectsTable,
+          PipelineProjectRow,
+          $$PipelineProjectsTableFilterComposer,
+          $$PipelineProjectsTableOrderingComposer,
+          $$PipelineProjectsTableAnnotationComposer,
+          $$PipelineProjectsTableCreateCompanionBuilder,
+          $$PipelineProjectsTableUpdateCompanionBuilder,
+          (PipelineProjectRow, BaseReferences<_$AppDatabase, $PipelineProjectsTable, PipelineProjectRow>),
+          PipelineProjectRow,
+          PrefetchHooks Function()
+        > {
+  $$PipelineProjectsTableTableManager(_$AppDatabase db, $PipelineProjectsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$PipelineProjectsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$PipelineProjectsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$PipelineProjectsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> projectId = const Value.absent(),
+                Value<String> repo = const Value.absent(),
+                Value<bool> enabled = const Value.absent(),
+                Value<String> provider = const Value.absent(),
+                Value<String> hostMode = const Value.absent(),
+                Value<String> hostLabels = const Value.absent(),
+                Value<String> pinnedHostIds = const Value.absent(),
+                Value<int?> maxParallel = const Value.absent(),
+                Value<String> overflowJson = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PipelineProjectsCompanion(
+                projectId: projectId,
+                repo: repo,
+                enabled: enabled,
+                provider: provider,
+                hostMode: hostMode,
+                hostLabels: hostLabels,
+                pinnedHostIds: pinnedHostIds,
+                maxParallel: maxParallel,
+                overflowJson: overflowJson,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String projectId,
+                required String repo,
+                Value<bool> enabled = const Value.absent(),
+                Value<String> provider = const Value.absent(),
+                Value<String> hostMode = const Value.absent(),
+                Value<String> hostLabels = const Value.absent(),
+                Value<String> pinnedHostIds = const Value.absent(),
+                Value<int?> maxParallel = const Value.absent(),
+                Value<String> overflowJson = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => PipelineProjectsCompanion.insert(
+                projectId: projectId,
+                repo: repo,
+                enabled: enabled,
+                provider: provider,
+                hostMode: hostMode,
+                hostLabels: hostLabels,
+                pinnedHostIds: pinnedHostIds,
+                maxParallel: maxParallel,
+                overflowJson: overflowJson,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$PipelineProjectsTable, PipelineProjectRow>(table),
+                  BaseReferences<_$AppDatabase, $PipelineProjectsTable, PipelineProjectRow>(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$PipelineProjectsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $PipelineProjectsTable,
+      PipelineProjectRow,
+      $$PipelineProjectsTableFilterComposer,
+      $$PipelineProjectsTableOrderingComposer,
+      $$PipelineProjectsTableAnnotationComposer,
+      $$PipelineProjectsTableCreateCompanionBuilder,
+      $$PipelineProjectsTableUpdateCompanionBuilder,
+      (PipelineProjectRow, BaseReferences<_$AppDatabase, $PipelineProjectsTable, PipelineProjectRow>),
+      PipelineProjectRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -4568,4 +5365,6 @@ class $AppDatabaseManager {
   $$StickyRowsTableTableManager get stickyRows => $$StickyRowsTableTableManager(_db, _db.stickyRows);
   $$NotificationRowsTableTableManager get notificationRows =>
       $$NotificationRowsTableTableManager(_db, _db.notificationRows);
+  $$PipelineProjectsTableTableManager get pipelineProjects =>
+      $$PipelineProjectsTableTableManager(_db, _db.pipelineProjects);
 }

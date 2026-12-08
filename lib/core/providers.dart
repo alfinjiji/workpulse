@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 
 import '../features/auth/data/github_auth.dart';
 import '../features/board/data/github_board_repo.dart';
+import '../features/deployments/data/db_pipeline_project_store.dart';
 import '../features/docker/data/autostart_file.dart';
 import '../features/docker/data/compose_runner.dart';
 import '../features/docker/data/engine_client.dart';
@@ -360,6 +361,23 @@ final serverRepoProvider = Provider<ServerRepo>(
   (ref) => ref.watch(githubDemoProvider)
       ? FakeServerRepo()
       : DbServerRepo(ref.watch(databaseProvider), SshKeyScanner()),
+);
+
+/// Pipelines are a preview: hidden unless Settings turns them on, or in a
+/// demo build (`WORKPULSE_DEMO`), which always shows them.
+final pipelinesEnabledProvider = Provider<bool>(
+  (ref) => kDemoBuild || ref.watch(appSettingsProvider.select((s) => s.pipelinesEnabled)),
+);
+
+final pipelineProjectStoreProvider = Provider<PipelineProjectStore>(
+  (ref) => ref.watch(githubDemoProvider)
+      ? FakePipelineProjectStore()
+      : DbPipelineProjectStore(ref.watch(databaseProvider)),
+);
+
+/// Each project's pipeline settings (only projects that have been toggled).
+final pipelineProjectsProvider = StreamProvider<List<PipelineProject>>(
+  (ref) => ref.watch(pipelineProjectStoreProvider).watch(),
 );
 
 /// Where SSH session logs go when Settings → Servers → Log sessions is on.

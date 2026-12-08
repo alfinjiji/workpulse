@@ -134,6 +134,7 @@ class _LinkRepoDialogState extends ConsumerState<LinkRepoDialog> {
                             name: _repo!.name,
                             boardId: _board!.id,
                             boardTitle: _board!.title,
+                            isPrivate: _repo!.isPrivate,
                           ),
                         );
                     if (context.mounted) Navigator.of(context).pop(true);
