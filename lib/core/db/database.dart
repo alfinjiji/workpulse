@@ -130,6 +130,31 @@ class NotificationRows extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// Each project's pipeline settings (`PipelineProject`). Values use the
+/// core model's names: [hostMode] is a `HostMode.name`, [provider] a
+/// `CiProviderKind.name`, [overflowJson] an `OverflowPolicy.toJson()`.
+/// Only enabled, private repos ever get WorkPulse runners.
+@DataClassName('PipelineProjectRow')
+class PipelineProjects extends Table {
+  TextColumn get projectId => text()();
+
+  /// `owner/name` of the repo whose workflows run.
+  TextColumn get repo => text()();
+  BoolColumn get enabled => boolean().withDefault(const Constant(false))();
+  TextColumn get provider => text().withDefault(const Constant('githubActions'))();
+  TextColumn get hostMode => text().withDefault(const Constant('pool'))();
+  TextColumn get hostLabels => text().withDefault(const Constant('["wp-ci","wp-deploy"]'))();
+  TextColumn get pinnedHostIds => text().withDefault(const Constant('[]'))();
+
+  /// Null reads as the model's default (1).
+  IntColumn get maxParallel => integer().nullable()();
+  TextColumn get overflowJson => text().withDefault(const Constant('{"kind":"never"}'))();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {projectId};
+}
+
 /// How many notifications the bell keeps.
 const kKeepNotifications = 200;
 
@@ -143,6 +168,7 @@ const kKeepNotifications = 200;
     NoteRows,
     StickyRows,
     NotificationRows,
+    PipelineProjects,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -158,7 +184,7 @@ class AppDatabase extends _$AppDatabase {
   );
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -175,6 +201,7 @@ class AppDatabase extends _$AppDatabase {
       if (from < 6) await m.createTable(notificationRows);
       // v4–6 created `servers` without it.
       if (from >= 4 && from < 7) await m.addColumn(servers, servers.startupCommand);
+      if (from < 8) await m.createTable(pipelineProjects);
     },
   );
 

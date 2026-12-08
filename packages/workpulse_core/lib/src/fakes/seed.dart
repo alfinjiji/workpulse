@@ -37,11 +37,13 @@ abstract final class Seed {
     composeFile: 'compose.yaml',
   );
 
-  /// Found on disk but without a compose file ("needs setup").
+  /// Found on disk but without a compose file ("needs setup"). Public, so
+  /// it can't use self-hosted runners.
   static const amip = Project(
     id: 'amip',
     name: 'amip',
     repo: RepoRef('alfinjiji', 'amip'),
+    isPrivate: false,
     boardTitle: 'AMIP',
     localPath: '~/projects/amip',
   );
@@ -613,10 +615,16 @@ abstract final class Seed {
   // --- Pipelines ----------------------------------------------------------------
 
   static const pipelineProjects = [
-    PipelineProject(projectId: 'nestofar', repo: RepoRef('alfinjiji', 'nestofar'), maxParallel: 2),
+    PipelineProject(
+      projectId: 'nestofar',
+      repo: RepoRef('alfinjiji', 'nestofar'),
+      enabled: true,
+      maxParallel: 2,
+    ),
     PipelineProject(
       projectId: 'core-be',
       repo: RepoRef('alfinjiji', 'core-be'),
+      enabled: true,
       hostMode: HostMode.pinned,
       pinnedHostIds: ['home'],
       overflow: OverflowPolicy.afterWait(Duration(minutes: 10)),
@@ -624,6 +632,7 @@ abstract final class Seed {
     PipelineProject(
       projectId: 'expense-tracker',
       repo: RepoRef('alfinjiji', 'expense-tracker'),
+      enabled: true,
       hostMode: HostMode.hostedOnly,
       hostLabels: [],
       overflow: OverflowPolicy.always(),

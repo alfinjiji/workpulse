@@ -32,6 +32,7 @@ class AppSettings {
     this.crashReports = false,
     this.workspaceRoots = const ['~/projects', '~/work'],
     this.projectColors = const {},
+    this.pipelinesEnabled = false,
   });
 
   final bool confirmProd;
@@ -59,6 +60,9 @@ class AppSettings {
   /// Project id → index into `AppColors.projectPalette`, for projects whose
   /// colour was picked by hand (the rest are assigned automatically).
   final Map<String, int> projectColors;
+
+  /// Preview: Settings → Pipelines (and later Deployments). Off by default.
+  final bool pipelinesEnabled;
 
   bool notifies(NotificationCategory c) => notify[c] ?? true;
 
@@ -89,6 +93,7 @@ class AppSettings {
     bool? crashReports,
     List<String>? workspaceRoots,
     Map<String, int>? projectColors,
+    bool? pipelinesEnabled,
   }) => AppSettings(
     confirmProd: confirmProd ?? this.confirmProd,
     prodReadOnlyReminder: prodReadOnlyReminder ?? this.prodReadOnlyReminder,
@@ -106,6 +111,7 @@ class AppSettings {
     crashReports: crashReports ?? this.crashReports,
     workspaceRoots: workspaceRoots ?? this.workspaceRoots,
     projectColors: projectColors ?? this.projectColors,
+    pipelinesEnabled: pipelinesEnabled ?? this.pipelinesEnabled,
   );
 
   Map<String, Object?> toJson() => {
@@ -125,6 +131,7 @@ class AppSettings {
     'crashReports': crashReports,
     'workspaceRoots': workspaceRoots,
     'projectColors': projectColors,
+    'pipelinesEnabled': pipelinesEnabled,
   };
 
   static AppSettings fromJson(Object? json) {
@@ -158,6 +165,7 @@ class AppSettings {
           for (final e in (json['projectColors'] as Map).entries)
             if (e.value is int) '${e.key}': e.value as int,
       },
+      pipelinesEnabled: pick('pipelinesEnabled', d.pipelinesEnabled),
     );
   }
 }

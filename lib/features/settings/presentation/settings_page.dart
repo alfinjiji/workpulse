@@ -30,6 +30,7 @@ enum SettingsTab {
   servers('Servers'),
   vault('Vault'),
   docker('Docker & startup'),
+  pipelines('Pipelines'),
   notifications('Notifications'),
   updates('Updates');
 
@@ -46,17 +47,27 @@ class SettingsTabController extends Notifier<SettingsTab> {
 
 final settingsTabProvider = NotifierProvider<SettingsTabController, SettingsTab>(SettingsTabController.new);
 
-/// Tabbed settings: Accounts, Servers, Vault, Docker & startup,
-/// Notifications, Updates. Everything here is saved as you change it.
+/// Tabbed settings: Accounts, Servers, Vault, Docker & startup, Pipelines
+/// (when the preview is on), Notifications, Updates. Everything here is
+/// saved as you change it.
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tab = ref.watch(settingsTabProvider);
     final caps = ref.watch(capabilitiesProvider);
     final hasUpdate = ref.watch(latestReleaseProvider).value != null;
-    final tabs = SettingsTab.values.where((t) => t != SettingsTab.docker || caps.hasDocker);
+    final pipelines = ref.watch(pipelinesEnabledProvider);
+    final tabs = SettingsTab.values.where(
+      (t) => switch (t) {
+        SettingsTab.docker => caps.hasDocker,
+        SettingsTab.pipelines => pipelines,
+        _ => true,
+      },
+    );
+    final selected = ref.watch(settingsTabProvider);
+    // A tab that was hidden since it was picked falls back to the first one.
+    final tab = tabs.contains(selected) ? selected : SettingsTab.accounts;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -131,6 +142,7 @@ class SettingsPage extends ConsumerWidget {
                         SettingsTab.servers => const _Servers(),
                         SettingsTab.vault => const _Vault(),
                         SettingsTab.docker => const _Docker(),
+                        SettingsTab.pipelines => const _Pipelines(),
                         SettingsTab.notifications => const _Notifications(),
                         SettingsTab.updates => const _Updates(),
                       },
@@ -680,6 +692,58 @@ class _Docker extends ConsumerWidget {
   }
 }
 
+/// Which linked repos use pipelines. Only on/off here; where jobs run, the
+/// queue and overflow are edited elsewhere.
+class _Pipelines extends ConsumerWidget {
+  const _Pipelines();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final projects = [
+      for (final p in ref.watch(projectsProvider).value ?? const <Project>[])
+        if (p.repo != null) p,
+    ];
+    final settings = {
+      for (final s in ref.watch(pipelineProjectsProvider).value ?? const <PipelineProject>[]) s.projectId: s,
+    };
+    Future<void> toggle(Project p, bool on) async {
+      final current = settings[p.id] ?? PipelineProject(projectId: p.id, repo: p.repo!);
+      final r = await ref.read(pipelineProjectStoreProvider).save(current.copyWith(enabled: on));
+      if (r case Err(:final error) when context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    }
+
+    return _Section(
+      title: 'Pipelines',
+      subtitle: 'Pick the projects whose CI and deploys WorkPulse tracks and runs on your hosts',
+      children: [
+        if (projects.isEmpty)
+          const SettingsRow(
+            title: 'No linked repositories',
+            subtitle: 'Link a repository in Accounts & projects first',
+            trailing: SizedBox.shrink(),
+          ),
+        for (final p in projects)
+          if (settings[p.id]?.enabled ?? false case final on)
+            SettingsRow(
+              key: Key('settings.pipeline.${p.id}'),
+              title: p.label,
+              subtitle: p.isPublic
+                  ? '${p.repo!.fullName} · Public repository: self-hosted runners never serve public repos'
+                  : p.repo!.fullName,
+              trailing: SettingsSwitch(
+                label: 'Pipelines for ${p.label}',
+                value: on,
+                // A public repo can only be turned off (if it was on before).
+                onChanged: p.isPublic && !on ? null : (v) => toggle(p, v),
+              ),
+            ),
+      ],
+    );
+  }
+}
+
 String notificationCategoryLabel(NotificationCategory c) => switch (c) {
   NotificationCategory.pullRequests => 'PR checks and reviews',
   NotificationCategory.containers => 'Container problems',
@@ -828,6 +892,26 @@ class _Updates extends ConsumerWidget {
                 label: 'Include pre-releases',
                 value: settings.includePrereleases,
                 onChanged: (v) => controller.update((s) => s.copyWith(includePrereleases: v)),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        _Section(
+          title: 'Preview features',
+          subtitle: 'Early features, still being built',
+          children: [
+            SettingsRow(
+              title: 'Pipelines',
+              subtitle: kDemoBuild
+                  ? 'Always on in the demo'
+                  : 'CI runs and deploys on your own runner hosts. Adds Settings → Pipelines.',
+              trailing: SettingsSwitch(
+                label: 'Pipelines preview',
+                value: ref.watch(pipelinesEnabledProvider),
+                onChanged: kDemoBuild
+                    ? null
+                    : (v) => controller.update((s) => s.copyWith(pipelinesEnabled: v)),
               ),
             ),
           ],

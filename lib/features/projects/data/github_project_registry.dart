@@ -85,7 +85,7 @@ query {
     projectsV2(first: 50) { nodes { id title number closed } }
     repositories(first: 100, orderBy: {field: PUSHED_AT, direction: DESC},
                  affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]) {
-      nodes { name owner { login } projectsV2(first: 20) { nodes { id title number closed } } }
+      nodes { name isPrivate owner { login } projectsV2(first: 20) { nodes { id title number closed } } }
     }
   }
 }''';
@@ -112,6 +112,7 @@ query {
         RepoChoice(
           owner: n.obj('owner')?.str('login') ?? '',
           name: n.str('name') ?? '',
+          isPrivate: n['isPrivate'] is bool ? n['isPrivate'] as bool : null,
           boards: boards(n, n.obj('owner')?.str('login') ?? ''),
         ),
     ];

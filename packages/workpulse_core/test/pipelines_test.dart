@@ -240,6 +240,8 @@ void main() {
 
     test('defaults for missing fields; repo is required', () {
       final p = PipelineProject.fromJson({'projectId': 'x', 'repo': 'acme/x'});
+      expect(p.enabled, isFalse);
+      expect(p.copyWith(enabled: true).enabled, isTrue);
       expect(p.provider, CiProviderKind.githubActions);
       expect(p.hostMode, HostMode.pool);
       expect(p.maxParallel, 1);
