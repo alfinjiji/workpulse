@@ -9,9 +9,14 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Runner: the repo variable RUNS_ON (e.g. ["self-hosted","workpulse","wp-ci"])
+# moves the jobs to the runner host pool (infra/runners); unset, they run on
+# GitHub-hosted ubuntu-24.04. Pull requests from forks always run on
+# GitHub-hosted, so outside code never reaches a runner host.
+
 jobs:
   check:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.RUNS_ON || '"ubuntu-24.04"') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -57,7 +62,7 @@ jobs:
 
   docker-integration:
     # Switches between two tiny compose projects, and container alerts, on the runner's real Docker.
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.RUNS_ON || '"ubuntu-24.04"') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -84,7 +89,7 @@ jobs:
 
   ssh-integration:
     # Key and password logins, host-key pinning and drops against a local sshd.
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.RUNS_ON || '"ubuntu-24.04"') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -110,6 +115,7 @@ jobs:
           sudo install -m 600 -o wptest test/fixtures/ssh/id_ed25519.pub /home/wptest/.ssh/authorized_keys
           chmod 600 test/fixtures/ssh/id_ed25519 test/fixtures/ssh/deploy_enc test/fixtures/ssh/legacy_rsa
           sudo mkdir -p /run/sshd
+          sudo ssh-keygen -A # host keys (self-hosted runner containers may not have them)
           printf 'Port 2222\nListenAddress 127.0.0.1\nPasswordAuthentication yes\nKbdInteractiveAuthentication no\nUsePAM yes\nHostKey /etc/ssh/ssh_host_ed25519_key\nPidFile /run/sshd-wp.pid\n' | sudo tee /etc/ssh/sshd_wp.conf
           sudo /usr/sbin/sshd -f /etc/ssh/sshd_wp.conf
           sudo chmod 644 /etc/ssh/ssh_host_ed25519_key.pub

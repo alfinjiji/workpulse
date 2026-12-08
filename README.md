@@ -196,6 +196,29 @@ release.
 Pushing a `vX.Y.Z` tag yourself does the same, as a draft. Running Release by
 hand on a branch only builds the files as a workflow artifact.
 
+### Runners (GitHub-hosted or the runner host pool)
+
+CI, Tag release and Release pick their runner from repo variables, falling back
+to GitHub-hosted images when the variables are unset:
+
+| Variable | Jobs | Unset | Pool value |
+| --- | --- | --- | --- |
+| `RUNS_ON` | CI `check`, `docker-integration`, `ssh-integration`; Tag release | `ubuntu-24.04` | `["self-hosted","workpulse","wp-ci"]` |
+| `RUNS_ON_RELEASE` | Release `package` | `ubuntu-22.04` | `["self-hosted","workpulse","wp-deploy"]` |
+
+```bash
+# Switch to the runner host pool (infra/runners)
+gh variable set RUNS_ON -b '["self-hosted","workpulse","wp-ci"]'
+gh variable set RUNS_ON_RELEASE -b '["self-hosted","workpulse","wp-deploy"]'
+# Roll back to GitHub-hosted
+gh variable delete RUNS_ON
+gh variable delete RUNS_ON_RELEASE
+```
+
+Pull requests from forks always run on GitHub-hosted. **This repo is public:
+keep these variables unset while it is.** The runner agent refuses public repos
+(see `infra/runners/README.md` and `docs/pipelines/templates/ci-runs-on.md`).
+
 ## Layout
 
 ```text
