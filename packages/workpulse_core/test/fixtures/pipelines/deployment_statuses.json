@@ -1,0 +1,24 @@
+[
+  {
+    "url": "https://api.github.com/repos/alfinjiji/workpulse/deployments/2456789012/statuses/5123456789",
+    "id": 5123456789,
+    "node_id": "DES_kwDOMv1x2s8AAAABMXq7FQ",
+    "state": "success",
+    "creator": { "login": "github-actions[bot]", "id": 41898282, "type": "Bot" },
+    "description": "Deployment finished successfully.",
+    "environment": "production",
+    "target_url": "https://github.com/alfinjiji/workpulse/actions/runs/12218001122",
+    "created_at": "2026-12-08T08:04:50Z",
+    "updated_at": "2026-12-08T08:04:50Z",
+    "deployment_url": "https://api.github.com/repos/alfinjiji/workpulse/deployments/2456789012",
+    "repository_url": "https://api.github.com/repos/alfinjiji/workpulse",
+    "environment_url": "https://workpulse.example.com",
+    "log_url": "https://github.com/alfinjiji/workpulse/actions/runs/12218001122/job/34100000001"
+  },
+  {
+    "id": 5123456700,
+    "state": "in_progress",
+    "created_at": "2026-12-08T08:00:15Z",
+    "updated_at": "2026-12-08T08:00:15Z"
+  }
+]

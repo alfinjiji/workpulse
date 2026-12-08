@@ -1,0 +1,1005 @@
+import 'package:meta/meta.dart';
+
+import 'github.dart';
+import 'vault.dart';
+
+// --- JSON helpers -------------------------------------------------------------
+
+typedef _Json = Map<String, Object?>;
+
+_Json _map(Object? v) => v is Map ? v.cast<String, Object?>() : const {};
+
+List<Object?> _list(Object? v) => v is List ? v.cast<Object?>() : const [];
+
+DateTime? _date(Object? v) => v is String ? DateTime.tryParse(v) : null;
+
+DateTime _requiredDate(_Json j, String key) =>
+    _date(j[key]) ?? (throw FormatException('Missing or invalid "$key"', j));
+
+String _requiredString(_Json j, String key) {
+  final v = j[key];
+  if (v is String && v.isNotEmpty) return v;
+  throw FormatException('Missing or invalid "$key"', j);
+}
+
+int _requiredInt(_Json j, String key) =>
+    (j[key] is num) ? (j[key]! as num).toInt() : (throw FormatException('Missing or invalid "$key"', j));
+
+int? _int(Object? v) => v is num ? v.toInt() : null;
+
+double? _double(Object? v) => v is num ? v.toDouble() : null;
+
+String? _string(Object? v) => v is String ? v : null;
+
+String? _login(Object? user) => _string(_map(user)['login']);
+
+/// A runner class label (`wp-ci`, `wp-deploy`): one kind of runner slot.
+final runnerClassPattern = RegExp(r'^wp-[a-z0-9-]+$');
+
+// --- GitHub Actions -------------------------------------------------------------
+
+/// A workflow run's or job's `status` on GitHub.
+enum RunStatus {
+  requested('requested'),
+  pending('pending'),
+  waiting('waiting'),
+  queued('queued'),
+  inProgress('in_progress'),
+  completed('completed'),
+
+  /// A value this version doesn't know.
+  unknown('unknown');
+
+  const RunStatus(this.json);
+
+  /// GitHub's REST value.
+  final String json;
+
+  /// Not finished yet (anything but [completed]).
+  bool get isActive => this != completed;
+
+  static RunStatus parse(Object? v) => values.firstWhere((s) => s.json == v, orElse: () => unknown);
+}
+
+/// A finished run's or job's `conclusion` on GitHub.
+enum RunConclusion {
+  success('success'),
+  failure('failure'),
+  cancelled('cancelled'),
+  skipped('skipped'),
+  timedOut('timed_out'),
+  actionRequired('action_required'),
+  neutral('neutral'),
+  stale('stale'),
+  startupFailure('startup_failure'),
+
+  /// A value this version doesn't know.
+  unknown('unknown');
+
+  const RunConclusion(this.json);
+  final String json;
+
+  bool get isFailure => this == failure || this == timedOut || this == startupFailure;
+
+  /// Null while the run is still going.
+  static RunConclusion? parse(Object? v) =>
+      v == null ? null : values.firstWhere((c) => c.json == v, orElse: () => unknown);
+}
+
+/// One run of a GitHub Actions workflow (`GET /repos/{o}/{r}/actions/runs`).
+@immutable
+class WorkflowRun {
+  const WorkflowRun({
+    required this.id,
+    required this.name,
+    required this.runNumber,
+    required this.headBranch,
+    required this.headSha,
+    required this.event,
+    required this.actor,
+    required this.status,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.htmlUrl,
+    this.conclusion,
+    this.displayTitle,
+    this.hostName,
+  });
+
+  final int id;
+
+  /// The workflow's name (`CI`, `Deploy`).
+  final String name;
+  final int runNumber;
+  final String headBranch;
+  final String headSha;
+
+  /// What triggered it: `push`, `pull_request`, `workflow_dispatch` …
+  final String event;
+
+  /// Login of the user who triggered it.
+  final String actor;
+  final RunStatus status;
+
+  /// Null until the run completes.
+  final RunConclusion? conclusion;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final Uri htmlUrl;
+
+  /// The commit or PR title GitHub shows for the run.
+  final String? displayTitle;
+
+  /// The WorkPulse host that ran it, filled from its jobs' `runner_name`.
+  /// Null for GitHub-hosted runs or before the jobs are known.
+  final String? hostName;
+
+  bool get isActive => status.isActive;
+  bool get isFailed => conclusion?.isFailure ?? false;
+  String get shortSha => headSha.length > 7 ? headSha.substring(0, 7) : headSha;
+
+  WorkflowRun copyWith({
+    RunStatus? status,
+    RunConclusion? Function()? conclusion,
+    DateTime? updatedAt,
+    String? Function()? hostName,
+  }) => WorkflowRun(
+    id: id,
+    name: name,
+    runNumber: runNumber,
+    headBranch: headBranch,
+    headSha: headSha,
+    event: event,
+    actor: actor,
+    status: status ?? this.status,
+    conclusion: conclusion == null ? this.conclusion : conclusion(),
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    htmlUrl: htmlUrl,
+    displayTitle: displayTitle,
+    hostName: hostName == null ? this.hostName : hostName(),
+  );
+
+  /// One element of `workflow_runs[]`.
+  factory WorkflowRun.fromJson(Map<String, Object?> j) => WorkflowRun(
+    id: _requiredInt(j, 'id'),
+    name: _string(j['name']) ?? '',
+    runNumber: _int(j['run_number']) ?? 0,
+    headBranch: _string(j['head_branch']) ?? '',
+    headSha: _string(j['head_sha']) ?? '',
+    event: _string(j['event']) ?? '',
+    actor: _login(j['actor']) ?? _login(j['triggering_actor']) ?? '',
+    status: RunStatus.parse(j['status']),
+    conclusion: RunConclusion.parse(j['conclusion']),
+    createdAt: _requiredDate(j, 'created_at'),
+    updatedAt: _date(j['updated_at']) ?? _requiredDate(j, 'created_at'),
+    htmlUrl: Uri.parse(_string(j['html_url']) ?? ''),
+    displayTitle: _string(j['display_title']),
+  );
+
+  /// The `{total_count, workflow_runs: [...]}` list response.
+  static List<WorkflowRun> listFromJson(Map<String, Object?> j) => [
+    for (final r in _list(j['workflow_runs'])) WorkflowRun.fromJson(_map(r)),
+  ];
+}
+
+/// One step of a [WorkflowJob].
+@immutable
+class JobStep {
+  const JobStep({
+    required this.number,
+    required this.name,
+    required this.status,
+    this.conclusion,
+    this.startedAt,
+    this.completedAt,
+  });
+  final int number;
+  final String name;
+  final RunStatus status;
+  final RunConclusion? conclusion;
+  final DateTime? startedAt;
+  final DateTime? completedAt;
+
+  factory JobStep.fromJson(Map<String, Object?> j) => JobStep(
+    number: _int(j['number']) ?? 0,
+    name: _string(j['name']) ?? '',
+    status: RunStatus.parse(j['status']),
+    conclusion: RunConclusion.parse(j['conclusion']),
+    startedAt: _date(j['started_at']),
+    completedAt: _date(j['completed_at']),
+  );
+}
+
+/// One job of a [WorkflowRun] (`GET …/actions/runs/{id}/jobs`).
+@immutable
+class WorkflowJob {
+  const WorkflowJob({
+    required this.id,
+    required this.runId,
+    required this.name,
+    required this.status,
+    required this.htmlUrl,
+    this.conclusion,
+    this.startedAt,
+    this.completedAt,
+    this.runnerName,
+    this.labels = const [],
+    this.steps = const [],
+  });
+  final int id;
+  final int runId;
+  final String name;
+  final RunStatus status;
+  final RunConclusion? conclusion;
+  final DateTime? startedAt;
+  final DateTime? completedAt;
+
+  /// The runner that picked it up; null while queued.
+  final String? runnerName;
+
+  /// The `runs-on` labels (`self-hosted`, `wp-ci` …).
+  final List<String> labels;
+  final List<JobStep> steps;
+  final Uri htmlUrl;
+
+  bool get isSelfHosted => labels.contains('self-hosted');
+
+  /// The WorkPulse runner class it asks for (`wp-ci`), or null.
+  String? get runnerClass => labels.where(runnerClassPattern.hasMatch).firstOrNull;
+
+  /// How long it ran (so far, given [now], while still running).
+  Duration? duration(DateTime now) {
+    final start = startedAt;
+    if (start == null) return null;
+    return (completedAt ?? now).difference(start);
+  }
+
+  factory WorkflowJob.fromJson(Map<String, Object?> j) => WorkflowJob(
+    id: _requiredInt(j, 'id'),
+    runId: _int(j['run_id']) ?? 0,
+    name: _string(j['name']) ?? '',
+    status: RunStatus.parse(j['status']),
+    conclusion: RunConclusion.parse(j['conclusion']),
+    startedAt: _date(j['started_at']),
+    completedAt: _date(j['completed_at']),
+    runnerName: _string(j['runner_name']),
+    labels: [for (final l in _list(j['labels'])) ?_string(l)],
+    steps: [for (final s in _list(j['steps'])) JobStep.fromJson(_map(s))],
+    htmlUrl: Uri.parse(_string(j['html_url']) ?? ''),
+  );
+
+  /// The `{total_count, jobs: [...]}` list response.
+  static List<WorkflowJob> listFromJson(Map<String, Object?> j) => [
+    for (final r in _list(j['jobs'])) WorkflowJob.fromJson(_map(r)),
+  ];
+}
+
+/// A deployment's latest status `state` on GitHub.
+enum DeploymentState {
+  queued('queued'),
+  pending('pending'),
+  inProgress('in_progress'),
+  success('success'),
+  failure('failure'),
+  error('error'),
+  inactive('inactive'),
+
+  /// A value this version doesn't know.
+  unknown('unknown');
+
+  const DeploymentState(this.json);
+  final String json;
+
+  bool get isActive => this == queued || this == pending || this == inProgress;
+  bool get isFailure => this == failure || this == error;
+
+  static DeploymentState parse(Object? v) => values.firstWhere((s) => s.json == v, orElse: () => unknown);
+}
+
+/// Where a deploy ran.
+enum DeploySource {
+  /// On a WorkPulse self-hosted runner.
+  runner,
+
+  /// On a GitHub-hosted runner.
+  hosted,
+
+  /// From this machine (the recipe run by `LocalDeployer`).
+  local;
+
+  static DeploySource? parse(Object? v) => values.where((s) => s.name == v).firstOrNull;
+}
+
+/// A GitHub deployment with its latest status.
+@immutable
+class Deployment {
+  const Deployment({
+    required this.id,
+    required this.sha,
+    required this.ref,
+    required this.environment,
+    required this.creator,
+    required this.state,
+    required this.source,
+    required this.createdAt,
+    required this.updatedAt,
+    this.description,
+    this.logUrl,
+    this.environmentUrl,
+  });
+  final int id;
+  final String sha;
+  final String ref;
+
+  /// GitHub's environment name (`staging`, `production` …).
+  final String environment;
+  final String creator;
+  final DeploymentState state;
+  final DeploySource source;
+  final DateTime createdAt;
+
+  /// When the latest status was set (or the deployment changed).
+  final DateTime updatedAt;
+  final String? description;
+
+  /// The run or log behind the latest status.
+  final Uri? logUrl;
+
+  /// The deployed site.
+  final Uri? environmentUrl;
+
+  /// The vault environment whose secrets it uses (`production` → prod);
+  /// null for other names.
+  VaultEnv? get vaultEnv => switch (environment.toLowerCase()) {
+    'staging' || 'stage' => VaultEnv.staging,
+    'prod' || 'production' => VaultEnv.prod,
+    _ => null,
+  };
+
+  String get shortSha => sha.length > 7 ? sha.substring(0, 7) : sha;
+
+  /// [deployment] is one element of `GET …/deployments`; [latestStatus] the
+  /// first element of `GET …/deployments/{id}/statuses` (none yet: pending).
+  ///
+  /// GitHub doesn't record where a deploy ran: [source] wins, then the
+  /// payload's `source` (`runner|hosted|local`, set by WorkPulse when it
+  /// dispatches), else [DeploySource.hosted].
+  factory Deployment.fromJson(
+    Map<String, Object?> deployment, {
+    Map<String, Object?>? latestStatus,
+    DeploySource? source,
+  }) {
+    final d = deployment;
+    final s = latestStatus;
+    final createdAt = _requiredDate(d, 'created_at');
+    final payload = _map(d['payload']);
+    return Deployment(
+      id: _requiredInt(d, 'id'),
+      sha: _string(d['sha']) ?? '',
+      ref: _string(d['ref']) ?? '',
+      environment: _string(d['environment']) ?? '',
+      creator: _login(d['creator']) ?? '',
+      state: s == null ? DeploymentState.pending : DeploymentState.parse(s['state']),
+      source: source ?? DeploySource.parse(payload['source']) ?? DeploySource.hosted,
+      createdAt: createdAt,
+      updatedAt: _date(s?['updated_at']) ?? _date(s?['created_at']) ?? _date(d['updated_at']) ?? createdAt,
+      description: _string(s?['description']) ?? _string(d['description']),
+      logUrl: switch (_string(s?['log_url']) ?? _string(s?['target_url'])) {
+        final u? when u.isNotEmpty => Uri.tryParse(u),
+        _ => null,
+      },
+      environmentUrl: switch (_string(s?['environment_url'])) {
+        final u? when u.isNotEmpty => Uri.tryParse(u),
+        _ => null,
+      },
+    );
+  }
+}
+
+// --- Per-project pipeline settings ----------------------------------------------
+
+/// The CI system a project's pipelines run on.
+enum CiProviderKind {
+  githubActions,
+
+  /// A value this version doesn't know.
+  unknown;
+
+  /// Missing reads as [githubActions] (the only one so far).
+  static CiProviderKind parse(Object? v) =>
+      v == null ? githubActions : values.firstWhere((k) => k.name == v, orElse: () => unknown);
+}
+
+/// Where a project's jobs run.
+enum HostMode {
+  /// On any WorkPulse host that serves the project's [PipelineProject.hostLabels].
+  pool,
+
+  /// Only on [PipelineProject.pinnedHostIds].
+  pinned,
+
+  /// On GitHub-hosted runners only (no WorkPulse host).
+  hostedOnly;
+
+  static HostMode parse(Object? v) => values.firstWhere((m) => m.name == v, orElse: () => pool);
+}
+
+/// Whether a job may fall back to a GitHub-hosted runner when every
+/// WorkPulse slot it can use is busy, gated or offline.
+@immutable
+sealed class OverflowPolicy {
+  const OverflowPolicy();
+
+  /// Wait for a WorkPulse slot however long it takes.
+  const factory OverflowPolicy.never() = NeverOverflow;
+
+  /// Fall back after waiting [wait].
+  const factory OverflowPolicy.afterWait(Duration wait) = OverflowAfterWait;
+
+  /// Fall back as soon as no slot is free.
+  const factory OverflowPolicy.always() = AlwaysOverflow;
+
+  /// Whether a job that has waited [waited] for a slot should overflow.
+  bool shouldOverflow(Duration waited);
+
+  Map<String, Object?> toJson();
+
+  /// Unknown or missing kinds read as [NeverOverflow] (the safe choice:
+  /// nothing leaves the user's machines unasked).
+  factory OverflowPolicy.fromJson(Map<String, Object?> j) => switch (j['kind']) {
+    'always' => const AlwaysOverflow(),
+    'afterWait' => OverflowAfterWait(Duration(seconds: _int(j['waitSeconds']) ?? 0)),
+    _ => const NeverOverflow(),
+  };
+}
+
+final class NeverOverflow extends OverflowPolicy {
+  const NeverOverflow();
+  @override
+  bool shouldOverflow(Duration waited) => false;
+  @override
+  Map<String, Object?> toJson() => {'kind': 'never'};
+  @override
+  bool operator ==(Object other) => other is NeverOverflow;
+  @override
+  int get hashCode => (NeverOverflow).hashCode;
+}
+
+final class OverflowAfterWait extends OverflowPolicy {
+  const OverflowAfterWait(this.wait);
+  final Duration wait;
+  @override
+  bool shouldOverflow(Duration waited) => waited >= wait;
+  @override
+  Map<String, Object?> toJson() => {'kind': 'afterWait', 'waitSeconds': wait.inSeconds};
+  @override
+  bool operator ==(Object other) => other is OverflowAfterWait && other.wait == wait;
+  @override
+  int get hashCode => Object.hash(OverflowAfterWait, wait);
+}
+
+final class AlwaysOverflow extends OverflowPolicy {
+  const AlwaysOverflow();
+  @override
+  bool shouldOverflow(Duration waited) => true;
+  @override
+  Map<String, Object?> toJson() => {'kind': 'always'};
+  @override
+  bool operator ==(Object other) => other is AlwaysOverflow;
+  @override
+  int get hashCode => (AlwaysOverflow).hashCode;
+}
+
+/// How a host orders the jobs waiting for its slots (across projects).
+@immutable
+class QueuePolicy {
+  const QueuePolicy({this.classPriority = const ['wp-deploy', 'wp-ci'], this.maxQueued});
+
+  /// Runner classes, highest priority first: deploys go before CI by
+  /// default. Classes not listed come last.
+  final List<String> classPriority;
+
+  /// Jobs beyond this many wait on GitHub instead of in the host's queue
+  /// (or overflow); null: no limit.
+  final int? maxQueued;
+
+  /// Lower is sooner.
+  int priorityOf(String runnerClass) {
+    final i = classPriority.indexOf(runnerClass);
+    return i < 0 ? classPriority.length : i;
+  }
+
+  /// Orders queued jobs: by class priority, then oldest first.
+  int compare(QueuedJob a, QueuedJob b) {
+    final byClass = priorityOf(a.runnerClass).compareTo(priorityOf(b.runnerClass));
+    return byClass != 0 ? byClass : a.queuedAt.compareTo(b.queuedAt);
+  }
+
+  Map<String, Object?> toJson() => {'classPriority': classPriority, 'maxQueued': ?maxQueued};
+
+  factory QueuePolicy.fromJson(Map<String, Object?> j) => QueuePolicy(
+    classPriority: j.containsKey('classPriority')
+        ? [for (final c in _list(j['classPriority'])) ?_string(c)]
+        : const QueuePolicy().classPriority,
+    maxQueued: _int(j['maxQueued']),
+  );
+}
+
+/// A WorkPulse project's pipeline settings: where its CI and deploy jobs run.
+@immutable
+class PipelineProject {
+  const PipelineProject({
+    required this.projectId,
+    required this.repo,
+    this.provider = CiProviderKind.githubActions,
+    this.hostMode = HostMode.pool,
+    this.hostLabels = const ['wp-ci', 'wp-deploy'],
+    this.pinnedHostIds = const [],
+    this.maxParallel = 1,
+    this.overflow = const OverflowPolicy.never(),
+  });
+
+  /// The `Project.id` it belongs to.
+  final String projectId;
+
+  /// The repo whose workflows run (a combined project has one per repo).
+  final RepoRef repo;
+  final CiProviderKind provider;
+  final HostMode hostMode;
+
+  /// The runner classes its workflows ask for (`runs-on`), e.g. `wp-ci`.
+  final List<String> hostLabels;
+
+  /// The hosts it may run on with [HostMode.pinned].
+  final List<String> pinnedHostIds;
+
+  /// At most this many of its jobs run at once across all hosts.
+  final int maxParallel;
+  final OverflowPolicy overflow;
+
+  PipelineProject copyWith({
+    CiProviderKind? provider,
+    HostMode? hostMode,
+    List<String>? hostLabels,
+    List<String>? pinnedHostIds,
+    int? maxParallel,
+    OverflowPolicy? overflow,
+  }) => PipelineProject(
+    projectId: projectId,
+    repo: repo,
+    provider: provider ?? this.provider,
+    hostMode: hostMode ?? this.hostMode,
+    hostLabels: hostLabels ?? this.hostLabels,
+    pinnedHostIds: pinnedHostIds ?? this.pinnedHostIds,
+    maxParallel: maxParallel ?? this.maxParallel,
+    overflow: overflow ?? this.overflow,
+  );
+
+  Map<String, Object?> toJson() => {
+    'projectId': projectId,
+    'repo': repo.fullName,
+    'provider': provider.name,
+    'hostMode': hostMode.name,
+    'hostLabels': hostLabels,
+    'pinnedHostIds': pinnedHostIds,
+    'maxParallel': maxParallel,
+    'overflow': overflow.toJson(),
+  };
+
+  factory PipelineProject.fromJson(Map<String, Object?> j) => PipelineProject(
+    projectId: _requiredString(j, 'projectId'),
+    repo: RepoRef.parse(_string(j['repo'])) ?? (throw FormatException('Missing or invalid "repo"', j)),
+    provider: CiProviderKind.parse(j['provider']),
+    hostMode: HostMode.parse(j['hostMode']),
+    hostLabels: [for (final l in _list(j['hostLabels'])) ?_string(l)],
+    pinnedHostIds: [for (final h in _list(j['pinnedHostIds'])) ?_string(h)],
+    maxParallel: _int(j['maxParallel']) ?? 1,
+    overflow: OverflowPolicy.fromJson(_map(j['overflow'])),
+  );
+}
+
+/// A repo's `.workpulse/deploy.yml`: how to deploy it from this machine.
+///
+/// ```yaml
+/// version: 1
+/// command: ./scripts/deploy.sh
+/// environments: [staging, prod]
+/// env: [DATABASE_URL, API_KEY]
+/// ```
+@immutable
+class DeployRecipe {
+  const DeployRecipe({required this.command, required this.environments, this.env = const []});
+
+  static const version = 1;
+  static final envNamePattern = RegExp(r'^[A-Z_][A-Z0-9_]*$');
+
+  /// Run with `sh -c` in the project's folder.
+  final String command;
+
+  /// The environments it may deploy to.
+  final List<VaultEnv> environments;
+
+  /// Names of the environment variables it needs; values come from the
+  /// vault, never from the file.
+  final List<String> env;
+
+  bool allows(VaultEnv environment) => environments.contains(environment);
+
+  Map<String, Object?> toJson() => {
+    'version': version,
+    'command': command,
+    'environments': [for (final e in environments) e.name],
+    'env': env,
+  };
+
+  /// Throws a [FormatException] saying what's wrong with the file.
+  factory DeployRecipe.fromJson(Map<String, Object?> j) {
+    if (j['version'] != version) {
+      throw FormatException('deploy.yml: "version" must be $version, got ${j['version']}');
+    }
+    final command = j['command'];
+    if (command is! String || command.trim().isEmpty) {
+      throw const FormatException('deploy.yml: "command" must be a non-empty string');
+    }
+    final envs = j['environments'];
+    if (envs is! List || envs.isEmpty) {
+      throw const FormatException('deploy.yml: "environments" must list staging and/or prod');
+    }
+    final environments = <VaultEnv>[];
+    for (final e in envs) {
+      final env = switch (e) {
+        'staging' => VaultEnv.staging,
+        'prod' => VaultEnv.prod,
+        _ => throw FormatException('deploy.yml: unknown environment "$e" (use staging or prod)'),
+      };
+      if (!environments.contains(env)) environments.add(env);
+    }
+    final names = j['env'] ?? const <Object?>[];
+    if (names is! List) throw const FormatException('deploy.yml: "env" must be a list of names');
+    final env = <String>[];
+    for (final n in names) {
+      if (n is! String || !envNamePattern.hasMatch(n)) {
+        throw FormatException('deploy.yml: "$n" is not a valid variable name (A-Z, 0-9, _)');
+      }
+      if (env.contains(n)) throw FormatException('deploy.yml: "$n" is listed twice');
+      env.add(n);
+    }
+    return DeployRecipe(command: command.trim(), environments: environments, env: env);
+  }
+}
+
+// --- Runner hosts (wp-agent status.json) ----------------------------------------
+
+/// A host is offline when its agent hasn't written `status.json` for this long.
+const kHostStaleAfter = Duration(minutes: 2);
+
+/// What a host's machine offers (`status.json` → `capability`).
+@immutable
+class HostCapability {
+  const HostCapability({
+    this.cpus = 0,
+    this.memoryMb = 0,
+    this.arch = '',
+    this.os = '',
+    this.classes = const [],
+  });
+  final int cpus;
+  final int memoryMb;
+  final String arch;
+  final String os;
+
+  /// The runner classes it serves.
+  final List<String> classes;
+
+  factory HostCapability.fromJson(Map<String, Object?> j) => HostCapability(
+    cpus: _int(j['cpus']) ?? 0,
+    memoryMb: _int(j['memoryMb']) ?? 0,
+    arch: _string(j['arch']) ?? '',
+    os: _string(j['os']) ?? '',
+    classes: [for (final c in _list(j['classes'])) ?_string(c)],
+  );
+}
+
+/// A host's load (`status.json` → `load`); each value null when unknown.
+@immutable
+class HostLoad {
+  const HostLoad({this.load1, this.cpuPercent, this.memoryUsedPercent});
+  final double? load1;
+  final double? cpuPercent;
+  final double? memoryUsedPercent;
+
+  factory HostLoad.fromJson(Map<String, Object?> j) => HostLoad(
+    load1: _double(j['load1']),
+    cpuPercent: _double(j['cpuPercent']),
+    memoryUsedPercent: _double(j['memoryUsedPercent']),
+  );
+}
+
+enum RunnerState {
+  starting,
+  idle,
+  busy,
+  restarting,
+  error,
+  stopped,
+
+  /// A value this version doesn't know.
+  unknown;
+
+  static RunnerState parse(Object? v) => values.firstWhere((s) => s.name == v, orElse: () => unknown);
+}
+
+/// One runner slot on a host (`status.json` → `runners[]`).
+@immutable
+class HostRunner {
+  const HostRunner({
+    required this.name,
+    required this.slotId,
+    required this.repo,
+    required this.runnerClass,
+    required this.state,
+    this.since,
+    this.jobsCompleted = 0,
+    this.lastError,
+  });
+
+  /// GitHub runner name, `<namePrefix>-<repoName>-<class>-<n>`.
+  final String name;
+
+  /// `<repoName>-<class>-<n>`; containers are `runner-<slotId>`, `dind-<slotId>`.
+  final String slotId;
+
+  /// `owner/name`.
+  final String repo;
+  final String runnerClass;
+  final RunnerState state;
+  final DateTime? since;
+  final int jobsCompleted;
+  final String? lastError;
+
+  factory HostRunner.fromJson(Map<String, Object?> j) => HostRunner(
+    name: _string(j['name']) ?? '',
+    slotId: _string(j['slotId']) ?? '',
+    repo: _string(j['repo']) ?? '',
+    runnerClass: _string(j['class']) ?? '',
+    state: RunnerState.parse(j['state']),
+    since: _date(j['since']),
+    jobsCompleted: _int(j['jobsCompleted']) ?? 0,
+    lastError: _string(j['lastError']),
+  );
+}
+
+/// A job waiting for one of a host's slots (`status.json` → `queuedJobs[]`).
+@immutable
+class QueuedJob {
+  const QueuedJob({
+    required this.repo,
+    required this.runId,
+    required this.jobId,
+    required this.name,
+    required this.runnerClass,
+    required this.queuedAt,
+  });
+  final String repo;
+  final int runId;
+  final int jobId;
+  final String name;
+  final String runnerClass;
+  final DateTime queuedAt;
+
+  factory QueuedJob.fromJson(Map<String, Object?> j) => QueuedJob(
+    repo: _string(j['repo']) ?? '',
+    runId: _int(j['runId']) ?? 0,
+    jobId: _int(j['jobId']) ?? 0,
+    name: _string(j['name']) ?? '',
+    runnerClass: _string(j['class']) ?? '',
+    queuedAt: _requiredDate(j, 'queuedAt'),
+  );
+}
+
+/// A repo the agent won't serve, and why (`status.json` → `refusedRepos[]`).
+@immutable
+class RefusedRepo {
+  const RefusedRepo({required this.repo, required this.reason});
+  final String repo;
+  final String reason;
+}
+
+/// A recent agent error (`status.json` → `errors[]`).
+@immutable
+class HostError {
+  const HostError({required this.at, required this.message});
+  final DateTime? at;
+  final String message;
+}
+
+/// How a host looks right now.
+enum HostHealth {
+  /// Fresh status and accepting work.
+  online,
+
+  /// Fresh status but not taking new jobs ([HostStatus.gate]).
+  gated,
+
+  /// No fresh status (agent down, machine off or unreachable).
+  offline,
+}
+
+/// What a host's agent last wrote to `~/.local/state/workpulse-agent/status.json`.
+@immutable
+class HostStatus {
+  const HostStatus({
+    required this.hostId,
+    required this.hostName,
+    required this.updatedAt,
+    this.schemaVersion = 1,
+    this.agentVersion,
+    this.appliedConfigVersion,
+    this.startedAt,
+    this.capability = const HostCapability(),
+    this.load = const HostLoad(),
+    this.gate,
+    this.slots = const {},
+    this.runners = const [],
+    this.queuedJobs = const [],
+    this.refusedRepos = const [],
+    this.errors = const [],
+  });
+
+  static const supportedSchema = 1;
+
+  final int schemaVersion;
+  final String hostId;
+  final String hostName;
+  final String? agentVersion;
+
+  /// The `configVersion` of the config.json the agent is running.
+  final int? appliedConfigVersion;
+
+  /// When the agent last wrote the file.
+  final DateTime updatedAt;
+  final DateTime? startedAt;
+  final HostCapability capability;
+  final HostLoad load;
+
+  /// Why the host isn't taking new jobs (`memory 92% > 85%`); null when it is.
+  final String? gate;
+
+  /// Runner class → configured slots (summed across repos).
+  final Map<String, int> slots;
+  final List<HostRunner> runners;
+  final List<QueuedJob> queuedJobs;
+  final List<RefusedRepo> refusedRepos;
+  final List<HostError> errors;
+
+  DateTime get lastSeen => updatedAt;
+
+  /// Whether the agent wrote within [staleAfter] of [now].
+  bool isFresh(DateTime now, {Duration staleAfter = kHostStaleAfter}) =>
+      now.difference(updatedAt) <= staleAfter;
+
+  HostHealth health(DateTime now, {Duration staleAfter = kHostStaleAfter}) =>
+      !isFresh(now, staleAfter: staleAfter)
+      ? HostHealth.offline
+      : gate != null
+      ? HostHealth.gated
+      : HostHealth.online;
+
+  /// Whether the agent runs the config with [configVersion] (false: an edit
+  /// hasn't been picked up yet).
+  bool isApplied(int configVersion) => appliedConfigVersion == configVersion;
+
+  List<HostRunner> runnersOf(String runnerClass) =>
+      runners.where((r) => r.runnerClass == runnerClass).toList();
+
+  int busySlots(String runnerClass) =>
+      runnersOf(runnerClass).where((r) => r.state == RunnerState.busy).length;
+
+  int idleSlots(String runnerClass) =>
+      runnersOf(runnerClass).where((r) => r.state == RunnerState.idle).length;
+
+  List<QueuedJob> queuedOf(String runnerClass) =>
+      queuedJobs.where((q) => q.runnerClass == runnerClass).toList();
+
+  HostStatus copyWith({
+    DateTime? updatedAt,
+    String? Function()? gate,
+    List<HostRunner>? runners,
+    List<QueuedJob>? queuedJobs,
+  }) => HostStatus(
+    schemaVersion: schemaVersion,
+    hostId: hostId,
+    hostName: hostName,
+    agentVersion: agentVersion,
+    appliedConfigVersion: appliedConfigVersion,
+    updatedAt: updatedAt ?? this.updatedAt,
+    startedAt: startedAt,
+    capability: capability,
+    load: load,
+    gate: gate == null ? this.gate : gate(),
+    slots: slots,
+    runners: runners ?? this.runners,
+    queuedJobs: queuedJobs ?? this.queuedJobs,
+    refusedRepos: refusedRepos,
+    errors: errors,
+  );
+
+  /// Parses `status.json`. Unknown fields are ignored and missing optional
+  /// ones default; throws a [FormatException] without `hostId` or
+  /// `updatedAt`, or for another `schemaVersion`.
+  factory HostStatus.fromJson(Map<String, Object?> j) {
+    final schema = _int(j['schemaVersion']) ?? supportedSchema;
+    if (schema != supportedSchema) {
+      throw FormatException(
+        'status.json: schemaVersion $schema is not supported (expected $supportedSchema)',
+      );
+    }
+    final hostId = _requiredString(j, 'hostId');
+    final gate = _string(j['gate']);
+    return HostStatus(
+      schemaVersion: schema,
+      hostId: hostId,
+      hostName: _string(j['hostName']) ?? hostId,
+      agentVersion: _string(j['agentVersion']),
+      appliedConfigVersion: _int(j['appliedConfigVersion']),
+      updatedAt: _requiredDate(j, 'updatedAt'),
+      startedAt: _date(j['startedAt']),
+      capability: HostCapability.fromJson(_map(j['capability'])),
+      load: HostLoad.fromJson(_map(j['load'])),
+      gate: gate == null || gate.isEmpty ? null : gate,
+      slots: {
+        for (final e in _map(j['slots']).entries)
+          if (e.value is num) e.key: (e.value! as num).toInt(),
+      },
+      runners: [for (final r in _list(j['runners'])) HostRunner.fromJson(_map(r))],
+      queuedJobs: [
+        for (final q in _list(j['queuedJobs']))
+          if (_date(_map(q)['queuedAt']) != null) QueuedJob.fromJson(_map(q)),
+      ],
+      refusedRepos: [
+        for (final r in _list(j['refusedRepos']))
+          RefusedRepo(repo: _string(_map(r)['repo']) ?? '', reason: _string(_map(r)['reason']) ?? ''),
+      ],
+      errors: [
+        for (final e in _list(j['errors']))
+          HostError(at: _date(_map(e)['at']), message: _string(_map(e)['message']) ?? ''),
+      ],
+    );
+  }
+}
+
+/// A machine that runs WorkPulse runners (through `wp-agent`).
+@immutable
+class RunnerHost {
+  const RunnerHost({required this.id, required this.name, this.serverId, this.status, this.readError});
+
+  /// The agent's `hostId`.
+  final String id;
+  final String name;
+
+  /// The `ServerProfile` WorkPulse reads it over; null: this machine.
+  final String? serverId;
+
+  /// Its last `status.json`; null if never read.
+  final HostStatus? status;
+
+  /// Why the last read of `status.json` failed (shown on the host card).
+  final String? readError;
+
+  bool get isLocal => serverId == null;
+
+  HostHealth health(DateTime now, {Duration staleAfter = kHostStaleAfter}) =>
+      status?.health(now, staleAfter: staleAfter) ?? HostHealth.offline;
+
+  bool isOnline(DateTime now, {Duration staleAfter = kHostStaleAfter}) =>
+      health(now, staleAfter: staleAfter) != HostHealth.offline;
+
+  RunnerHost copyWith({HostStatus? status, String? Function()? readError}) => RunnerHost(
+    id: id,
+    name: name,
+    serverId: serverId,
+    status: status ?? this.status,
+    readError: readError == null ? this.readError : readError(),
+  );
+}

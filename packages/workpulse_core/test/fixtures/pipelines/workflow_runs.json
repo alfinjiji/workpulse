@@ -1,0 +1,61 @@
+{
+  "total_count": 3,
+  "workflow_runs": [
+    {
+      "id": 12218876543,
+      "name": "CI",
+      "node_id": "WFR_kwLOMv1x2s8AAAAC2Kq3fw",
+      "head_branch": "feat/44-pipeline-core-models",
+      "head_sha": "8709c36f1b2e7d8a9c0e1f2a3b4c5d6e7f8a9b0c",
+      "path": ".github/workflows/ci.yml",
+      "display_title": "feat(core): pipeline and runner-host models",
+      "run_number": 212,
+      "event": "pull_request",
+      "status": "in_progress",
+      "conclusion": null,
+      "workflow_id": 101928374,
+      "check_suite_id": 31234567890,
+      "url": "https://api.github.com/repos/alfinjiji/workpulse/actions/runs/12218876543",
+      "html_url": "https://github.com/alfinjiji/workpulse/actions/runs/12218876543",
+      "pull_requests": [],
+      "created_at": "2026-12-08T09:58:12Z",
+      "updated_at": "2026-12-08T09:59:40Z",
+      "actor": { "login": "alfinjiji", "id": 1234567, "type": "User", "site_admin": false },
+      "run_attempt": 1,
+      "run_started_at": "2026-12-08T09:58:12Z",
+      "triggering_actor": { "login": "alfinjiji", "id": 1234567, "type": "User" },
+      "head_commit": { "id": "8709c36f1b2e7d8a9c0e1f2a3b4c5d6e7f8a9b0c", "message": "feat(core): pipeline models" },
+      "repository": { "id": 853123456, "name": "workpulse", "full_name": "alfinjiji/workpulse", "private": true }
+    },
+    {
+      "id": 12218001122,
+      "name": "Deploy",
+      "head_branch": "main",
+      "head_sha": "39c1db1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e",
+      "display_title": "Deploy",
+      "run_number": 48,
+      "event": "workflow_dispatch",
+      "status": "completed",
+      "conclusion": "timed_out",
+      "html_url": "https://github.com/alfinjiji/workpulse/actions/runs/12218001122",
+      "created_at": "2026-12-08T08:00:00Z",
+      "updated_at": "2026-12-08T08:30:05Z",
+      "actor": { "login": "alfinjiji", "id": 1234567 },
+      "run_attempt": 2
+    },
+    {
+      "id": 12217000001,
+      "name": "Nightly",
+      "head_branch": "main",
+      "head_sha": "c4da9561e2f0a7b3d8e94c1f5a6b2d7e8f9a0b1c",
+      "run_number": 7,
+      "event": "schedule",
+      "status": "some_future_status",
+      "conclusion": "some_future_conclusion",
+      "html_url": "https://github.com/alfinjiji/workpulse/actions/runs/12217000001",
+      "created_at": "2026-12-07T02:00:00Z",
+      "updated_at": "2026-12-07T02:11:00Z",
+      "actor": { "login": "github-actions[bot]", "id": 41898282, "type": "Bot" }
+    }
+  ]
+}

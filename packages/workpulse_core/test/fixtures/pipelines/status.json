@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "hostId": "home",
+  "hostName": "Home server",
+  "agentVersion": "0.1.0",
+  "appliedConfigVersion": 1,
+  "updatedAt": "2026-12-08T10:00:00Z",
+  "startedAt": "2026-12-08T09:00:00Z",
+  "capability": { "cpus": 8, "memoryMb": 31890, "arch": "x64", "os": "linux", "classes": ["wp-ci", "wp-deploy"] },
+  "load": { "load1": 0.8, "cpuPercent": null, "memoryUsedPercent": 41.2 },
+  "gate": null,
+  "slots": { "wp-ci": 2, "wp-deploy": 1 },
+  "runners": [
+    {
+      "name": "wp-home-nestofar-be-wp-ci-1",
+      "slotId": "nestofar-be-wp-ci-1",
+      "repo": "alfinjiji/nestofar-be",
+      "class": "wp-ci",
+      "state": "idle",
+      "since": "2026-12-08T09:59:00Z",
+      "jobsCompleted": 3,
+      "lastError": null
+    },
+    {
+      "name": "wp-home-nestofar-fe-wp-ci-1",
+      "slotId": "nestofar-fe-wp-ci-1",
+      "repo": "alfinjiji/nestofar-fe",
+      "class": "wp-ci",
+      "state": "busy",
+      "since": "2026-12-08T09:59:30Z",
+      "jobsCompleted": 0,
+      "lastError": null
+    },
+    {
+      "name": "wp-home-nestofar-be-wp-deploy-1",
+      "slotId": "nestofar-be-wp-deploy-1",
+      "repo": "alfinjiji/nestofar-be",
+      "class": "wp-deploy",
+      "state": "restarting",
+      "since": "2026-12-08T09:59:50Z",
+      "jobsCompleted": 1,
+      "lastError": "runner exited with code 1"
+    }
+  ],
+  "queuedJobs": [
+    { "repo": "alfinjiji/nestofar-be", "runId": 123, "jobId": 456, "name": "check", "class": "wp-ci", "queuedAt": "2026-12-08T09:58:00Z" }
+  ],
+  "refusedRepos": [ { "repo": "alfinjiji/workpulse", "reason": "public repository: self-hosted runners are only allowed on private repos" } ],
+  "errors": [ { "at": "2026-12-08T09:30:00Z", "message": "registration token: 401 Bad credentials" } ]
+}

@@ -5,6 +5,7 @@ import '../models/docker.dart';
 import '../models/github.dart';
 import '../models/notes.dart';
 import '../models/notification.dart';
+import '../models/pipelines.dart';
 import '../models/project.dart';
 import '../models/release.dart';
 import '../models/servers.dart';
@@ -256,4 +257,73 @@ abstract interface class NotesRepo {
 
   /// Rewrites positions so [orderedIds] appear in that order.
   Future<void> reorderStickies(List<String> orderedIds);
+}
+
+/// GitHub Actions (later maybe other CI) for one pipeline project: runs,
+/// jobs and deployments, read by polling. [projectId] is the
+/// `PipelineProject.projectId`.
+abstract interface class CiProvider {
+  /// Recent workflow runs, newest first.
+  Stream<List<WorkflowRun>> watchRuns(String projectId);
+
+  /// Recent deployments, newest first, each with its latest status.
+  Stream<List<Deployment>> watchDeployments(String projectId);
+
+  /// Fetches runs and deployments now (Sync now).
+  Future<AppResult<void>> refresh(String projectId);
+
+  /// The jobs of one run (with steps and the runner that took each).
+  Future<AppResult<List<WorkflowJob>>> jobs(String projectId, int runId);
+
+  /// Starts the repo's deploy workflow (`workflow_dispatch`) for [environment] at [ref].
+  Future<AppResult<void>> dispatchDeploy(String projectId, VaultEnv environment, {required String ref});
+
+  /// Runs [runId] again; with [failedOnly], only its failed jobs.
+  Future<AppResult<void>> rerun(String projectId, int runId, {bool failedOnly = false});
+  Future<AppResult<void>> cancel(String projectId, int runId);
+}
+
+/// The machines running `wp-agent`, with the `status.json` each last wrote.
+abstract interface class RunnerHostRepo {
+  Stream<List<RunnerHost>> watchHosts();
+
+  /// Reads every host's `status.json` now.
+  Future<AppResult<void>> refresh();
+}
+
+/// Each project's pipeline settings (where its jobs run).
+abstract interface class PipelineProjectStore {
+  Stream<List<PipelineProject>> watch();
+
+  /// Adds or replaces the settings of [project]'s `projectId`.
+  Future<AppResult<PipelineProject>> save(PipelineProject project);
+  Future<AppResult<void>> delete(String projectId);
+}
+
+/// A deploy started by [LocalDeployer].
+abstract interface class LocalDeployRun {
+  /// Output lines (stdout and stderr), with secret values masked.
+  Stream<String> get output;
+
+  /// The command's exit code; non-zero when it failed or was cancelled.
+  Future<int> get exitCode;
+
+  /// Stops the command (SIGTERM, then SIGKILL).
+  Future<void> cancel();
+}
+
+/// Runs a repo's `.workpulse/deploy.yml` recipe from this machine.
+abstract interface class LocalDeployer {
+  /// Runs [recipe]'s command in the project's folder for [environment].
+  /// [secrets] holds a value (read from the vault by the caller) for every
+  /// name in `recipe.env`; only those are passed to the command.
+  ///
+  /// Fails without starting when [environment] isn't in the recipe, a
+  /// secret is missing, or a deploy of the project is already running.
+  Future<AppResult<LocalDeployRun>> deploy(
+    String projectId,
+    DeployRecipe recipe, {
+    required VaultEnv environment,
+    required Map<String, String> secrets,
+  });
 }
