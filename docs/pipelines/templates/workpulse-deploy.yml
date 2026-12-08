@@ -1,0 +1,22 @@
+# WorkPulse deploy recipe: .workpulse/deploy.yml
+#
+# Copy this file to .workpulse/deploy.yml in a selected repo. It describes the
+# one deploy entry point that deploy.yml (runner hosts / GitHub-hosted) and the
+# WorkPulse laptop fallback both call. Validated by
+# docs/pipelines/deploy-recipe.schema.json in alfinjiji/workpulse.
+version: 1
+
+# The deploy command, run by bash from the repo root with DEPLOY_ENV set to
+# the environment name and DEPLOY_REF to the deployed ref. Keep it identical
+# to the Deploy step in .github/workflows/deploy.yml.
+command: make deploy ENV="$DEPLOY_ENV"
+
+# Environments this repo deploys to. Each one is a GitHub Environment with the
+# same name, and a WorkPulse vault environment.
+environments: [staging, prod]
+
+# Names (never values) of the variables the command needs. On GitHub they come
+# from the Environment's secrets; on the laptop from WorkPulse vault bindings.
+env:
+  - DATABASE_URL
+  - SSH_PRIVATE_KEY
