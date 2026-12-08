@@ -49,3 +49,6 @@ app.*.map.json
 
 # Release packaging output
 dist/
+
+# Runner host secrets (WP_RUNNER_PAT)
+infra/runners/.env

@@ -1,0 +1,27 @@
+# wp-agent on a runner host. Use the Makefile (`make up`), which builds the images and sets
+# WP_UID / WP_DOCKER_GID / WP_CONFIG_DIR / WP_STATE_DIR.
+name: workpulse-runners
+
+services:
+  agent:
+    image: ${WP_AGENT_IMAGE:-workpulse-agent:local}
+    # Not labelled workpulse.agent=1 on purpose: the agent sweeps everything carrying that label.
+    restart: unless-stopped
+    # On SIGTERM the agent removes its runners and deregisters them from GitHub; give it time.
+    stop_grace_period: 2m
+    # Run as the host user (files in ~/.local/state stay theirs) in the docker socket's group.
+    user: '${WP_UID:?run via make}:${WP_DOCKER_GID:?run via make}'
+    env_file:
+      # WP_RUNNER_PAT. Optional here so `make down`/`logs` work without it; `make up` checks it.
+      - path: .env
+        required: false
+    volumes:
+      # The only host bind mounts in the stack. Runner and dind containers get none.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${WP_CONFIG_DIR:?run via make}:/config:ro
+      - ${WP_STATE_DIR:?run via make}:/state
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'

@@ -1,0 +1,537 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'config.dart';
+import 'docker.dart';
+import 'github_api.dart';
+import 'log.dart';
+import 'status.dart';
+
+const agentVersion = '0.1.0';
+
+/// Where things live inside the runner container (see infra/runners/runner.Dockerfile).
+const runnerWorkDir = '/home/runner/_work';
+const runnerToolCache = '/opt/hostedtoolcache';
+const dindSocketDir = '/dind-sock';
+
+/// gid of the `docker` group in the runner image; dind hands its unix socket to this group.
+const runnerDockerGid = 2375;
+const dindImage = 'docker:dind';
+
+/// Volume names of a slot. All but [toolCache] are recycled with the slot after every job.
+class SlotVolumes {
+  SlotVolumes(String slotId)
+    : dindData = 'wp-dind-$slotId',
+      certs = 'wp-certs-$slotId',
+      socket = 'wp-sock-$slotId',
+      work = 'wp-work-$slotId',
+      toolCache = 'wp-toolcache-$slotId';
+  final String dindData;
+  final String certs;
+  final String socket;
+  final String work;
+  final String toolCache;
+
+  List<String> get recycled => [dindData, certs, socket, work];
+}
+
+/// What the agent knows about one slot.
+class _Slot {
+  _Slot(this.spec, DateTime now) : since = now, nextAttempt = now;
+  final SlotSpec spec;
+  RunnerState state = RunnerState.starting;
+  DateTime since;
+  int jobsCompleted = 0;
+  String? lastError;
+
+  /// The runner + dind pair currently exists.
+  bool active = false;
+  int failures = 0;
+  DateTime nextAttempt;
+
+  void set(RunnerState s, DateTime now) {
+    if (s != state) since = now;
+    state = s;
+  }
+}
+
+/// Keeps one ephemeral runner + dind pair alive per configured slot.
+///
+/// Single-threaded polling design: [tick] does everything (create, detect exits, recycle, poll
+/// GitHub, write status). [run] calls it every [tickInterval] until [stop].
+class Supervisor {
+  Supervisor({
+    required this.github,
+    required this.docker,
+    required this.statusSink,
+    required this.hostProbe,
+    required this.log,
+    DateTime Function()? clock,
+    this.tickInterval = const Duration(seconds: 5),
+    this.githubPollInterval = const Duration(seconds: 15),
+    this.visibilityRecheckInterval = const Duration(seconds: 60),
+    this.minBackoff = const Duration(seconds: 5),
+    this.maxBackoff = const Duration(minutes: 5),
+  }) : _clock = clock ?? DateTime.now {
+    _startedAt = _clock();
+  }
+
+  final GitHubApi github;
+  final Docker docker;
+  final StatusSink statusSink;
+  final HostProbe hostProbe;
+  final Log log;
+  final DateTime Function() _clock;
+  final Duration tickInterval;
+  final Duration githubPollInterval;
+  final Duration visibilityRecheckInterval;
+  final Duration minBackoff;
+  final Duration maxBackoff;
+
+  late final DateTime _startedAt;
+  AgentConfig? _config;
+  String _fallbackHostId = 'unknown';
+  final Map<String, _Slot> _slots = {};
+
+  /// repo -> refusal reason.
+  final Map<String, String> _refused = {};
+  final Map<String, DateTime> _repoCheckedAt = {};
+  final Map<String, Map<String, RunnerInfo>> _ghRunners = {};
+  final Map<String, DateTime> _ghPolledAt = {};
+  final List<AgentError> _errors = [];
+  final Completer<void> _stop = Completer<void>();
+  bool _stopped = false;
+
+  bool get stopping => _stop.isCompleted;
+  AgentConfig? get config => _config;
+
+  /// For a status file when there is no valid config yet.
+  set fallbackHostId(String id) => _fallbackHostId = id;
+
+  /// Records an error in status.json and the log.
+  void recordError(String message) {
+    final m = log.redact(message);
+    log.error(m);
+    _errors.add(AgentError(_clock(), m));
+    if (_errors.length > 20) _errors.removeAt(0);
+  }
+
+  /// Clean up leftovers of a previous run. Call once before the first [applyConfig].
+  Future<void> startup(AgentConfig? config) async {
+    log.info('wp-agent $agentVersion starting');
+    await _sweep(config);
+    if (config != null) await applyConfig(config);
+    await writeStatus();
+  }
+
+  /// Applies a (new) config: removes slots that disappeared, adds new ones.
+  Future<void> applyConfig(AgentConfig config) async {
+    final old = _config;
+    _config = config;
+    final wanted = {for (final s in config.slotSpecs) s.slotId: s};
+    for (final id in _slots.keys.toList()) {
+      final cur = _slots[id]!;
+      final next = wanted[id];
+      if (next == null || next.repo != cur.spec.repo || next.runnerName != cur.spec.runnerName) {
+        log.info('slot $id removed from config');
+        await _teardownSlot(cur, deregister: true);
+        _slots.remove(id);
+      }
+    }
+    for (final s in wanted.values) {
+      _slots.putIfAbsent(s.slotId, () => _Slot(s, _clock()));
+    }
+    _refused.removeWhere((repo, _) => !config.repos.any((r) => r.repo == repo));
+    if (old == null || old.configVersion != config.configVersion) {
+      log.info(
+        'applied configVersion ${config.configVersion}: ${_slots.length} slot(s) on '
+        '${config.repos.length} repo(s)',
+      );
+    }
+  }
+
+  /// One pass of the control loop.
+  Future<void> tick() async {
+    if (stopping) return;
+    final now = _clock();
+    List<ContainerStatus> containers;
+    try {
+      containers = await docker.listContainers();
+    } on DockerException catch (e) {
+      recordError('docker: $e');
+      await writeStatus();
+      return;
+    }
+    final byName = {for (final c in containers) c.name: c};
+
+    await _pollGitHub(now);
+
+    for (final slot in _slots.values.toList()) {
+      if (stopping) break;
+      if (_refused.containsKey(slot.spec.repo) && slot.active) {
+        await _teardownSlot(slot, deregister: true);
+      }
+      if (slot.active) {
+        await _checkActive(slot, byName, now);
+      }
+      if (!slot.active && !_clock().isBefore(slot.nextAttempt)) {
+        await _create(slot);
+      }
+    }
+    await writeStatus();
+  }
+
+  /// Runs [tick] until [stop], then deregisters and removes everything. [beforeTick] can e.g.
+  /// reload the config.
+  Future<void> run({Future<void> Function()? beforeTick}) async {
+    while (!stopping) {
+      if (beforeTick != null) await beforeTick();
+      await tick();
+      await Future.any([Future<void>.delayed(tickInterval), _stop.future]);
+    }
+    await shutdown();
+  }
+
+  void stop() {
+    if (!_stop.isCompleted) _stop.complete();
+  }
+
+  /// Deregisters every runner, removes all labelled containers, recycled volumes and networks.
+  /// Tool-cache volumes are kept (they are only removed by `make clean`).
+  Future<void> shutdown() async {
+    if (_stopped) return;
+    _stopped = true;
+    stop();
+    log.info('shutting down: removing runners and deregistering them from GitHub');
+    await _sweep(_config);
+    final now = _clock();
+    for (final s in _slots.values) {
+      s.active = false;
+      s.set(RunnerState.stopped, now);
+    }
+    await writeStatus();
+    log.info('stopped');
+  }
+
+  Future<void> writeStatus() async {
+    final c = _config;
+    final cap = hostProbe.capability();
+    final totals = c?.slotTotals ?? const <String, int>{};
+    final status = AgentStatus(
+      hostId: c?.hostId ?? _fallbackHostId,
+      hostName: c?.hostName ?? _fallbackHostId,
+      agentVersion: agentVersion,
+      appliedConfigVersion: c?.configVersion,
+      updatedAt: _clock(),
+      startedAt: _startedAt,
+      capability: cap,
+      classes: [
+        for (final e in totals.entries)
+          if (e.value > 0) e.key,
+      ]..sort(),
+      load: hostProbe.load(),
+      slots: totals,
+      runners: [
+        for (final s in _slots.values)
+          RunnerStatus(
+            name: s.spec.runnerName,
+            slotId: s.spec.slotId,
+            repo: s.spec.repo,
+            cls: s.spec.cls,
+            state: s.state,
+            since: s.since,
+            jobsCompleted: s.jobsCompleted,
+            lastError: s.lastError,
+          ),
+      ],
+      refusedRepos: Map.of(_refused),
+      errors: List.of(_errors),
+    );
+    try {
+      await statusSink.write(status);
+    } on Object catch (e) {
+      log.error('cannot write status.json: $e');
+    }
+  }
+
+  // --- slot lifecycle ---
+
+  Future<void> _checkActive(_Slot slot, Map<String, ContainerStatus> byName, DateTime now) async {
+    final runner = byName[slot.spec.runnerContainer];
+    final dind = byName[slot.spec.dindContainer];
+    if (runner != null && runner.running && dind != null && dind.running) {
+      final gh = _ghRunners[slot.spec.repo]?[slot.spec.runnerName];
+      if (gh == null) {
+        // Not registered yet (or GitHub not polled yet): container up counts as idle once polled.
+        slot.set(_ghRunners.containsKey(slot.spec.repo) ? RunnerState.starting : RunnerState.idle, now);
+      } else if (gh.busy) {
+        slot.set(RunnerState.busy, now);
+      } else {
+        slot.set(gh.online ? RunnerState.idle : RunnerState.starting, now);
+      }
+      return;
+    }
+
+    // The pair is broken or the runner finished its one job: recycle it.
+    String? error;
+    if (runner == null) {
+      error = 'runner container disappeared';
+    } else if (runner.running) {
+      error = 'dind container stopped';
+    } else if (runner.exitCode == 0) {
+      slot.jobsCompleted++;
+      log.info('${slot.spec.runnerName}: runner exited after its job; recycling');
+    } else {
+      error = 'runner exited with code ${runner.exitCode}';
+      final tail = await docker.logsTail(slot.spec.runnerContainer, 15);
+      if (tail.isNotEmpty) log.warn('${slot.spec.runnerContainer} output:\n$tail');
+    }
+    await _teardownSlot(slot, deregister: error != null);
+    if (error == null) {
+      slot.failures = 0;
+      slot.lastError = null;
+      slot.set(RunnerState.restarting, now);
+      slot.nextAttempt = now;
+    } else {
+      _fail(slot, error);
+    }
+  }
+
+  Future<void> _create(_Slot slot) async {
+    final spec = slot.spec;
+    final config = _config!;
+    final now = _clock();
+    if (slot.state != RunnerState.error) {
+      slot.set(slot.jobsCompleted > 0 ? RunnerState.restarting : RunnerState.starting, now);
+    }
+
+    // 1. Never put a runner on a repo that is not private.
+    final problem = await _checkVisibility(spec.repo, force: true);
+    if (problem != null) {
+      if (problem.refused) {
+        slot.lastError = problem.reason;
+        slot.set(RunnerState.error, now);
+        slot.nextAttempt = now.add(maxBackoff);
+      } else {
+        _fail(slot, problem.reason);
+      }
+      return;
+    }
+
+    // 2. Registration token (short-lived, single use).
+    String token;
+    try {
+      token = await github.registrationToken(spec.repo);
+      log.addSecret(token);
+    } on GitHubException catch (e) {
+      _fail(slot, e.message);
+      return;
+    }
+
+    // 3. Network, volumes, dind, runner.
+    final vols = SlotVolumes(spec.slotId);
+    final labels = {agentLabel: '1', slotLabel: spec.slotId};
+    try {
+      await docker.createNetwork(spec.network, labels);
+      for (final v in vols.recycled) {
+        await docker.createVolume(v, labels);
+      }
+      await docker.createVolume(vols.toolCache, {...labels, kindLabel: kindCache});
+      await docker.run(dindSpec(spec));
+      await docker.run(runnerSpec(spec, config.runnerImage, token));
+    } on DockerException catch (e) {
+      await _teardownSlot(slot, deregister: false);
+      _fail(slot, 'docker: $e');
+      return;
+    }
+    slot.active = true;
+    slot.lastError = null;
+    slot.set(RunnerState.starting, _clock());
+    log.info('${spec.runnerName}: started ${spec.runnerContainer} + ${spec.dindContainer}');
+  }
+
+  /// `docker:dind` with TLS on tcp/2376 (entrypoint default) plus a unix socket in a per-slot
+  /// volume that the runner container exposes as /var/run/docker.sock.
+  static ContainerSpec dindSpec(SlotSpec spec) {
+    final vols = SlotVolumes(spec.slotId);
+    return ContainerSpec(
+      name: spec.dindContainer,
+      image: dindImage,
+      labels: {agentLabel: '1', slotLabel: spec.slotId, 'workpulse.role': 'dind'},
+      hostname: spec.dindContainer,
+      network: spec.network,
+      networkAliases: ['docker'],
+      privileged: true,
+      env: {'DOCKER_TLS_CERTDIR': '/certs'},
+      mounts: [
+        VolumeMount(vols.dindData, '/var/lib/docker'),
+        VolumeMount(vols.certs, '/certs'),
+        VolumeMount(vols.socket, dindSocketDir),
+        // Same path as in the runner so `docker run -v $PWD:...` from a job sees the checkout.
+        VolumeMount(vols.work, runnerWorkDir),
+      ],
+      // Extra flags are appended to the entrypoint's defaults (unix + TLS tcp hosts).
+      command: ['--host=unix://$dindSocketDir/docker.sock', '--group=$runnerDockerGid'],
+    );
+  }
+
+  static ContainerSpec runnerSpec(SlotSpec spec, String image, String token) {
+    final vols = SlotVolumes(spec.slotId);
+    return ContainerSpec(
+      name: spec.runnerContainer,
+      image: image,
+      labels: {agentLabel: '1', slotLabel: spec.slotId, 'workpulse.role': 'runner'},
+      hostname: spec.runnerContainer,
+      network: spec.network,
+      env: {
+        'RUNNER_URL': 'https://github.com/${spec.repo}',
+        'RUNNER_NAME': spec.runnerName,
+        'RUNNER_LABELS': spec.customLabels,
+        'RUNNER_TOOL_CACHE': runnerToolCache,
+        'AGENT_TOOLSDIRECTORY': runnerToolCache,
+        'WP_DIND_HOST': spec.dindContainer,
+      },
+      secretEnv: {'RUNNER_TOKEN': token},
+      mounts: [
+        VolumeMount(vols.socket, dindSocketDir),
+        VolumeMount(vols.certs, '/certs', readOnly: true),
+        VolumeMount(vols.work, runnerWorkDir),
+        VolumeMount(vols.toolCache, runnerToolCache),
+      ],
+    );
+  }
+
+  void _fail(_Slot slot, String message) {
+    slot.failures++;
+    final delay = backoff(slot.failures, minBackoff, maxBackoff);
+    slot.lastError = log.redact(message);
+    slot.set(RunnerState.error, _clock());
+    slot.nextAttempt = _clock().add(delay);
+    recordError('${slot.spec.runnerName}: $message (retry in ${delay.inSeconds}s)');
+  }
+
+  /// Exponential backoff: min, 2*min, 4*min ... capped at max.
+  static Duration backoff(int failures, Duration min, Duration max) {
+    final factor = math.pow(2, math.max(0, math.min(failures - 1, 20))).toInt();
+    final d = min * factor;
+    return d > max ? max : d;
+  }
+
+  /// Removes a slot's containers, recycled volumes and network; optionally deletes its GitHub
+  /// registration. The tool-cache volume is kept.
+  Future<void> _teardownSlot(_Slot slot, {required bool deregister}) async {
+    final spec = slot.spec;
+    try {
+      await docker.removeContainers([spec.runnerContainer, spec.dindContainer]);
+      await docker.removeVolumes(SlotVolumes(spec.slotId).recycled);
+      await docker.removeNetworks([spec.network]);
+    } on DockerException catch (e) {
+      recordError('cleanup of ${spec.slotId}: $e');
+    }
+    slot.active = false;
+    if (deregister) await _deregister(spec.repo, {spec.runnerName});
+  }
+
+  /// Removes everything labelled by the agent (except tool caches) and deregisters every runner
+  /// name the config defines.
+  Future<void> _sweep(AgentConfig? config) async {
+    try {
+      final containers = await docker.listContainers();
+      await docker.removeContainers([for (final c in containers) c.name]);
+    } on DockerException catch (e) {
+      recordError('cleanup: $e');
+    }
+    if (config != null) {
+      for (final r in config.repos) {
+        final names = {
+          for (final s in config.slotSpecs)
+            if (s.repo == r.repo) s.runnerName,
+        };
+        if (names.isNotEmpty) await _deregister(r.repo, names);
+      }
+    }
+    try {
+      final vols = await docker.listVolumes();
+      await docker.removeVolumes([
+        for (final v in vols)
+          if (v.labels[kindLabel] != kindCache) v.name,
+      ]);
+      final nets = await docker.listNetworks();
+      await docker.removeNetworks([for (final n in nets) n.name]);
+    } on DockerException catch (e) {
+      recordError('cleanup: $e');
+    }
+  }
+
+  Future<void> _deregister(String repo, Set<String> names) async {
+    try {
+      final runners = await github.listRunners(repo);
+      for (final r in runners.where((r) => names.contains(r.name))) {
+        await github.deleteRunner(repo, r.id);
+        log.info('deregistered ${r.name} from $repo');
+      }
+    } on GitHubException catch (e) {
+      if (e.statusCode == 404) {
+        // Repo gone or invisible to the PAT: nothing of ours can be registered there.
+        log.warn('deregister runners of $repo: ${e.message}');
+      } else {
+        recordError('deregister runners of $repo: ${e.message}');
+      }
+    }
+  }
+
+  /// Null when [repo] may get runners. Otherwise the reason; `refused` when the repo itself is
+  /// not allowed (public / invisible), false for transient errors. Records refusals.
+  Future<({String reason, bool refused})?> _checkVisibility(String repo, {bool force = false}) async {
+    final now = _clock();
+    final last = _repoCheckedAt[repo];
+    if (!force && last != null && now.difference(last) < visibilityRecheckInterval) {
+      final r = _refused[repo];
+      return r == null ? null : (reason: r, refused: true);
+    }
+    try {
+      final info = await github.getRepo(repo);
+      _repoCheckedAt[repo] = now;
+      if (!info.private || (info.visibility != null && info.visibility != 'private')) {
+        const reason = 'public repository: self-hosted runners are only allowed on private repos';
+        if (!_refused.containsKey(repo)) {
+          recordError('REFUSED $repo: $reason (visibility: ${info.visibility ?? 'public'})');
+        }
+        _refused[repo] = reason;
+        return (reason: reason, refused: true);
+      }
+      _refused.remove(repo);
+      return null;
+    } on GitHubException catch (e) {
+      if (e.statusCode == 404) {
+        const reason = 'repository not found or the PAT cannot see it';
+        if (_refused[repo] != reason) recordError('REFUSED $repo: $reason');
+        _refused[repo] = reason;
+        return (reason: reason, refused: true);
+      }
+      // Unknown (network, 401...): do not start a runner, but do not mark the repo refused.
+      return (reason: 'cannot check repository visibility: ${e.message}', refused: false);
+    }
+  }
+
+  /// Refreshes runner busy/online state and re-checks visibility of repos that have runners.
+  Future<void> _pollGitHub(DateTime now) async {
+    final repos = {
+      for (final s in _slots.values)
+        if (s.active) s.spec.repo,
+    };
+    for (final repo in repos) {
+      await _checkVisibility(repo);
+      final last = _ghPolledAt[repo];
+      if (last != null && now.difference(last) < githubPollInterval) continue;
+      _ghPolledAt[repo] = now;
+      try {
+        final list = await github.listRunners(repo);
+        _ghRunners[repo] = {for (final r in list) r.name: r};
+      } on GitHubException catch (e) {
+        _ghRunners.remove(repo);
+        log.warn('runner list of $repo: ${e.message}');
+      }
+    }
+  }
+}

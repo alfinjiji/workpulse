@@ -1,0 +1,10 @@
+/// wp-agent: keeps ephemeral GitHub Actions runners (each with its own dind) alive on a host.
+library;
+
+export 'src/config.dart';
+export 'src/docker.dart';
+export 'src/github_api.dart';
+export 'src/log.dart';
+export 'src/smoke.dart';
+export 'src/status.dart';
+export 'src/supervisor.dart';

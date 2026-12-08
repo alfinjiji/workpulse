@@ -1,0 +1,3 @@
+# Keep .env (the PAT) and everything else out of the runner build context.
+*
+!runner-entrypoint.sh

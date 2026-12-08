@@ -1,0 +1,151 @@
+import 'package:workpulse_runner_agent/workpulse_runner_agent.dart';
+
+class FakeGitHub implements GitHubApi {
+  /// repo -> visibility (`private`, `public`, `internal`); missing = 404.
+  final Map<String, String> visibility = {};
+
+  /// repo -> registered runners.
+  final Map<String, List<RunnerInfo>> runners = {};
+  final List<String> deleted = [];
+  final List<String> tokensIssued = [];
+  GitHubException? tokenError;
+  var _next = 0;
+
+  @override
+  Future<RepoInfo> getRepo(String repo) async {
+    final v = visibility[repo];
+    if (v == null) throw GitHubException('read repo $repo: 404 Not Found', statusCode: 404);
+    return RepoInfo(private: v == 'private', visibility: v);
+  }
+
+  @override
+  Future<String> registrationToken(String repo) async {
+    if (tokenError != null) throw tokenError!;
+    final t = 'REGTOKEN-${++_next}-secret';
+    tokensIssued.add(t);
+    return t;
+  }
+
+  /// Simulates `config.sh` registering [name].
+  void register(String repo, String name, {bool online = true, bool busy = false}) {
+    final list = runners.putIfAbsent(repo, () => []);
+    list.removeWhere((r) => r.name == name);
+    list.add(RunnerInfo(id: ++_next, name: name, online: online, busy: busy));
+  }
+
+  @override
+  Future<List<RunnerInfo>> listRunners(String repo) async => List.of(runners[repo] ?? const []);
+
+  @override
+  Future<void> deleteRunner(String repo, int id) async {
+    final list = runners[repo] ?? [];
+    final r = list.firstWhere((r) => r.id == id);
+    list.remove(r);
+    deleted.add(r.name);
+  }
+}
+
+class FakeContainer {
+  FakeContainer(this.spec);
+  final ContainerSpec spec;
+  bool running = true;
+  int? exitCode;
+}
+
+class FakeDocker implements Docker {
+  final Map<String, FakeContainer> containers = {};
+  final Map<String, Map<String, String>> volumes = {};
+  final Map<String, Map<String, String>> networks = {};
+  final List<ContainerSpec> runs = [];
+
+  /// Unlabelled resources that must never be touched.
+  final Set<String> foreignContainers = {'someone-elses-db'};
+  void Function(ContainerSpec spec)? onRun;
+  DockerException? runError;
+
+  void exit(String name, int code) {
+    containers[name]!
+      ..running = false
+      ..exitCode = code;
+  }
+
+  @override
+  Future<void> createNetwork(String name, Map<String, String> labels) async {
+    if (networks.containsKey(name)) throw DockerException('network $name already exists');
+    networks[name] = labels;
+  }
+
+  @override
+  Future<void> createVolume(String name, Map<String, String> labels) async {
+    volumes.putIfAbsent(name, () => labels);
+  }
+
+  @override
+  Future<void> run(ContainerSpec spec) async {
+    if (runError != null) throw runError!;
+    if (containers.containsKey(spec.name)) throw DockerException('name ${spec.name} in use');
+    containers[spec.name] = FakeContainer(spec);
+    runs.add(spec);
+    onRun?.call(spec);
+  }
+
+  @override
+  Future<List<ContainerStatus>> listContainers() async => [
+    for (final c in containers.values)
+      ContainerStatus(name: c.spec.name, running: c.running, exitCode: c.exitCode, labels: c.spec.labels),
+  ];
+
+  @override
+  Future<List<DockerResource>> listVolumes() async => [
+    for (final e in volumes.entries) DockerResource(e.key, e.value),
+  ];
+
+  @override
+  Future<List<DockerResource>> listNetworks() async => [
+    for (final e in networks.entries) DockerResource(e.key, e.value),
+  ];
+
+  @override
+  Future<void> removeContainers(Iterable<String> names) async {
+    for (final n in names) {
+      if (containers[n]?.spec.labels[agentLabel] == '1') containers.remove(n);
+    }
+  }
+
+  @override
+  Future<void> removeVolumes(Iterable<String> names) async {
+    for (final n in names) {
+      if (volumes[n]?[agentLabel] == '1') volumes.remove(n);
+    }
+  }
+
+  @override
+  Future<void> removeNetworks(Iterable<String> names) async {
+    for (final n in names) {
+      if (networks[n]?[agentLabel] == '1') networks.remove(n);
+    }
+  }
+
+  @override
+  Future<String> logsTail(String name, int lines) async => 'config failed';
+}
+
+class MemorySink implements StatusSink {
+  final List<Map<String, Object?>> written = [];
+  Map<String, Object?> get last => written.last;
+
+  @override
+  Future<void> write(AgentStatus status) async => written.add(status.toJson());
+}
+
+class FakeProbe implements HostProbe {
+  @override
+  HostCapability capability() => HostCapability(cpus: 8, memoryMb: 31890, arch: 'x64', os: 'linux');
+  @override
+  HostLoad load() => HostLoad(load1: 0.8, memoryUsedPercent: 41.2);
+}
+
+class FakeClock {
+  DateTime now = DateTime.utc(2026, 12, 8, 9);
+  void advance(Duration d) => now = now.add(d);
+}
