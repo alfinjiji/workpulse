@@ -333,10 +333,16 @@ void main() {
       'capacity',
       'slots',
       'runners',
+      'dispatch',
+      'classSlots',
       'queuedJobs',
       'refusedRepos',
       'errors',
+      'lastError',
     });
+    expect(s['dispatch'], 'simple');
+    expect(s['classSlots'], isEmpty);
+    expect(s['queuedJobs'], isEmpty);
     expect(s['schemaVersion'], 1);
     expect(s['hostId'], 'home');
     expect(s['hostName'], 'Home server');
@@ -372,6 +378,9 @@ void main() {
       'since': '2026-12-08T09:00:00Z',
       'jobsCompleted': 0,
       'lastError': null,
+      'priorityClass': null,
+      'job': null,
+      'startedAt': null,
     });
     // Round-trips as JSON.
     expect(jsonDecode(jsonEncode(s)), s);

@@ -24,6 +24,7 @@ export 'src/models/vault.dart';
 export 'src/notify/notification_policy.dart';
 export 'src/notify/notification_rules.dart';
 export 'src/pipelines/capacity.dart';
+export 'src/pipelines/queue.dart';
 export 'src/ports/ports.dart';
 export 'src/result.dart';
 export 'src/switching/project_switch_service.dart';

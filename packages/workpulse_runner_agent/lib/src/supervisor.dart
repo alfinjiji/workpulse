@@ -2,13 +2,26 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:workpulse_core/workpulse_core.dart'
-    show CapacityConfig, LoadSample, diskBelowThreshold, gateReason;
+    show
+        CapacityConfig,
+        DispatchJob,
+        DispatchPlan,
+        DispatchRepo,
+        DispatchRunner,
+        LoadSample,
+        PlannedJob,
+        diskBelowThreshold,
+        dispatchOffset,
+        expiredIdle,
+        gateReason,
+        planDispatch;
 
 import 'capability.dart';
 import 'config.dart';
 import 'docker.dart';
 import 'github_api.dart';
 import 'log.dart';
+import 'queue_poller.dart';
 import 'status.dart';
 
 const agentVersion = '0.1.0';
@@ -52,6 +65,15 @@ class _Slot {
   bool active = false;
   int failures = 0;
   DateTime nextAttempt;
+
+  /// Priority dispatch: the queued job this runner was registered for, its class and when.
+  DispatchJob? job;
+  DateTime? startedAt;
+
+  void clearJob() {
+    job = null;
+    startedAt = null;
+  }
 
   void set(RunnerState s, DateTime now) {
     if (s != state) since = now;
@@ -121,6 +143,15 @@ class Supervisor {
   String? _diskError;
   bool _stopped = false;
 
+  /// repo -> default branch (from the visibility check), for `ci-main`.
+  final Map<String, String> _defaultBranch = {};
+  late final QueuePoller queuePoller = QueuePoller(github: github, log: log, clock: _clock);
+
+  /// The last priority-dispatch plan (for status.json); null in simple mode.
+  DispatchPlan? _plan;
+
+  bool get _priority => _config?.dispatch == DispatchMode.priority;
+
   bool get stopping => _stop.isCompleted;
 
   /// Current gate reason (null when open or on schema 1 configs).
@@ -164,10 +195,11 @@ class Supervisor {
       _slots.putIfAbsent(s.slotId, () => _Slot(s, _clock()));
     }
     _refused.removeWhere((repo, _) => !config.repos.any((r) => r.repo == repo));
+    if (config.dispatch != DispatchMode.priority) _plan = null;
     if (old == null || old.configVersion != config.configVersion) {
       log.info(
         'applied configVersion ${config.configVersion}: ${_slots.length} slot(s) on '
-        '${config.repos.length} repo(s)',
+        '${config.repos.length} repo(s), ${config.dispatch.name} dispatch',
       );
     }
   }
@@ -206,6 +238,11 @@ class Supervisor {
     if (limit != null && active > limit) {
       active -= await _trimIdle(active - limit, now);
     }
+    if (_priority) {
+      await _dispatch(now);
+      await writeStatus();
+      return;
+    }
     for (final slot in _creationOrder()) {
       if (stopping) break;
       if (slot.active || _clock().isBefore(slot.nextAttempt)) continue;
@@ -217,6 +254,101 @@ class Supervisor {
       if (slot.active) active++;
     }
     await writeStatus();
+  }
+
+  /// Priority dispatch (#58): removes runners idle for too long, reads the queued jobs of the
+  /// allowed repos, plans with core's [planDispatch] and registers one runner per chosen job.
+  Future<void> _dispatch(DateTime now) async {
+    final config = _config!;
+    await _retireIdle(now, config.queue.idleTimeout);
+
+    final repos = <String>[];
+    for (final r in config.repos) {
+      final problem = await _checkVisibility(r.repo);
+      if (problem == null) repos.add(r.repo);
+    }
+    final queued = await queuePoller.poll(repos, (r) => _defaultBranch[r]);
+    final slotLimit = _slotLimit ?? config.slotTotals.values.fold<int>(0, (a, b) => a + b);
+    final active = _slots.values.where((s) => s.active).toList();
+    final plan = planDispatch(
+      slotLimit: slotLimit,
+      gateOpen: _gate == null,
+      config: config.queue,
+      runners: [
+        for (final s in active)
+          DispatchRunner(
+            repo: s.spec.repo,
+            runnerLabel: s.spec.cls,
+            priorityClass: s.job?.priorityClass,
+            busy: s.state == RunnerState.busy,
+          ),
+      ],
+      queued: queued,
+      repos: [
+        for (final r in config.repos)
+          if (repos.contains(r.repo))
+            DispatchRepo(repo: r.repo, labelSlots: r.slots, maxParallel: r.maxParallel),
+      ],
+    );
+    _plan = plan;
+
+    for (final reg in plan.registrations) {
+      if (stopping) break;
+      final slot = _slots.values
+          .where((s) => !s.active && s.spec.repo == reg.repo && s.spec.cls == reg.runnerLabel)
+          .where((s) => !_clock().isBefore(s.nextAttempt))
+          .firstOrNull;
+      if (slot == null) continue; // every slot of that repo and label is backing off
+      slot.job = reg.job;
+      await _create(slot);
+      if (slot.active) {
+        slot.startedAt = _clock();
+        final waited = _clock().difference(reg.job.createdAt).inSeconds;
+        log.info(
+          'dispatch: ${slot.spec.runnerName} (${reg.runnerLabel}) for ${reg.priorityClass} job '
+          '"${reg.job.name}" #${reg.job.jobId} of ${reg.repo}, queued ${waited}s',
+        );
+      } else {
+        slot.clearJob();
+      }
+    }
+    for (final s in _slots.values) {
+      if (!s.active && s.state != RunnerState.error) s.set(RunnerState.stopped, now);
+    }
+  }
+
+  /// Deregisters and removes runners that have not been busy for [timeout] (a job they were
+  /// registered for went to another runner or host, or was cancelled). Checks GitHub once more
+  /// first so a runner that just took a job is left alone.
+  Future<void> _retireIdle(DateTime now, Duration timeout) async {
+    final idleSince = {
+      for (final s in _slots.values)
+        if (s.active) s: (s.state == RunnerState.idle || s.state == RunnerState.starting) ? s.since : null,
+    };
+    final expired = expiredIdle(idleSince, now, timeout);
+    if (expired.isEmpty) return;
+    final fresh = <String, Map<String, RunnerInfo>>{};
+    for (final slot in expired) {
+      final repo = slot.spec.repo;
+      if (!fresh.containsKey(repo)) {
+        try {
+          final list = await github.listRunners(repo);
+          fresh[repo] = _ghRunners[repo] = {for (final r in list) r.name: r};
+          _ghPolledAt[repo] = now;
+        } on GitHubException catch (e) {
+          log.warn('runner list of $repo: ${e.message}');
+          continue;
+        }
+      }
+      if (fresh[repo]?[slot.spec.runnerName]?.busy ?? false) {
+        slot.set(RunnerState.busy, now);
+        continue;
+      }
+      log.info('${slot.spec.runnerName}: idle for ${timeout.inSeconds}s without a job; removing it');
+      await _teardownSlot(slot, deregister: true);
+      slot.clearJob();
+      slot.set(RunnerState.stopped, now);
+    }
   }
 
   /// Inactive slots in the order they get capacity: the first slot of every repo/class (config
@@ -346,6 +478,11 @@ class Supervisor {
   /// Runs [tick] until [stop], then deregisters and removes everything. [beforeTick] can e.g.
   /// reload the config.
   Future<void> run({Future<void> Function()? beforeTick}) async {
+    final c = _config;
+    if (c != null && c.dispatch == DispatchMode.priority) {
+      // Several hosts serving the same repos: poll and register at different moments.
+      await Future.any([Future<void>.delayed(dispatchOffset(c.hostId, tickInterval)), _stop.future]);
+    }
     while (!stopping) {
       if (beforeTick != null) await beforeTick();
       await tick();
@@ -415,10 +552,19 @@ class Supervisor {
             since: s.since,
             jobsCompleted: s.jobsCompleted,
             lastError: s.lastError,
+            priorityClass: s.job?.priorityClass,
+            job: s.job,
+            startedAt: s.startedAt,
           ),
       ],
       refusedRepos: Map.of(_refused),
       errors: List.of(_errors),
+      dispatch: (c?.dispatch ?? DispatchMode.simple).name,
+      classSlots: _plan?.classSlots ?? const [],
+      queuedJobs: [
+        for (final j in _plan?.jobs ?? const <PlannedJob>[])
+          QueuedJobStatus(j.job, dispatched: j.dispatched, reason: j.reason),
+      ],
     );
     try {
       await statusSink.write(status);
@@ -453,17 +599,22 @@ class Supervisor {
       error = 'dind container stopped';
     } else if (runner.exitCode == 0) {
       slot.jobsCompleted++;
-      log.info('${slot.spec.runnerName}: runner exited after its job; recycling');
+      log.info(
+        '${slot.spec.runnerName}: runner exited after its job; '
+        '${_priority ? 'removing it (a new runner registers for the next queued job)' : 'recycling'}',
+      );
     } else {
       error = 'runner exited with code ${runner.exitCode}';
       final tail = await docker.logsTail(slot.spec.runnerContainer, 15);
       if (tail.isNotEmpty) log.warn('${slot.spec.runnerContainer} output:\n$tail');
     }
     await _teardownSlot(slot, deregister: error != null);
+    if (_priority) slot.clearJob();
     if (error == null) {
       slot.failures = 0;
       slot.lastError = null;
-      slot.set(RunnerState.restarting, now);
+      // Priority dispatch registers a new runner only for the next queued job.
+      slot.set(_priority ? RunnerState.stopped : RunnerState.restarting, now);
       slot.nextAttempt = now;
     } else {
       _fail(slot, error);
@@ -676,6 +827,7 @@ class Supervisor {
     try {
       final info = await github.getRepo(repo);
       _repoCheckedAt[repo] = now;
+      if (info.defaultBranch case final b?) _defaultBranch[repo] = b;
       if (!info.private || (info.visibility != null && info.visibility != 'private')) {
         const reason = 'public repository: self-hosted runners are only allowed on private repos';
         if (!_refused.containsKey(repo)) {

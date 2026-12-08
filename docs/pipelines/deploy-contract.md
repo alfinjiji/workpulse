@@ -53,7 +53,9 @@ Deployment. WorkPulse reads those back.
   keeping a second deploy path.
 - **Runner placement**: `runs-on: ${{ fromJSON(vars.RUNS_ON_DEPLOY || '"ubuntu-24.04"') }}`.
   With `RUNS_ON_DEPLOY` set to `["self-hosted","workpulse","wp-deploy"]` the
-  job goes to a runner host, where `wp-deploy` runs ahead of `wp-ci`. Delete
+  job goes to a runner host, where `wp-deploy` runs ahead of `wp-ci` (with
+  `dispatch: priority`, prod ahead of staging: keep the template's `run-name`
+  and job `name`, which carry the environment; see `infra/runners/README.md`). Delete
   the variable to fall back to GitHub-hosted.
 - **Private repos only** on runner hosts. Don't set the `RUNS_ON*` variables on
   a public repo.

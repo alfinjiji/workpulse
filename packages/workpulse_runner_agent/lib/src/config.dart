@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:workpulse_core/workpulse_core.dart' show CapacityConfig;
+import 'package:workpulse_core/workpulse_core.dart' show CapacityConfig, PriorityQueueConfig;
 
 /// Thrown when config.json is missing, malformed or fails validation.
 class ConfigException implements Exception {
@@ -11,7 +11,8 @@ class ConfigException implements Exception {
 }
 
 /// config.json schemas this agent understands. 1: fixed slots, no gate, no limits (the #40
-/// behaviour). 2: adds the optional `capacity` block (slot sizing, per-job limits, load gate).
+/// behaviour). 2: adds the optional `capacity` block (slot sizing, per-job limits, load gate) and
+/// the optional `dispatch` / `queue` keys and `repos[].maxParallel` (priority dispatch, #58).
 const supportedConfigSchemas = {1, 2};
 
 final _classPattern = RegExp(r'^wp-[a-z0-9-]+$');
@@ -26,9 +27,12 @@ const maxSlotsPerClass = 16;
 
 /// One repo and how many runner slots of each class it gets.
 class RepoConfig {
-  RepoConfig({required this.repo, required this.slots});
+  RepoConfig({required this.repo, required this.slots, this.maxParallel});
   final String repo;
   final Map<String, int> slots;
+
+  /// Priority dispatch: most runners of this repo at once; null = no limit.
+  final int? maxParallel;
 
   String get owner => repo.split('/').first;
   String get name => repo.split('/').last;
@@ -59,6 +63,15 @@ class SlotSpec {
   List<String> get effectiveLabels => ['self-hosted', 'linux', 'x64', 'workpulse', cls];
 }
 
+/// How the agent decides which runners exist (`dispatch` in config.json).
+enum DispatchMode {
+  /// Every configured slot (up to the capacity) keeps a runner registered (#40 / #57).
+  simple,
+
+  /// One runner per queued job, highest priority class first, across repos (#58).
+  priority,
+}
+
 /// Parsed `~/.config/workpulse-agent/config.json` (schema 1 or 2).
 class AgentConfig {
   AgentConfig({
@@ -69,7 +82,15 @@ class AgentConfig {
     required this.namePrefix,
     required this.repos,
     this.capacity,
+    this.dispatch = DispatchMode.simple,
+    this.queue = const PriorityQueueConfig(),
   });
+
+  /// Schema 1 is always [DispatchMode.simple].
+  final DispatchMode dispatch;
+
+  /// Class order, reservations, limits and idle timeout for [DispatchMode.priority].
+  final PriorityQueueConfig queue;
 
   final int configVersion;
   final String hostId;
@@ -165,11 +186,32 @@ class AgentConfig {
         }
         slots[e.key] = v;
       }
-      repos.add(RepoConfig(repo: repo, slots: slots));
+      final maxParallel = r['maxParallel'];
+      if (maxParallel != null && (maxParallel is! int || maxParallel < 1)) {
+        throw ConfigException('repos[$i].maxParallel must be an integer >= 1');
+      }
+      repos.add(RepoConfig(repo: repo, slots: slots, maxParallel: maxParallel as int?));
     }
 
     CapacityConfig? capacity;
+    var dispatch = DispatchMode.simple;
+    var queue = const PriorityQueueConfig();
     if (version == 2) {
+      final d = raw['dispatch'];
+      if (d != null) {
+        dispatch = DispatchMode.values.firstWhere(
+          (m) => m.name == d,
+          orElse: () =>
+              throw ConfigException('"dispatch" must be "simple" or "priority", got ${jsonEncode(d)}'),
+        );
+      }
+      final q = raw['queue'];
+      if (q != null && q is! Map<String, Object?>) throw ConfigException('"queue" must be an object');
+      try {
+        queue = PriorityQueueConfig.fromJson(q as Map<String, Object?>? ?? const {});
+      } on FormatException catch (e) {
+        throw ConfigException(e.message);
+      }
       final c = raw['capacity'];
       if (c != null && c is! Map<String, Object?>) throw ConfigException('"capacity" must be an object');
       try {
@@ -181,6 +223,8 @@ class AgentConfig {
 
     final config = AgentConfig(
       capacity: capacity,
+      dispatch: dispatch,
+      queue: queue,
       configVersion: configVersion,
       hostId: hostId,
       hostName: hostName,
