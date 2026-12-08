@@ -14,6 +14,10 @@ concurrency:
 # GitHub-hosted ubuntu-24.04. Pull requests from forks always run on
 # GitHub-hosted, so outside code never reaches a runner host.
 
+# apt retries and per-request timeouts: GitHub's mirrors sometimes hang.
+env:
+  APT_OPTS: -o Acquire::Retries=3 -o Acquire::http::Timeout=30
+
 jobs:
   check:
     runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.RUNS_ON || '"ubuntu-24.04"') }}
@@ -27,7 +31,8 @@ jobs:
           cache: true
 
       - name: Linux build dependencies
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev libsecret-1-dev
+        timeout-minutes: 10
+        run: sudo apt-get $APT_OPTS update && sudo apt-get $APT_OPTS install -y ninja-build libgtk-3-dev libsecret-1-dev
 
       - name: Get packages
         run: |
@@ -73,8 +78,9 @@ jobs:
           cache: true
 
       - name: Linux build dependencies
+        timeout-minutes: 10
         # flutter test runs native-asset build hooks (cnativeapi), which need GTK 3, X11 and Xi headers.
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev libx11-dev libxi-dev
+        run: sudo apt-get $APT_OPTS update && sudo apt-get $APT_OPTS install -y ninja-build libgtk-3-dev libx11-dev libxi-dev
 
       - name: Get packages
         run: flutter pub get
@@ -100,15 +106,16 @@ jobs:
           cache: true
 
       - name: Linux build dependencies
+        timeout-minutes: 10
         # flutter test runs native-asset build hooks (cnativeapi), which need GTK 3, X11 and Xi headers.
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev libx11-dev libxi-dev
+        run: sudo apt-get $APT_OPTS update && sudo apt-get $APT_OPTS install -y ninja-build libgtk-3-dev libx11-dev libxi-dev
 
       - name: Get packages
         run: flutter pub get
 
       - name: Local sshd on 127.0.0.1:2222 (user wptest)
         run: |
-          sudo apt-get update && sudo apt-get install -y openssh-server
+          sudo apt-get $APT_OPTS update && sudo apt-get $APT_OPTS install -y openssh-server
           sudo useradd -m -s /bin/bash wptest
           echo 'wptest:wp-test-pass-123' | sudo chpasswd
           sudo install -d -m 700 -o wptest /home/wptest/.ssh

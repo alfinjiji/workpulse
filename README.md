@@ -167,7 +167,10 @@ show the update within a day (or at their next start):
 | only `docs:`, `ci:`, `test:`, `chore:`, `style:`, `build:` | no release |
 
 Put `[skip release]` in a commit title, or on a line of its own in the
-message, to merge without releasing. A version
+message, to merge without releasing. To pause automatic releases for a run of
+merges (and release by hand at a milestone), set the repo variable
+`AUTO_RELEASE` to `false` (`gh variable set AUTO_RELEASE -b false`); delete it
+to resume. A version
 never goes below an open release candidate: after `v0.1.0-rc.1`, the next
 automatic release is `v0.1.0`.
 

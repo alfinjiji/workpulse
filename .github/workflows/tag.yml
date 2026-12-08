@@ -8,6 +8,8 @@ name: Tag release
 #   only docs/ci/test/chore commits, or a commit saying [skip release], do not
 #   release. The release is published straight away, so installed apps pick
 #   it up at their next check.
+#   Set the repo variable AUTO_RELEASE=false to pause this and release by
+#   hand at milestones (gh variable set AUTO_RELEASE -b false; delete it to resume).
 # - Manual: Actions → Tag release → Run workflow, choosing the bump, rc and
 #   whether to publish or leave a draft.
 #
@@ -45,10 +47,12 @@ concurrency:
 
 jobs:
   tag:
-    # Automatic runs only for a green CI on a push to main (not pull requests).
+    # Automatic runs only for a green CI on a push to main (not pull requests),
+    # and not while the repo variable AUTO_RELEASE is 'false' (releases by hand).
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+       vars.AUTO_RELEASE != 'false')
     runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-24.04"') }} # see README → Runners
     env:
       SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
