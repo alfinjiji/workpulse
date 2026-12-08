@@ -19,6 +19,7 @@ on:
 
 permissions:
   contents: write
+  checks: read # skip re-testing a commit CI already passed
 
 concurrency:
   group: release-${{ github.ref }}
@@ -61,7 +62,20 @@ jobs:
       - name: Get packages
         run: flutter pub get
 
+      - name: CI already passed on this commit?
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          result="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" \
+            --jq '[.check_runs[] | select(.name == "check")][0].conclusion // "missing"' || echo missing)"
+          echo "CI check on $GITHUB_SHA: $result"
+          echo "passed=$([ "$result" = success ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
       - name: Test
+        # Tags from Tag release are only made on commits whose CI passed; a
+        # tag pushed by hand on an untested commit is tested here.
+        if: steps.ci.outputs.passed != 'true'
         run: |
           (cd packages/workpulse_core && dart pub get && dart test)
           flutter test
