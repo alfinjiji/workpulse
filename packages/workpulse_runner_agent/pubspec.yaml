@@ -9,6 +9,11 @@ environment:
 executables:
   wp_agent:
 
+dependencies:
+  # Pure Dart (no Flutter): capacity formula, /proc parsers.
+  workpulse_core:
+    path: ../workpulse_core
+
 dev_dependencies:
   lints: ^6.0.0
   test: ^1.25.6

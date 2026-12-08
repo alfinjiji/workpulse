@@ -61,6 +61,7 @@ class FakeDocker implements Docker {
   /// Unlabelled resources that must never be touched.
   final Set<String> foreignContainers = {'someone-elses-db'};
   void Function(ContainerSpec spec)? onRun;
+  void Function(Iterable<String> names)? onRemoveVolumes;
   DockerException? runError;
 
   void exit(String name, int code) {
@@ -114,6 +115,7 @@ class FakeDocker implements Docker {
 
   @override
   Future<void> removeVolumes(Iterable<String> names) async {
+    onRemoveVolumes?.call(names);
     for (final n in names) {
       if (volumes[n]?[agentLabel] == '1') volumes.remove(n);
     }
@@ -139,10 +141,30 @@ class MemorySink implements StatusSink {
 }
 
 class FakeProbe implements HostProbe {
+  int cpus = 8;
+  int memoryMb = 31890;
+  double? load1 = 0.8;
+  double? memoryUsedPercent = 41.2;
+
   @override
-  HostCapability capability() => HostCapability(cpus: 8, memoryMb: 31890, arch: 'x64', os: 'linux');
+  HostCapability capability() => HostCapability(cpus: cpus, memoryMb: memoryMb, arch: 'x64', os: 'linux');
   @override
-  HostLoad load() => HostLoad(load1: 0.8, memoryUsedPercent: 41.2);
+  HostLoad load() => HostLoad(load1: load1, memoryUsedPercent: memoryUsedPercent);
+}
+
+class FakeDiskProbe implements DiskProbe {
+  /// Free GiB reported by the next [measure].
+  double freeGb = 100;
+  Object? error;
+  int calls = 0;
+
+  @override
+  Future<DockerDisk?> measure() async {
+    calls++;
+    if (error != null) throw error!;
+    const gib = 1024 * 1024 * 1024;
+    return DockerDisk(rootDir: '/var/lib/docker', totalBytes: 500 * gib, freeBytes: (freeGb * gib).round());
+  }
 }
 
 class FakeClock {

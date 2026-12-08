@@ -1,5 +1,6 @@
 import 'package:meta/meta.dart';
 
+import '../pipelines/capacity.dart';
 import 'github.dart';
 import 'vault.dart';
 
@@ -692,11 +693,15 @@ class HostCapability {
     this.arch = '',
     this.os = '',
     this.classes = const [],
+    this.diskFreeGb,
   });
   final int cpus;
   final int memoryMb;
   final String arch;
   final String os;
+
+  /// Free space on the host's Docker data root, in GiB; null when unknown.
+  final double? diskFreeGb;
 
   /// The runner classes it serves.
   final List<String> classes;
@@ -707,21 +712,59 @@ class HostCapability {
     arch: _string(j['arch']) ?? '',
     os: _string(j['os']) ?? '',
     classes: [for (final c in _list(j['classes'])) ?_string(c)],
+    diskFreeGb: _double(j['diskFreeGb']),
   );
 }
 
 /// A host's load (`status.json` → `load`); each value null when unknown.
 @immutable
 class HostLoad {
-  const HostLoad({this.load1, this.cpuPercent, this.memoryUsedPercent});
+  const HostLoad({this.load1, this.cpuPercent, this.memoryUsedPercent, this.diskFreeGb});
   final double? load1;
   final double? cpuPercent;
   final double? memoryUsedPercent;
+
+  /// Free GiB on the Docker data root.
+  final double? diskFreeGb;
 
   factory HostLoad.fromJson(Map<String, Object?> j) => HostLoad(
     load1: _double(j['load1']),
     cpuPercent: _double(j['cpuPercent']),
     memoryUsedPercent: _double(j['memoryUsedPercent']),
+    diskFreeGb: _double(j['diskFreeGb']),
+  );
+}
+
+/// How many jobs a host runs at once (`status.json` → `capacity`); written by
+/// agents with config schema 2, absent before.
+@immutable
+class HostCapacity {
+  const HostCapacity({
+    this.slotsMode = SlotsMode.fixed,
+    this.slotLimit,
+    this.activeSlots = 0,
+    this.cpusPerJob,
+    this.memoryMbPerJob,
+  });
+
+  final SlotsMode slotsMode;
+
+  /// Jobs the host runs at once; null = every configured slot.
+  final int? slotLimit;
+
+  /// Runner + dind pairs that exist right now.
+  final int activeSlots;
+
+  /// The `--cpus` / `--memory` of each job's containers; null = unlimited.
+  final double? cpusPerJob;
+  final int? memoryMbPerJob;
+
+  factory HostCapacity.fromJson(Map<String, Object?> j) => HostCapacity(
+    slotsMode: j['slotsMode'] == 'auto' ? SlotsMode.auto : SlotsMode.fixed,
+    slotLimit: _int(j['slotLimit']),
+    activeSlots: _int(j['activeSlots']) ?? 0,
+    cpusPerJob: _double(j['cpusPerJob']),
+    memoryMbPerJob: _int(j['memoryMbPerJob']),
   );
 }
 
@@ -849,6 +892,7 @@ class HostStatus {
     this.capability = const HostCapability(),
     this.load = const HostLoad(),
     this.gate,
+    this.capacity,
     this.slots = const {},
     this.runners = const [],
     this.queuedJobs = const [],
@@ -874,6 +918,9 @@ class HostStatus {
 
   /// Why the host isn't taking new jobs (`memory 92% > 85%`); null when it is.
   final String? gate;
+
+  /// Slot sizing; null for agents without auto capacity.
+  final HostCapacity? capacity;
 
   /// Runner class → configured slots (summed across repos).
   final Map<String, int> slots;
@@ -927,6 +974,7 @@ class HostStatus {
     capability: capability,
     load: load,
     gate: gate == null ? this.gate : gate(),
+    capacity: capacity,
     slots: slots,
     runners: runners ?? this.runners,
     queuedJobs: queuedJobs ?? this.queuedJobs,
@@ -957,6 +1005,7 @@ class HostStatus {
       capability: HostCapability.fromJson(_map(j['capability'])),
       load: HostLoad.fromJson(_map(j['load'])),
       gate: gate == null || gate.isEmpty ? null : gate,
+      capacity: j['capacity'] is Map<String, Object?> ? HostCapacity.fromJson(_map(j['capacity'])) : null,
       slots: {
         for (final e in _map(j['slots']).entries)
           if (e.value is num) e.key: (e.value! as num).toInt(),

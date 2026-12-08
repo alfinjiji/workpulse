@@ -1,7 +1,8 @@
 # WorkPulse runner host. Run on the host itself (e.g. over SSH), from infra/runners.
 #   make init     create ~/.config/workpulse-agent/config.json and .env from the examples
 #   make up       build both images, start wp-agent (it keeps the runners alive)
-#   make smoke    prove the dind wiring without GitHub (hello-world via dind, no host mounts)
+#   make smoke    prove the dind wiring without GitHub (hello-world via dind, no host mounts, job limits)
+#   make probe    print what wp-agent sees on this host (CPUs, RAM, disk, load, slots) as JSON
 #   make status   print ~/.local/state/workpulse-agent/status.json
 #   make logs     follow the agent's log
 #   make down     stop the agent: deregisters runners, removes runner/dind containers (keeps tool caches)
@@ -13,7 +14,8 @@ CONFIG_DIR ?= $(HOME)/.config/workpulse-agent
 STATE_DIR ?= $(HOME)/.local/state/workpulse-agent
 RUNNER_IMAGE ?= workpulse-runner:22.04
 AGENT_IMAGE ?= workpulse-agent:local
-AGENT_SRC := ../../packages/workpulse_runner_agent
+# The agent depends on ../workpulse_core, so its build context is packages/.
+AGENT_SRC := ../../packages
 
 export WP_UID := $(shell id -u)
 export WP_DOCKER_GID := $(shell stat -c %g /var/run/docker.sock 2>/dev/null || echo 0)
@@ -24,7 +26,7 @@ export WP_AGENT_IMAGE := $(AGENT_IMAGE)
 COMPOSE := docker compose -f compose.yml
 LABEL := label=workpulse.agent=1
 
-.PHONY: init up images smoke down logs status sweep clean check-env check-config
+.PHONY: init up images smoke probe down logs status sweep clean check-env check-config
 
 init:
 	@mkdir -p "$(CONFIG_DIR)" "$(STATE_DIR)"
@@ -53,6 +55,12 @@ images:
 smoke: images
 	docker run --rm --user "$(WP_UID):$(WP_DOCKER_GID)" -v /var/run/docker.sock:/var/run/docker.sock \
 	  $(AGENT_IMAGE) --smoke-test --image $(RUNNER_IMAGE)
+
+# Same view the running agent has (inside its container); reads config.json's capacity block.
+probe: check-config
+	@docker image inspect $(AGENT_IMAGE) >/dev/null 2>&1 || $(MAKE) --no-print-directory images
+	@docker run --rm --user "$(WP_UID):$(WP_DOCKER_GID)" -v /var/run/docker.sock:/var/run/docker.sock \
+	  -v "$(CONFIG_DIR):/config:ro" $(AGENT_IMAGE) --probe
 
 up: check-env check-config images
 	$(COMPOSE) up -d

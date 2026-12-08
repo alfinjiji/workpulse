@@ -26,6 +26,13 @@ class VolumeMount {
   final bool readOnly;
 }
 
+/// CPU and memory limits of a job's containers (`docker run --cpus --memory`).
+class JobLimits {
+  const JobLimits({required this.cpus, required this.memoryMb});
+  final double cpus;
+  final int memoryMb;
+}
+
 class ContainerSpec {
   ContainerSpec({
     required this.name,
@@ -38,6 +45,7 @@ class ContainerSpec {
     this.secretEnv = const {},
     this.mounts = const [],
     this.privileged = false,
+    this.limits,
     this.command = const [],
   });
 
@@ -56,6 +64,9 @@ class ContainerSpec {
   final Map<String, String> secretEnv;
   final List<VolumeMount> mounts;
   final bool privileged;
+
+  /// Null = unlimited.
+  final JobLimits? limits;
   final List<String> command;
 }
 
@@ -145,6 +156,7 @@ class CliDocker implements Docker {
       if (spec.network != null) ...['--network', spec.network!],
       for (final a in spec.networkAliases) ...['--network-alias', a],
       if (spec.privileged) '--privileged',
+      if (spec.limits case final l?) ...['--cpus', _cpus(l.cpus), '--memory', '${l.memoryMb}m'],
       for (final m in spec.mounts) ...[
         '--mount',
         'type=volume,src=${m.volume},dst=${m.target}${m.readOnly ? ',readonly' : ''}',
@@ -224,6 +236,20 @@ class CliDocker implements Docker {
     final out = await _docker(['inspect', '--format', '{{json .Mounts}}', name]);
     return (jsonDecode(out) as List<Object?>).cast<Map<String, Object?>>();
   }
+
+  /// `docker inspect` CPU / memory limits of a container: (`NanoCpus`, `Memory` bytes); 0 = none.
+  Future<(int, int)> inspectLimits(String name) async {
+    final out = await _docker([
+      'inspect',
+      '--format',
+      '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}',
+      name,
+    ]);
+    final parts = out.trim().split(' ');
+    return (int.parse(parts[0]), int.parse(parts[1]));
+  }
+
+  static String _cpus(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 
   static Iterable<Map<String, Object?>> _jsonLines(String out) => const LineSplitter()
       .convert(out)

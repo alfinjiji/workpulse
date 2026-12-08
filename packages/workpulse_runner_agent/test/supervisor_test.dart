@@ -330,6 +330,7 @@ void main() {
       'capability',
       'load',
       'gate',
+      'capacity',
       'slots',
       'runners',
       'queuedJobs',
@@ -349,9 +350,14 @@ void main() {
       'arch': 'x64',
       'os': 'linux',
       'classes': ['wp-ci', 'wp-deploy'],
+      'diskFreeGb': null,
     });
-    expect(s['load'], {'load1': 0.8, 'cpuPercent': null, 'memoryUsedPercent': 41.2});
+    expect(s['load'], {'load1': 0.8, 'cpuPercent': null, 'memoryUsedPercent': 41.2, 'diskFreeGb': null});
     expect(s['gate'], isNull);
+    expect(s['capacity'], isNull, reason: 'schema 1: fixed slots, no capacity block');
+    for (final c in docker.containers.values) {
+      expect(c.spec.limits, isNull, reason: 'schema 1 containers stay unlimited');
+    }
     expect(s['slots'], {'wp-ci': 2, 'wp-deploy': 1});
     expect(s['queuedJobs'], isEmpty);
     expect(s['refusedRepos'], isEmpty);

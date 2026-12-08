@@ -49,15 +49,45 @@ class DfEntry {
 
 /// Parses `df -P -B1 <paths…>` (POSIX format: header, then
 /// `Filesystem 1-blocks Used Available Capacity Mounted-on`).
-/// Mount points with spaces are kept whole.
-List<DfEntry> parseDf(String text) {
+/// Mount points with spaces are kept whole. For `df -Pk` (busybox has no
+/// `-B1`) pass [blockSize] 1024.
+List<DfEntry> parseDf(String text, {int blockSize = 1}) {
   final out = <DfEntry>[];
   for (final line in text.split('\n').skip(1)) {
     final cols = line.trim().split(RegExp(r'\s+'));
     if (cols.length < 6) continue;
     final size = int.tryParse(cols[1]), used = int.tryParse(cols[2]), avail = int.tryParse(cols[3]);
     if (size == null || used == null || avail == null) continue;
-    out.add(DfEntry(size: size, used: used, available: avail, mount: cols.sublist(5).join(' ')));
+    out.add(
+      DfEntry(
+        size: size * blockSize,
+        used: used * blockSize,
+        available: avail * blockSize,
+        mount: cols.sublist(5).join(' '),
+      ),
+    );
   }
   return out;
 }
+
+/// Load averages from `/proc/loadavg` (`0.81 0.50 0.40 1/200 1234`).
+@immutable
+class LoadAvg {
+  const LoadAvg({required this.load1, required this.load5, required this.load15});
+  final double load1;
+  final double load5;
+  final double load15;
+}
+
+/// Parses `/proc/loadavg`; null when it doesn't look like one.
+LoadAvg? parseLoadavg(String text) {
+  final cols = text.trim().split(RegExp(r'\s+'));
+  if (cols.length < 3) return null;
+  final l1 = double.tryParse(cols[0]), l5 = double.tryParse(cols[1]), l15 = double.tryParse(cols[2]);
+  if (l1 == null || l5 == null || l15 == null) return null;
+  return LoadAvg(load1: l1, load5: l5, load15: l15);
+}
+
+/// Logical CPUs in `/proc/cpuinfo` (one `processor : n` block each); 0 when
+/// there are none (e.g. an empty or foreign file).
+int parseCpuCount(String cpuinfo) => RegExp(r'^processor\s*:', multiLine: true).allMatches(cpuinfo).length;

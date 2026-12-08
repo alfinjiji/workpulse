@@ -190,6 +190,44 @@ void main() {
       expect(s.gate, 'memory 92% > 85%');
     });
 
+    test('capacity and disk fields (#57) parse; files without them still do', () {
+      final s = HostStatus.fromJson({
+        'schemaVersion': 1,
+        'hostId': 'h',
+        'updatedAt': '2026-12-08T10:00:00Z',
+        'capability': {'cpus': 8, 'memoryMb': 7800, 'diskFreeGb': 25.9, 'arch': 'x64'},
+        'load': {'load1': 7.1, 'memoryUsedPercent': 50, 'diskFreeGb': 25.9},
+        'gate': 'load 7.10 >= 6.40 (0.80 x 8 cores)',
+        'capacity': {
+          'slotsMode': 'auto',
+          'slotLimit': 1,
+          'activeSlots': 1,
+          'cpusPerJob': 2,
+          'memoryMbPerJob': 4096,
+          'future': true,
+        },
+      });
+      expect(s.capability.diskFreeGb, 25.9);
+      expect(s.load.diskFreeGb, 25.9);
+      expect(s.load.memoryUsedPercent, 50);
+      final c = s.capacity!;
+      expect((c.slotsMode, c.slotLimit, c.activeSlots), (SlotsMode.auto, 1, 1));
+      expect((c.cpusPerJob, c.memoryMbPerJob), (2.0, 4096));
+      expect(s.health(DateTime.utc(2026, 12, 8, 10)), HostHealth.gated);
+
+      final old = HostStatus.fromJson(_object('status.json'));
+      expect(old.capacity, isNull);
+      expect(old.capability.diskFreeGb, isNull);
+      expect(old.load.diskFreeGb, isNull);
+      final fixed = HostStatus.fromJson({
+        'hostId': 'h',
+        'updatedAt': '2026-12-08T10:00:00Z',
+        'capacity': {'slotsMode': 'whatever'},
+      });
+      expect(fixed.capacity!.slotsMode, SlotsMode.fixed);
+      expect(fixed.capacity!.slotLimit, isNull);
+    });
+
     test('unknown runner states read as unknown', () {
       final s = HostStatus.fromJson({
         'hostId': 'h',

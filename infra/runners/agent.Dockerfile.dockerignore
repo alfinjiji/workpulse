@@ -1,4 +1,11 @@
-.dart_tool/
-build/
-test/
-*.exe
+# Build context is packages/ (wp-agent plus the pure-Dart workpulse_core it depends on).
+# Allowlist: only sources and pubspecs; no tests, .dart_tool, build output or anything else.
+*
+!workpulse_core/pubspec.yaml
+!workpulse_core/lib/
+!workpulse_runner_agent/pubspec.yaml
+!workpulse_runner_agent/pubspec.lock
+!workpulse_runner_agent/bin/
+!workpulse_runner_agent/lib/
+**/.dart_tool
+**/build

@@ -56,6 +56,14 @@ jobs:
       - name: Test core
         run: cd packages/workpulse_core && dart test
 
+      - name: Runner agent (analyze + test)
+        run: |
+          cd packages/workpulse_runner_agent
+          dart pub get
+          dart format --set-exit-if-changed .
+          dart analyze --fatal-infos
+          dart test
+
       - name: Test app
         run: flutter test
 
