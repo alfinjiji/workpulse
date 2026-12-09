@@ -39,6 +39,10 @@ class GitHubDeviceFlowAuth implements GitHubAuth {
   final GitHubClient _api;
   final Uri _web;
   final Future<void> Function(Duration) _sleep;
+
+  /// `repo` also covers Actions writes (deploy dispatch, re-run, cancel) and
+  /// repo variables (`RUNS_ON_DEPLOY`); `workflow` is only needed to change
+  /// workflow files, which WorkPulse never does.
   static const scopes = 'repo project read:org';
 
   final _account = StreamController<GitHubAccount?>.broadcast();

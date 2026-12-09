@@ -406,6 +406,9 @@ final ciProviderProvider = Provider<CiProvider>((ref) {
     repoOf: (id) async =>
         (await store.watch().first).where((p) => p.projectId == id && p.enabled).firstOrNull?.repo,
     hosts: () => hosts.watchHosts().first,
+    hostedAllowed: (id) async =>
+        (await store.watch().first).where((p) => p.projectId == id).firstOrNull?.overflow is! NeverOverflow,
+    journal: ref.watch(runtimeStoreProvider),
   );
   ci.foreground = ref.read(appForegroundProvider);
   ref.listen(appForegroundProvider, (_, shown) => ci.foreground = shown);

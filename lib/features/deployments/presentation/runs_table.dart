@@ -3,13 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/link_opener.dart';
+import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import 'deploy_widgets.dart';
 import 'deployments_providers.dart';
 
-/// Re-run and Cancel arrive with the GitHub Actions adapter.
-const kComingSoon = 'Coming soon: runs and deploys are read-only in this preview';
+/// A queued run this old counts as stuck: it may move to GitHub-hosted.
+const kStuckAfter = Duration(minutes: 1);
 
 /// A project's recent workflow runs.
 class RunsTable extends ConsumerWidget {
@@ -18,12 +19,16 @@ class RunsTable extends ConsumerWidget {
   final String projectId;
 
   // Result · Workflow · Branch · Commit · Triggered by · Duration · Actions
-  static const _flex = [3, 4, 3, 2, 3, 3, 2];
+  static const _flex = [3, 4, 3, 2, 3, 3, 3];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final runs = ref.watch(runsProvider(projectId));
     final hosts = ref.watch(runnerHostsProvider).value ?? const <RunnerHost>[];
+    final project = (ref.watch(enabledPipelinesProvider).value ?? const <PipelineProject>[])
+        .where((p) => p.projectId == projectId)
+        .firstOrNull;
+    final hostedAllowed = project != null && project.overflow is! NeverOverflow;
     return asyncBody(
       runs,
       what: 'runs',
@@ -50,7 +55,13 @@ class RunsTable extends ConsumerWidget {
             : ListView.separated(
                 itemCount: rows.length,
                 separatorBuilder: (_, _) => const Divider(),
-                itemBuilder: (context, i) => _RunRow(run: rows[i], hosts: hosts),
+                itemBuilder: (context, i) => _RunRow(
+                  key: ValueKey(rows[i].id),
+                  projectId: projectId,
+                  run: rows[i],
+                  hosts: hosts,
+                  hostedAllowed: hostedAllowed,
+                ),
               ),
       ),
     );
@@ -73,14 +84,52 @@ String runNote(WorkflowRun run, List<RunnerHost> hosts) {
   };
 }
 
-class _RunRow extends ConsumerWidget {
-  const _RunRow({required this.run, required this.hosts});
+/// Whether [run] may be moved to GitHub-hosted runners: queued for at least
+/// [kStuckAfter] in a project whose overflow policy allows it.
+bool canMoveToHosted(WorkflowRun run, {required bool hostedAllowed, required DateTime now}) =>
+    hostedAllowed && run.status == RunStatus.queued && now.difference(run.createdAt) >= kStuckAfter;
 
+class _RunRow extends ConsumerStatefulWidget {
+  const _RunRow({
+    super.key,
+    required this.projectId,
+    required this.run,
+    required this.hosts,
+    required this.hostedAllowed,
+  });
+
+  final String projectId;
   final WorkflowRun run;
   final List<RunnerHost> hosts;
+  final bool hostedAllowed;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_RunRow> createState() => _RunRowState();
+}
+
+class _RunRowState extends ConsumerState<_RunRow> {
+  var _busy = false;
+  String? _error;
+
+  Future<void> _act(Future<AppResult<void>> Function(CiProvider ci) action) async {
+    final ci = ref.read(ciProviderProvider);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final r = await action(ci);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = r.errorOrNull?.message;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final run = widget.run;
+    final hosts = widget.hosts;
+    final id = widget.projectId;
     final (label, look) = runLook(run);
     final flex = RunsTable._flex;
     final now = DateTime.now();
@@ -151,13 +200,25 @@ class _RunRow extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(duration, style: const TextStyle(fontSize: 13)),
-                Text(
-                  runNote(run, hosts),
-                  key: Key('deploy.run.${run.id}.note'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: sub,
-                ),
+                if (_error case final e?)
+                  Tooltip(
+                    message: e,
+                    child: Text(
+                      e,
+                      key: Key('deploy.run.${run.id}.error'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: AppColors.dangerText),
+                    ),
+                  )
+                else
+                  Text(
+                    runNote(run, hosts),
+                    key: Key('deploy.run.${run.id}.note'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: sub,
+                  ),
               ],
             ),
           ),
@@ -171,10 +232,44 @@ class _RunRow extends ConsumerWidget {
                   icon: Icons.open_in_new,
                   onPressed: () => ref.read(linkOpenerProvider).open(run.htmlUrl),
                 ),
-                if (run.isActive)
-                  const _ActionIcon(tooltip: 'Cancel · $kComingSoon', icon: Icons.stop_circle_outlined)
-                else
-                  const _ActionIcon(tooltip: 'Re-run · $kComingSoon', icon: Icons.replay),
+                if (_busy)
+                  SizedBox.square(
+                    key: Key('deploy.run.${run.id}.busy'),
+                    dimension: 30,
+                    child: const Center(
+                      child: SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                    ),
+                  )
+                else ...[
+                  if (run.isActive)
+                    _ActionIcon(
+                      key: Key('deploy.run.${run.id}.cancel'),
+                      tooltip: 'Cancel',
+                      icon: Icons.stop_circle_outlined,
+                      onPressed: () => _act((ci) => ci.cancel(id, run.id)),
+                    ),
+                  if (canMoveToHosted(run, hostedAllowed: widget.hostedAllowed, now: now))
+                    _ActionIcon(
+                      key: Key('deploy.run.${run.id}.hosted'),
+                      tooltip: 'Re-run on GitHub-hosted (cancels it, then runs it on ubuntu-24.04)',
+                      icon: Icons.cloud_upload_outlined,
+                      onPressed: () => _act((ci) => ci.rerunOnHosted(id, run.id)),
+                    ),
+                  if (!run.isActive && run.isFailed)
+                    _ActionIcon(
+                      key: Key('deploy.run.${run.id}.rerunFailed'),
+                      tooltip: 'Re-run failed jobs',
+                      icon: Icons.replay,
+                      onPressed: () => _act((ci) => ci.rerun(id, run.id, failedOnly: true)),
+                    ),
+                  if (!run.isActive)
+                    _ActionIcon(
+                      key: Key('deploy.run.${run.id}.rerun'),
+                      tooltip: 'Re-run all jobs',
+                      icon: run.isFailed ? Icons.replay_circle_filled_outlined : Icons.replay,
+                      onPressed: () => _act((ci) => ci.rerun(id, run.id)),
+                    ),
+                ],
               ],
             ),
           ),

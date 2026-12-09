@@ -77,6 +77,60 @@ void main() {
         isA<NetworkFailure>(),
       );
     });
+
+    test('hosted dispatch, laptop refused, ref heads and re-run on hosted', () async {
+      final ci = FakeCiProvider();
+      expect(
+        (await ci.dispatchDeploy('nestofar', VaultEnv.staging, ref: 'main', runOn: DeployTarget.hosted)).isOk,
+        isTrue,
+      );
+      expect((await ci.watchDeployments('nestofar').first).first.source, DeploySource.hosted);
+      expect(
+        (await ci.dispatchDeploy(
+          'nestofar',
+          VaultEnv.staging,
+          ref: 'main',
+          runOn: DeployTarget.laptop,
+        )).isErr,
+        isTrue,
+      );
+      expect((await ci.defaultBranch('nestofar')).valueOrNull, 'main');
+      expect((await ci.refHead('nestofar', 'nope')).errorOrNull, isA<NotFoundFailure>());
+      final head = (await ci.refHead('nestofar', 'fix/61-upload-retry')).valueOrNull!;
+      expect(head.ci, CiState.failed);
+      expect(head.shortSha, hasLength(7));
+      final queued = (await ci.watchRuns('nestofar').first).firstWhere((r) => r.status == RunStatus.queued);
+      expect((await ci.rerunOnHosted('nestofar', queued.id)).isOk, isTrue);
+    });
+  });
+
+  group('CiState.of', () {
+    WorkflowRun run(RunStatus s, [RunConclusion? c]) => WorkflowRun(
+      id: 1,
+      name: 'CI',
+      runNumber: 1,
+      headBranch: 'main',
+      headSha: 'a',
+      event: 'push',
+      actor: 'a',
+      status: s,
+      conclusion: c,
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      htmlUrl: Uri(),
+    );
+    test('failed beats running beats passed; none without runs', () {
+      expect(CiState.of([]), CiState.none);
+      expect(CiState.of([run(RunStatus.completed, RunConclusion.success)]), CiState.passed);
+      expect(
+        CiState.of([run(RunStatus.inProgress), run(RunStatus.completed, RunConclusion.success)]),
+        CiState.running,
+      );
+      expect(
+        CiState.of([run(RunStatus.inProgress), run(RunStatus.completed, RunConclusion.failure)]),
+        CiState.failed,
+      );
+    });
   });
 
   group('FakeRunnerHostRepo', () {

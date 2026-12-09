@@ -129,9 +129,24 @@ class GitHubClient {
   }
 
   /// `POST` on the REST API with a JSON body, e.g. `/repos/o/r/labels`.
+  /// An empty answer (`204 No Content`) is `Ok(null)`.
   Future<AppResult<Object?>> post(String path, Map<String, Object?> body, {String? token}) async {
     final used = token ?? await _token();
-    return _send(used, () => _http.post(_api.resolve(path), headers: _headers(used), body: jsonEncode(body)));
+    return _send(
+      used,
+      () => _http.post(_api.resolve(path), headers: _headers(used), body: jsonEncode(body)),
+      write: true,
+    );
+  }
+
+  /// `PATCH` on the REST API with a JSON body, e.g. a repo variable.
+  Future<AppResult<Object?>> patch(String path, Map<String, Object?> body, {String? token}) async {
+    final used = token ?? await _token();
+    return _send(
+      used,
+      () => _http.patch(_api.resolve(path), headers: _headers(used), body: jsonEncode(body)),
+      write: true,
+    );
   }
 
   Future<AppResult<Object?>> _send(
@@ -139,6 +154,7 @@ class GitHubClient {
     Future<http.Response> Function() request, {
     Object? Function()? notModified,
     void Function(http.Response res)? onResponse,
+    bool write = false,
   }) async {
     final http.Response res;
     try {
@@ -176,18 +192,35 @@ class GitHubClient {
       );
     }
     if (res.statusCode == 403) {
-      return const Err(UnknownFailure("GitHub refused access (403): this sign-in can't read it"));
+      if (!write) return const Err(UnknownFailure("GitHub refused access (403): this sign-in can't read it"));
+      return Err(UnknownFailure("GitHub refused (403): ${_message(res) ?? "this sign-in can't change it"}"));
     }
     if (res.statusCode == 404) return const Err(NotFoundFailure('Not found on GitHub'));
+    if (res.statusCode == 409) return Err(ConflictFailure(_message(res) ?? 'Conflict on GitHub (409)'));
+    if (res.statusCode == 422) {
+      return Err(UnknownFailure('GitHub rejected it (422): ${_message(res) ?? 'invalid request'}'));
+    }
     if (res.statusCode >= 400) {
       return Err(UnknownFailure('GitHub returned ${res.statusCode}'));
     }
     onResponse?.call(res);
+    if (res.bodyBytes.isEmpty) return const Ok(null);
     try {
       return Ok(jsonDecode(utf8.decode(res.bodyBytes)));
     } on FormatException {
       return const Err(UnknownFailure('GitHub sent invalid JSON'));
     }
+  }
+}
+
+/// GitHub's `message` in an error body, if any.
+String? _message(http.Response res) {
+  try {
+    final j = jsonDecode(utf8.decode(res.bodyBytes));
+    final m = j is Map<String, Object?> ? j['message'] : null;
+    return m is String && m.isNotEmpty ? m : null;
+  } on FormatException {
+    return null;
   }
 }
 

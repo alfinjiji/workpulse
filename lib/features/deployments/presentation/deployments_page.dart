@@ -11,14 +11,12 @@ import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import '../../../core/widgets/status_dot.dart';
+import 'deploy_dialog.dart';
 import 'deploy_widgets.dart';
 import 'deployments_providers.dart';
 import 'deployments_table.dart';
 import 'hosts_tab.dart';
 import 'runs_table.dart';
-
-/// Deploys from WorkPulse arrive with #48.
-const kDeployComingSoon = 'Deploying from WorkPulse is coming soon';
 
 /// CI runs and deployments of the projects with pipelines on, and the
 /// runner hosts with their queue. A preview: shown only while
@@ -129,19 +127,19 @@ class _Header extends ConsumerWidget {
                 label: const Text('Refresh'),
               ),
               const SizedBox(width: 10),
-              const Tooltip(
-                message: kDeployComingSoon,
-                child: FilledButton(
-                  key: Key('deploy.deploy'),
-                  onPressed: null,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.rocket_launch_outlined, size: 16),
-                      SizedBox(width: 8),
-                      Text('Deploy'),
-                    ],
-                  ),
+              FilledButton(
+                key: const Key('deploy.deploy'),
+                onPressed: switch (ref.watch(selectedPipelineProvider)) {
+                  final p? => () => _openDeploy(context, ref, p),
+                  null => null,
+                },
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.rocket_launch_outlined, size: 16),
+                    SizedBox(width: 8),
+                    Text('Deploy'),
+                  ],
                 ),
               ),
             ],
@@ -150,6 +148,17 @@ class _Header extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Opens the Deploy dialog for [project]; after a dispatch, shows its runs.
+Future<void> _openDeploy(BuildContext context, WidgetRef ref, PipelineProject project) async {
+  final name = (ref.read(projectsProvider).value ?? const <Project>[])
+      .where((p) => p.id == project.projectId)
+      .firstOrNull
+      ?.name;
+  final tab = ref.read(deploymentsTabProvider.notifier);
+  final dispatched = await showDeployDialog(context, project, projectName: name);
+  if (dispatched) tab.select(DeploymentsTab.runs);
 }
 
 class _NoProjects extends StatelessWidget {
