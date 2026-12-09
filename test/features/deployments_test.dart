@@ -108,6 +108,9 @@ class ScriptedHosts implements RunnerHostRepo {
 
   @override
   Future<AppResult<void>> refresh() async => const Ok(null);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
 }
 
 /// [stream] emits [data], then fails with [error] (a refresh that failed).
@@ -706,6 +709,63 @@ void main() {
       // core-be has CI slots on both hosts.
       final core = find.byKey(const Key('deploy.queue.90071402'));
       expect(find.descendant(of: core, matching: find.text('Office desktop')), findsOneWidget);
+    });
+
+    testWidgets('missed polls: offline with the read error, the last status and when it was last seen', (
+      tester,
+    ) async {
+      final home = freshHosts().first;
+      final seen = DateTime.now().subtract(const Duration(minutes: 1));
+      await openDeployments(
+        tester,
+        hosts: FakeRunnerHostRepo(
+          hosts: [
+            home.copyWith(
+              status: home.status!.copyWith(updatedAt: seen),
+              readError: () => "Couldn't reach home.lan:22 (No route to host)",
+              offline: true,
+            ),
+          ],
+        ),
+      );
+      await openTab(tester, DeploymentsTab.hosts);
+      expect(tester.widget<Text>(find.byKey(const Key('deploy.host.home.health'))).data, 'Unreachable');
+      expect(
+        tester.widget<Text>(find.byKey(const Key('deploy.host.home.meta'))).data,
+        contains('last seen 1m ago'),
+      );
+      final notice = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const Key('deploy.host.home.unreachable')),
+          matching: find.byType(Text),
+        ),
+      );
+      expect(notice.data, contains('No status since 1m ago'));
+      expect(notice.data, contains('No route to host'));
+      // The last slots stay on the card (dimmed).
+      expect(find.byKey(const Key('deploy.slots.home.wp-ci')), findsOneWidget);
+    });
+
+    testWidgets('a host without the agent yet: its probed cores and RAM, no status', (tester) async {
+      await openDeployments(
+        tester,
+        hosts: FakeRunnerHostRepo(
+          hosts: const [
+            RunnerHost(
+              id: 'host-srv',
+              name: 'Home server',
+              serverId: 'srv',
+              probe: Seed.hostProbe,
+              readError: 'No ~/.local/state/workpulse-agent/status.json on the host',
+            ),
+          ],
+        ),
+      );
+      await openTab(tester, DeploymentsTab.hosts);
+      final meta = tester.widget<Text>(find.byKey(const Key('deploy.host.host-srv.meta'))).data!;
+      expect(meta, allOf(contains('8 CPUs'), contains('31 GB RAM'), contains('last seen never')));
+      expect(find.textContaining('No status read yet.'), findsOneWidget);
+      expect(find.textContaining('over SSH'), findsOneWidget);
     });
 
     testWidgets('gate closed shows the reason', (tester) async {

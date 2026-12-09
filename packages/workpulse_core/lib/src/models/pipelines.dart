@@ -1204,9 +1204,18 @@ class HostStatus {
 /// A machine that runs WorkPulse runners (through `wp-agent`).
 @immutable
 class RunnerHost {
-  const RunnerHost({required this.id, required this.name, this.serverId, this.status, this.readError});
+  const RunnerHost({
+    required this.id,
+    required this.name,
+    this.serverId,
+    this.status,
+    this.readError,
+    this.offline = false,
+    this.labels = const ['wp-ci', 'wp-deploy'],
+    this.probe,
+  });
 
-  /// The agent's `hostId`.
+  /// WorkPulse's id for the host (the agent's `hostId` for the samples).
   final String id;
   final String name;
 
@@ -1219,19 +1228,144 @@ class RunnerHost {
   /// Why the last read of `status.json` failed (shown on the host card).
   final String? readError;
 
+  /// Known to be down even if [status] is recent: the agent is stopped, or
+  /// several reads in a row failed.
+  final bool offline;
+
+  /// The runner classes it serves.
+  final List<String> labels;
+
+  /// What the host offered when it was added (cores, RAM, disk).
+  final RunnerHostProbe? probe;
+
   bool get isLocal => serverId == null;
 
   HostHealth health(DateTime now, {Duration staleAfter = kHostStaleAfter}) =>
-      status?.health(now, staleAfter: staleAfter) ?? HostHealth.offline;
+      offline ? HostHealth.offline : status?.health(now, staleAfter: staleAfter) ?? HostHealth.offline;
 
   bool isOnline(DateTime now, {Duration staleAfter = kHostStaleAfter}) =>
       health(now, staleAfter: staleAfter) != HostHealth.offline;
 
-  RunnerHost copyWith({HostStatus? status, String? Function()? readError}) => RunnerHost(
+  RunnerHost copyWith({HostStatus? status, String? Function()? readError, bool? offline}) => RunnerHost(
     id: id,
     name: name,
     serverId: serverId,
     status: status ?? this.status,
     readError: readError == null ? this.readError : readError(),
+    offline: offline ?? this.offline,
+    labels: labels,
+    probe: probe,
   );
+}
+
+/// Where a [RunnerHostProbe] came from.
+enum ProbeSource {
+  /// `wp-agent --probe` (the agent is installed).
+  agent,
+
+  /// `nproc`, `/proc/meminfo` and `df` (no agent yet).
+  system,
+}
+
+/// What a would-be runner host offers, and how many jobs it could run at once.
+@immutable
+class RunnerHostProbe {
+  const RunnerHostProbe({
+    required this.source,
+    required this.cpus,
+    required this.memoryMb,
+    required this.suggestedSlots,
+    this.arch = '',
+    this.os = '',
+    this.diskTotalGb,
+    this.diskFreeGb,
+    this.diskPath,
+    this.load1,
+    this.slotLimit,
+    this.note,
+  });
+
+  final ProbeSource source;
+  final int cpus;
+  final int memoryMb;
+  final String arch;
+  final String os;
+
+  /// Of the Docker data root (or the home directory without Docker).
+  final double? diskTotalGb;
+  final double? diskFreeGb;
+
+  /// Which filesystem the disk numbers are for; null when the agent measured
+  /// its Docker data root.
+  final String? diskPath;
+  final double? load1;
+
+  /// `autoSlots` with the default (or, from the agent, the configured)
+  /// capacity rules.
+  final int suggestedSlots;
+
+  /// The agent's host-wide limit from its config.json; null = none.
+  final int? slotLimit;
+
+  /// Something the probe couldn't measure (e.g. the disk).
+  final String? note;
+
+  bool get agentInstalled => source == ProbeSource.agent;
+  double get memoryGb => memoryMb / 1024;
+
+  Map<String, Object?> toJson() => {
+    'source': source.name,
+    'cpus': cpus,
+    'memoryMb': memoryMb,
+    'arch': arch,
+    'os': os,
+    'diskTotalGb': ?diskTotalGb,
+    'diskFreeGb': ?diskFreeGb,
+    'diskPath': ?diskPath,
+    'load1': ?load1,
+    'suggestedSlots': suggestedSlots,
+    'slotLimit': ?slotLimit,
+    'note': ?note,
+  };
+
+  factory RunnerHostProbe.fromJson(Map<String, Object?> j) => RunnerHostProbe(
+    source: j['source'] == 'agent' ? ProbeSource.agent : ProbeSource.system,
+    cpus: _int(j['cpus']) ?? 0,
+    memoryMb: _int(j['memoryMb']) ?? 0,
+    arch: _string(j['arch']) ?? '',
+    os: _string(j['os']) ?? '',
+    diskTotalGb: _double(j['diskTotalGb']),
+    diskFreeGb: _double(j['diskFreeGb']),
+    diskPath: _string(j['diskPath']),
+    load1: _double(j['load1']),
+    suggestedSlots: _int(j['suggestedSlots']) ?? 1,
+    slotLimit: _int(j['slotLimit']),
+    note: _string(j['note']),
+  );
+
+  /// `wp-agent --probe`'s JSON report. Throws a [FormatException] when it
+  /// has no CPU count.
+  factory RunnerHostProbe.fromAgentReport(Map<String, Object?> j) {
+    final cpus = _int(j['cpus']);
+    if (cpus == null || cpus <= 0) throw FormatException('wp-agent --probe: no "cpus"', j);
+    final memoryMb = _int(j['memoryMb']) ?? 0;
+    final disk = _map(j['disk']);
+    final capacity = _map(j['capacity']);
+    return RunnerHostProbe(
+      source: ProbeSource.agent,
+      cpus: cpus,
+      memoryMb: memoryMb,
+      arch: _string(j['arch']) ?? '',
+      os: _string(j['os']) ?? '',
+      diskTotalGb: _double(disk['totalGb']),
+      diskFreeGb: _double(disk['freeGb']),
+      load1: _double(_map(j['load'])['load1']),
+      suggestedSlots: _int(capacity['autoSlots']) ?? autoSlots(cores: cpus, ramGb: memoryMb / 1024),
+      slotLimit: _int(capacity['slotLimit']),
+      note: switch (_string(disk['error'])) {
+        final e? => "Couldn't measure the Docker disk: $e",
+        _ => null,
+      },
+    );
+  }
 }

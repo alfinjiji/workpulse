@@ -76,6 +76,19 @@ class HostKey {
   final String fingerprint;
 }
 
+/// What a command run over SSH (no PTY) printed, and how it exited.
+@immutable
+class SshExecResult {
+  const SshExecResult({required this.exitCode, this.stdout = '', this.stderr = ''});
+
+  /// Null when the server didn't report one (e.g. killed by a signal).
+  final int? exitCode;
+  final String stdout;
+  final String stderr;
+
+  bool get ok => exitCode == 0;
+}
+
 /// A private key file found in ~/.ssh.
 @immutable
 class LocalSshKey {

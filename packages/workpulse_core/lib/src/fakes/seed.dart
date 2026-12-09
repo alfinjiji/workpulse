@@ -827,6 +827,20 @@ env: [DATABASE_URL, STRIPE_SECRET_KEY, SSH_DEPLOY_KEY]
     _ => const [],
   };
 
+  /// What probing a server finds: no agent yet, 8 cores, 32 GB.
+  static const hostProbe = RunnerHostProbe(
+    source: ProbeSource.system,
+    cpus: 8,
+    memoryMb: 31890,
+    arch: 'x86_64',
+    os: 'linux',
+    diskTotalGb: 468,
+    diskFreeGb: 182.4,
+    diskPath: '/var/lib/docker',
+    load1: 0.42,
+    suggestedSlots: 3,
+  );
+
   /// Two hosts: `home` (this machine) healthy with a queue, `office` offline for 2 hours.
   static List<RunnerHost> runnerHosts() {
     const capability = HostCapability(

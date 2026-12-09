@@ -867,8 +867,29 @@ class FakeServerRepo implements ServerRepo {
 }
 
 class FakeSshConnector implements SshConnector {
-  FakeSshConnector({this.latency = Duration.zero});
+  FakeSshConnector({this.latency = Duration.zero, this.onExec});
   final Duration latency;
+
+  /// Answers [exec]; null: every command fails with an [SshFailure].
+  AppResult<SshExecResult> Function(ServerProfile server, String command)? onExec;
+
+  /// Commands passed to [exec], oldest first.
+  final execLog = <String>[];
+
+  @override
+  Future<AppResult<SshExecResult>> exec(
+    ServerProfile server,
+    String command, {
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
+    await Future<void>.delayed(latency);
+    execLog.add(command);
+    final handler = onExec;
+    if (handler == null) {
+      return Err(SshFailure('Running commands on ${server.name} is not available in demo mode'));
+    }
+    return handler(server, command);
+  }
 
   @override
   Future<AppResult<HostKey>> probe(String host, int port) async {

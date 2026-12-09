@@ -232,4 +232,79 @@ void main() {
       expect(cols.map((c) => c.data['name']), ['project_id', 'environment', 'env_var', 'vault_entry_id']);
     });
   });
+
+  group('runner_hosts', () {
+    test('a v10 database gains runner_hosts and project_host_pins on upgrade and keeps its data', () async {
+      final dir = await Directory.systemTemp.createTemp('wp-db-');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/workpulse.sqlite');
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      addTearDown(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = false);
+
+      // Build what a v10 install has on disk: everything but the two new tables.
+      final v10 = AppDatabase(NativeDatabase(file));
+      await v10.setSetting('theme', 'dark');
+      await DbDeploySecretBindingStore(v10).bind(Seed.deploySecretBindings.first);
+      await v10.customStatement('DROP TABLE project_host_pins');
+      await v10.customStatement('DROP TABLE runner_hosts');
+      await v10.customStatement('PRAGMA user_version = 10');
+      await v10.close();
+
+      final db = AppDatabase(NativeDatabase(file));
+      addTearDown(db.close);
+      expect(await db.getSetting('theme'), 'dark');
+      expect(await DbDeploySecretBindingStore(db).watch('nestofar').first, [Seed.deploySecretBindings.first]);
+      final version = await db.customSelect('PRAGMA user_version').getSingle();
+      expect(version.data.values.single, db.schemaVersion);
+      expect(db.schemaVersion, 11);
+
+      final cols = await db.customSelect('PRAGMA table_info(runner_hosts)').get();
+      expect(cols.map((c) => c.data['name']), [
+        'id',
+        'name',
+        'server_id',
+        'labels',
+        'enabled',
+        'draining',
+        'config_json',
+        'agent_version',
+        'last_seen',
+        'last_status_json',
+        'created_at',
+      ]);
+      final pins = await db.customSelect('PRAGMA table_info(project_host_pins)').get();
+      expect(pins.map((c) => c.data['name']), ['project_id', 'host_id']);
+
+      await db
+          .into(db.servers)
+          .insert(
+            ServersCompanion.insert(
+              id: 'srv',
+              projectId: 'p',
+              name: 'home',
+              env: 'staging',
+              host: 'home.lan',
+              user: 'me',
+              authKind: 'key',
+              vaultRef: 'v',
+            ),
+          );
+      final at = DateTime.utc(2026, 12, 9);
+      await db
+          .into(db.runnerHosts)
+          .insert(RunnerHostsCompanion.insert(id: 'h', name: 'Home', serverId: 'srv', createdAt: at));
+      final row = await db.select(db.runnerHosts).getSingle();
+      expect(
+        (row.labels, row.enabled, row.draining, row.configJson),
+        ('["wp-ci","wp-deploy"]', true, false, '{}'),
+      );
+      // One host per server profile.
+      await expectLater(
+        db
+            .into(db.runnerHosts)
+            .insert(RunnerHostsCompanion.insert(id: 'h2', name: 'X', serverId: 'srv', createdAt: at)),
+        throwsA(isA<SqliteException>()),
+      );
+    });
+  });
 }

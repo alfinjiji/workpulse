@@ -172,6 +172,40 @@ class DeploySecretBindings extends Table {
   Set<Column<Object>> get primaryKey => {projectId, environment, envVar};
 }
 
+/// Machines that run WorkPulse runners (`RunnerHost`), reached over SSH
+/// through a server profile ([serverId], one host per profile). [labels] is
+/// a JSON list of runner classes; [configJson] holds WorkPulse's side of the
+/// host (`{"probe": RunnerHostProbe.toJson()}` from when it was added; the
+/// agent config pushed later). [lastStatusJson] is the last `status.json`
+/// read, so an offline host still shows when it was last seen.
+@DataClassName('RunnerHostRow')
+class RunnerHosts extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  TextColumn get serverId => text().unique().references(Servers, #id, onDelete: KeyAction.cascade)();
+  TextColumn get labels => text().withDefault(const Constant('["wp-ci","wp-deploy"]'))();
+  BoolColumn get enabled => boolean().withDefault(const Constant(true))();
+  BoolColumn get draining => boolean().withDefault(const Constant(false))();
+  TextColumn get configJson => text().withDefault(const Constant('{}'))();
+  TextColumn get agentVersion => text().nullable()();
+  DateTimeColumn get lastSeen => dateTime().nullable()();
+  TextColumn get lastStatusJson => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// The hosts a project with `HostMode.pinned` may run on.
+@DataClassName('ProjectHostPinRow')
+class ProjectHostPins extends Table {
+  TextColumn get projectId => text()();
+  TextColumn get hostId => text().references(RunnerHosts, #id, onDelete: KeyAction.cascade)();
+
+  @override
+  Set<Column<Object>> get primaryKey => {projectId, hostId};
+}
+
 /// How many notifications the bell keeps.
 const kKeepNotifications = 200;
 
@@ -187,6 +221,8 @@ const kKeepNotifications = 200;
     NotificationRows,
     PipelineProjects,
     DeploySecretBindings,
+    RunnerHosts,
+    ProjectHostPins,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -202,11 +238,13 @@ class AppDatabase extends _$AppDatabase {
   );
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) => m.createAll(),
+    // Runner hosts go with their server profile, pins with their host.
+    beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
     onUpgrade: (m, from, to) async {
       // One step per schema version; never drop user data.
       if (from < 2) await m.createTable(apiCacheEntries);
@@ -223,6 +261,10 @@ class AppDatabase extends _$AppDatabase {
       // v2–8 created `api_cache_entries` without it.
       if (from >= 2 && from < 9) await m.addColumn(apiCacheEntries, apiCacheEntries.etag);
       if (from < 10) await m.createTable(deploySecretBindings);
+      if (from < 11) {
+        await m.createTable(runnerHosts);
+        await m.createTable(projectHostPins);
+      }
     },
   );
 

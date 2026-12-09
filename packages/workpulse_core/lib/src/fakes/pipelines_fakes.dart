@@ -194,8 +194,12 @@ class FakeRunnerHostRepo implements RunnerHostRepo {
   final Duration latency;
   final ValueStream<List<RunnerHost>> _hosts;
 
+  /// What [probe] answers per server id; missing ids get [Seed.hostProbe].
+  final probes = <String, AppResult<RunnerHostProbe>>{};
+
   /// Replaces the hosts (to drive UI states in tests).
   set hosts(List<RunnerHost> hosts) => _hosts.value = hosts;
+  List<RunnerHost> get hosts => _hosts.value;
 
   @override
   Stream<List<RunnerHost>> watchHosts() => _hosts.stream;
@@ -211,6 +215,48 @@ class FakeRunnerHostRepo implements RunnerHostRepo {
           final s? when h.readError == null => h.copyWith(status: s.copyWith(updatedAt: now)),
           _ => h,
         },
+    ];
+    return const Ok(null);
+  }
+
+  @override
+  Future<AppResult<RunnerHostProbe>> probe(String serverId) async {
+    await Future<void>.delayed(latency);
+    return probes[serverId] ?? const Ok(Seed.hostProbe);
+  }
+
+  @override
+  Future<AppResult<RunnerHost>> add({
+    required String serverId,
+    required String name,
+    RunnerHostProbe? probe,
+    List<String> labels = const ['wp-ci', 'wp-deploy'],
+  }) async {
+    await Future<void>.delayed(latency);
+    if (name.trim().isEmpty) return const Err(UnknownFailure('Give the host a name'));
+    if (_hosts.value.any((h) => h.serverId == serverId)) {
+      return const Err(UnknownFailure('That server is already a runner host'));
+    }
+    final host = RunnerHost(
+      id: 'host-$serverId',
+      name: name.trim(),
+      serverId: serverId,
+      labels: labels,
+      probe: probe,
+      readError: probe?.agentInstalled ?? false ? null : 'wp-agent is not installed on this host yet',
+    );
+    _hosts.value = [..._hosts.value, host];
+    return Ok(host);
+  }
+
+  @override
+  Future<AppResult<void>> remove(String hostId) async {
+    await Future<void>.delayed(latency);
+    final list = _hosts.value;
+    if (!list.any((h) => h.id == hostId)) return const Err(NotFoundFailure());
+    _hosts.value = [
+      for (final h in list)
+        if (h.id != hostId) h,
     ];
     return const Ok(null);
   }

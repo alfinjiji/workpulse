@@ -3913,6 +3913,774 @@ class DeploySecretBindingsCompanion extends UpdateCompanion<DeploySecretBindingR
   }
 }
 
+class $RunnerHostsTable extends RunnerHosts with TableInfo<$RunnerHostsTable, RunnerHostRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RunnerHostsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _serverIdMeta = const VerificationMeta('serverId');
+  @override
+  late final GeneratedColumn<String> serverId = GeneratedColumn<String>(
+    'server_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'UNIQUE REFERENCES servers (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _labelsMeta = const VerificationMeta('labels');
+  @override
+  late final GeneratedColumn<String> labels = GeneratedColumn<String>(
+    'labels',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('["wp-ci","wp-deploy"]'),
+  );
+  static const VerificationMeta _enabledMeta = const VerificationMeta('enabled');
+  @override
+  late final GeneratedColumn<bool> enabled = GeneratedColumn<bool>(
+    'enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("enabled" IN (0, 1))'),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _drainingMeta = const VerificationMeta('draining');
+  @override
+  late final GeneratedColumn<bool> draining = GeneratedColumn<bool>(
+    'draining',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("draining" IN (0, 1))'),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _configJsonMeta = const VerificationMeta('configJson');
+  @override
+  late final GeneratedColumn<String> configJson = GeneratedColumn<String>(
+    'config_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _agentVersionMeta = const VerificationMeta('agentVersion');
+  @override
+  late final GeneratedColumn<String> agentVersion = GeneratedColumn<String>(
+    'agent_version',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastSeenMeta = const VerificationMeta('lastSeen');
+  @override
+  late final GeneratedColumn<DateTime> lastSeen = GeneratedColumn<DateTime>(
+    'last_seen',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastStatusJsonMeta = const VerificationMeta('lastStatusJson');
+  @override
+  late final GeneratedColumn<String> lastStatusJson = GeneratedColumn<String>(
+    'last_status_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta('createdAt');
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    serverId,
+    labels,
+    enabled,
+    draining,
+    configJson,
+    agentVersion,
+    lastSeen,
+    lastStatusJson,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'runner_hosts';
+  @override
+  VerificationContext validateIntegrity(Insertable<RunnerHostRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(_nameMeta, name.isAcceptableOrUnknown(data['name']!, _nameMeta));
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('server_id')) {
+      context.handle(_serverIdMeta, serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta));
+    } else if (isInserting) {
+      context.missing(_serverIdMeta);
+    }
+    if (data.containsKey('labels')) {
+      context.handle(_labelsMeta, labels.isAcceptableOrUnknown(data['labels']!, _labelsMeta));
+    }
+    if (data.containsKey('enabled')) {
+      context.handle(_enabledMeta, enabled.isAcceptableOrUnknown(data['enabled']!, _enabledMeta));
+    }
+    if (data.containsKey('draining')) {
+      context.handle(_drainingMeta, draining.isAcceptableOrUnknown(data['draining']!, _drainingMeta));
+    }
+    if (data.containsKey('config_json')) {
+      context.handle(
+        _configJsonMeta,
+        configJson.isAcceptableOrUnknown(data['config_json']!, _configJsonMeta),
+      );
+    }
+    if (data.containsKey('agent_version')) {
+      context.handle(
+        _agentVersionMeta,
+        agentVersion.isAcceptableOrUnknown(data['agent_version']!, _agentVersionMeta),
+      );
+    }
+    if (data.containsKey('last_seen')) {
+      context.handle(_lastSeenMeta, lastSeen.isAcceptableOrUnknown(data['last_seen']!, _lastSeenMeta));
+    }
+    if (data.containsKey('last_status_json')) {
+      context.handle(
+        _lastStatusJsonMeta,
+        lastStatusJson.isAcceptableOrUnknown(data['last_status_json']!, _lastStatusJsonMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(_createdAtMeta, createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  RunnerHostRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RunnerHostRow(
+      id: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      name: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}name'])!,
+      serverId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}server_id'])!,
+      labels: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}labels'])!,
+      enabled: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}enabled'])!,
+      draining: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}draining'])!,
+      configJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}config_json'],
+      )!,
+      agentVersion: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}agent_version'],
+      ),
+      lastSeen: attachedDatabase.typeMapping.read(DriftSqlType.dateTime, data['${effectivePrefix}last_seen']),
+      lastStatusJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_status_json'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $RunnerHostsTable createAlias(String alias) {
+    return $RunnerHostsTable(attachedDatabase, alias);
+  }
+}
+
+class RunnerHostRow extends DataClass implements Insertable<RunnerHostRow> {
+  final String id;
+  final String name;
+  final String serverId;
+  final String labels;
+  final bool enabled;
+  final bool draining;
+  final String configJson;
+  final String? agentVersion;
+  final DateTime? lastSeen;
+  final String? lastStatusJson;
+  final DateTime createdAt;
+  const RunnerHostRow({
+    required this.id,
+    required this.name,
+    required this.serverId,
+    required this.labels,
+    required this.enabled,
+    required this.draining,
+    required this.configJson,
+    this.agentVersion,
+    this.lastSeen,
+    this.lastStatusJson,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    map['server_id'] = Variable<String>(serverId);
+    map['labels'] = Variable<String>(labels);
+    map['enabled'] = Variable<bool>(enabled);
+    map['draining'] = Variable<bool>(draining);
+    map['config_json'] = Variable<String>(configJson);
+    if (!nullToAbsent || agentVersion != null) {
+      map['agent_version'] = Variable<String>(agentVersion);
+    }
+    if (!nullToAbsent || lastSeen != null) {
+      map['last_seen'] = Variable<DateTime>(lastSeen);
+    }
+    if (!nullToAbsent || lastStatusJson != null) {
+      map['last_status_json'] = Variable<String>(lastStatusJson);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  RunnerHostsCompanion toCompanion(bool nullToAbsent) {
+    return RunnerHostsCompanion(
+      id: Value(id),
+      name: Value(name),
+      serverId: Value(serverId),
+      labels: Value(labels),
+      enabled: Value(enabled),
+      draining: Value(draining),
+      configJson: Value(configJson),
+      agentVersion: agentVersion == null && nullToAbsent ? const Value.absent() : Value(agentVersion),
+      lastSeen: lastSeen == null && nullToAbsent ? const Value.absent() : Value(lastSeen),
+      lastStatusJson: lastStatusJson == null && nullToAbsent ? const Value.absent() : Value(lastStatusJson),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory RunnerHostRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RunnerHostRow(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      serverId: serializer.fromJson<String>(json['serverId']),
+      labels: serializer.fromJson<String>(json['labels']),
+      enabled: serializer.fromJson<bool>(json['enabled']),
+      draining: serializer.fromJson<bool>(json['draining']),
+      configJson: serializer.fromJson<String>(json['configJson']),
+      agentVersion: serializer.fromJson<String?>(json['agentVersion']),
+      lastSeen: serializer.fromJson<DateTime?>(json['lastSeen']),
+      lastStatusJson: serializer.fromJson<String?>(json['lastStatusJson']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'serverId': serializer.toJson<String>(serverId),
+      'labels': serializer.toJson<String>(labels),
+      'enabled': serializer.toJson<bool>(enabled),
+      'draining': serializer.toJson<bool>(draining),
+      'configJson': serializer.toJson<String>(configJson),
+      'agentVersion': serializer.toJson<String?>(agentVersion),
+      'lastSeen': serializer.toJson<DateTime?>(lastSeen),
+      'lastStatusJson': serializer.toJson<String?>(lastStatusJson),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  RunnerHostRow copyWith({
+    String? id,
+    String? name,
+    String? serverId,
+    String? labels,
+    bool? enabled,
+    bool? draining,
+    String? configJson,
+    Value<String?> agentVersion = const Value.absent(),
+    Value<DateTime?> lastSeen = const Value.absent(),
+    Value<String?> lastStatusJson = const Value.absent(),
+    DateTime? createdAt,
+  }) => RunnerHostRow(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    serverId: serverId ?? this.serverId,
+    labels: labels ?? this.labels,
+    enabled: enabled ?? this.enabled,
+    draining: draining ?? this.draining,
+    configJson: configJson ?? this.configJson,
+    agentVersion: agentVersion.present ? agentVersion.value : this.agentVersion,
+    lastSeen: lastSeen.present ? lastSeen.value : this.lastSeen,
+    lastStatusJson: lastStatusJson.present ? lastStatusJson.value : this.lastStatusJson,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  RunnerHostRow copyWithCompanion(RunnerHostsCompanion data) {
+    return RunnerHostRow(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      serverId: data.serverId.present ? data.serverId.value : this.serverId,
+      labels: data.labels.present ? data.labels.value : this.labels,
+      enabled: data.enabled.present ? data.enabled.value : this.enabled,
+      draining: data.draining.present ? data.draining.value : this.draining,
+      configJson: data.configJson.present ? data.configJson.value : this.configJson,
+      agentVersion: data.agentVersion.present ? data.agentVersion.value : this.agentVersion,
+      lastSeen: data.lastSeen.present ? data.lastSeen.value : this.lastSeen,
+      lastStatusJson: data.lastStatusJson.present ? data.lastStatusJson.value : this.lastStatusJson,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RunnerHostRow(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('serverId: $serverId, ')
+          ..write('labels: $labels, ')
+          ..write('enabled: $enabled, ')
+          ..write('draining: $draining, ')
+          ..write('configJson: $configJson, ')
+          ..write('agentVersion: $agentVersion, ')
+          ..write('lastSeen: $lastSeen, ')
+          ..write('lastStatusJson: $lastStatusJson, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    serverId,
+    labels,
+    enabled,
+    draining,
+    configJson,
+    agentVersion,
+    lastSeen,
+    lastStatusJson,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RunnerHostRow &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.serverId == this.serverId &&
+          other.labels == this.labels &&
+          other.enabled == this.enabled &&
+          other.draining == this.draining &&
+          other.configJson == this.configJson &&
+          other.agentVersion == this.agentVersion &&
+          other.lastSeen == this.lastSeen &&
+          other.lastStatusJson == this.lastStatusJson &&
+          other.createdAt == this.createdAt);
+}
+
+class RunnerHostsCompanion extends UpdateCompanion<RunnerHostRow> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<String> serverId;
+  final Value<String> labels;
+  final Value<bool> enabled;
+  final Value<bool> draining;
+  final Value<String> configJson;
+  final Value<String?> agentVersion;
+  final Value<DateTime?> lastSeen;
+  final Value<String?> lastStatusJson;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const RunnerHostsCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.serverId = const Value.absent(),
+    this.labels = const Value.absent(),
+    this.enabled = const Value.absent(),
+    this.draining = const Value.absent(),
+    this.configJson = const Value.absent(),
+    this.agentVersion = const Value.absent(),
+    this.lastSeen = const Value.absent(),
+    this.lastStatusJson = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  RunnerHostsCompanion.insert({
+    required String id,
+    required String name,
+    required String serverId,
+    this.labels = const Value.absent(),
+    this.enabled = const Value.absent(),
+    this.draining = const Value.absent(),
+    this.configJson = const Value.absent(),
+    this.agentVersion = const Value.absent(),
+    this.lastSeen = const Value.absent(),
+    this.lastStatusJson = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       serverId = Value(serverId),
+       createdAt = Value(createdAt);
+  static Insertable<RunnerHostRow> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<String>? serverId,
+    Expression<String>? labels,
+    Expression<bool>? enabled,
+    Expression<bool>? draining,
+    Expression<String>? configJson,
+    Expression<String>? agentVersion,
+    Expression<DateTime>? lastSeen,
+    Expression<String>? lastStatusJson,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (serverId != null) 'server_id': serverId,
+      if (labels != null) 'labels': labels,
+      if (enabled != null) 'enabled': enabled,
+      if (draining != null) 'draining': draining,
+      if (configJson != null) 'config_json': configJson,
+      if (agentVersion != null) 'agent_version': agentVersion,
+      if (lastSeen != null) 'last_seen': lastSeen,
+      if (lastStatusJson != null) 'last_status_json': lastStatusJson,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  RunnerHostsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<String>? serverId,
+    Value<String>? labels,
+    Value<bool>? enabled,
+    Value<bool>? draining,
+    Value<String>? configJson,
+    Value<String?>? agentVersion,
+    Value<DateTime?>? lastSeen,
+    Value<String?>? lastStatusJson,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return RunnerHostsCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      serverId: serverId ?? this.serverId,
+      labels: labels ?? this.labels,
+      enabled: enabled ?? this.enabled,
+      draining: draining ?? this.draining,
+      configJson: configJson ?? this.configJson,
+      agentVersion: agentVersion ?? this.agentVersion,
+      lastSeen: lastSeen ?? this.lastSeen,
+      lastStatusJson: lastStatusJson ?? this.lastStatusJson,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (serverId.present) {
+      map['server_id'] = Variable<String>(serverId.value);
+    }
+    if (labels.present) {
+      map['labels'] = Variable<String>(labels.value);
+    }
+    if (enabled.present) {
+      map['enabled'] = Variable<bool>(enabled.value);
+    }
+    if (draining.present) {
+      map['draining'] = Variable<bool>(draining.value);
+    }
+    if (configJson.present) {
+      map['config_json'] = Variable<String>(configJson.value);
+    }
+    if (agentVersion.present) {
+      map['agent_version'] = Variable<String>(agentVersion.value);
+    }
+    if (lastSeen.present) {
+      map['last_seen'] = Variable<DateTime>(lastSeen.value);
+    }
+    if (lastStatusJson.present) {
+      map['last_status_json'] = Variable<String>(lastStatusJson.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RunnerHostsCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('serverId: $serverId, ')
+          ..write('labels: $labels, ')
+          ..write('enabled: $enabled, ')
+          ..write('draining: $draining, ')
+          ..write('configJson: $configJson, ')
+          ..write('agentVersion: $agentVersion, ')
+          ..write('lastSeen: $lastSeen, ')
+          ..write('lastStatusJson: $lastStatusJson, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ProjectHostPinsTable extends ProjectHostPins with TableInfo<$ProjectHostPinsTable, ProjectHostPinRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ProjectHostPinsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _projectIdMeta = const VerificationMeta('projectId');
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+    'project_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _hostIdMeta = const VerificationMeta('hostId');
+  @override
+  late final GeneratedColumn<String> hostId = GeneratedColumn<String>(
+    'host_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('REFERENCES runner_hosts (id) ON DELETE CASCADE'),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [projectId, hostId];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'project_host_pins';
+  @override
+  VerificationContext validateIntegrity(Insertable<ProjectHostPinRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('project_id')) {
+      context.handle(_projectIdMeta, projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta));
+    } else if (isInserting) {
+      context.missing(_projectIdMeta);
+    }
+    if (data.containsKey('host_id')) {
+      context.handle(_hostIdMeta, hostId.isAcceptableOrUnknown(data['host_id']!, _hostIdMeta));
+    } else if (isInserting) {
+      context.missing(_hostIdMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {projectId, hostId};
+  @override
+  ProjectHostPinRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ProjectHostPinRow(
+      projectId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}project_id'],
+      )!,
+      hostId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}host_id'])!,
+    );
+  }
+
+  @override
+  $ProjectHostPinsTable createAlias(String alias) {
+    return $ProjectHostPinsTable(attachedDatabase, alias);
+  }
+}
+
+class ProjectHostPinRow extends DataClass implements Insertable<ProjectHostPinRow> {
+  final String projectId;
+  final String hostId;
+  const ProjectHostPinRow({required this.projectId, required this.hostId});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['project_id'] = Variable<String>(projectId);
+    map['host_id'] = Variable<String>(hostId);
+    return map;
+  }
+
+  ProjectHostPinsCompanion toCompanion(bool nullToAbsent) {
+    return ProjectHostPinsCompanion(projectId: Value(projectId), hostId: Value(hostId));
+  }
+
+  factory ProjectHostPinRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ProjectHostPinRow(
+      projectId: serializer.fromJson<String>(json['projectId']),
+      hostId: serializer.fromJson<String>(json['hostId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'projectId': serializer.toJson<String>(projectId),
+      'hostId': serializer.toJson<String>(hostId),
+    };
+  }
+
+  ProjectHostPinRow copyWith({String? projectId, String? hostId}) =>
+      ProjectHostPinRow(projectId: projectId ?? this.projectId, hostId: hostId ?? this.hostId);
+  ProjectHostPinRow copyWithCompanion(ProjectHostPinsCompanion data) {
+    return ProjectHostPinRow(
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      hostId: data.hostId.present ? data.hostId.value : this.hostId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ProjectHostPinRow(')
+          ..write('projectId: $projectId, ')
+          ..write('hostId: $hostId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(projectId, hostId);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ProjectHostPinRow && other.projectId == this.projectId && other.hostId == this.hostId);
+}
+
+class ProjectHostPinsCompanion extends UpdateCompanion<ProjectHostPinRow> {
+  final Value<String> projectId;
+  final Value<String> hostId;
+  final Value<int> rowid;
+  const ProjectHostPinsCompanion({
+    this.projectId = const Value.absent(),
+    this.hostId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ProjectHostPinsCompanion.insert({
+    required String projectId,
+    required String hostId,
+    this.rowid = const Value.absent(),
+  }) : projectId = Value(projectId),
+       hostId = Value(hostId);
+  static Insertable<ProjectHostPinRow> custom({
+    Expression<String>? projectId,
+    Expression<String>? hostId,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (projectId != null) 'project_id': projectId,
+      if (hostId != null) 'host_id': hostId,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ProjectHostPinsCompanion copyWith({Value<String>? projectId, Value<String>? hostId, Value<int>? rowid}) {
+    return ProjectHostPinsCompanion(
+      projectId: projectId ?? this.projectId,
+      hostId: hostId ?? this.hostId,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
+    if (hostId.present) {
+      map['host_id'] = Variable<String>(hostId.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ProjectHostPinsCompanion(')
+          ..write('projectId: $projectId, ')
+          ..write('hostId: $hostId, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -3926,6 +4694,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $NotificationRowsTable notificationRows = $NotificationRowsTable(this);
   late final $PipelineProjectsTable pipelineProjects = $PipelineProjectsTable(this);
   late final $DeploySecretBindingsTable deploySecretBindings = $DeploySecretBindingsTable(this);
+  late final $RunnerHostsTable runnerHosts = $RunnerHostsTable(this);
+  late final $ProjectHostPinsTable projectHostPins = $ProjectHostPinsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -3941,7 +4711,20 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     notificationRows,
     pipelineProjects,
     deploySecretBindings,
+    runnerHosts,
+    projectHostPins,
   ];
+  @override
+  StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
+    WritePropagation(
+      on: TableUpdateQuery.onTableName('servers', limitUpdateKind: UpdateKind.delete),
+      result: [TableUpdate('runner_hosts', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName('runner_hosts', limitUpdateKind: UpdateKind.delete),
+      result: [TableUpdate('project_host_pins', kind: UpdateKind.delete)],
+    ),
+  ]);
 }
 
 typedef $$SettingsTableCreateCompanionBuilder = SettingsCompanion Function({
@@ -4569,6 +5352,24 @@ typedef $$ServersTableUpdateCompanionBuilder = ServersCompanion Function({
   Value<int> rowid,
 });
 
+final class $$ServersTableReferences extends BaseReferences<_$AppDatabase, $ServersTable, Server> {
+  $$ServersTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MultiTypedResultKey<$RunnerHostsTable, List<RunnerHostRow>> _runnerHostsRefsTable(
+    _$AppDatabase db,
+  ) => MultiTypedResultKey.fromTable(db.runnerHosts, aliasName: 'servers__id__runner_hosts__server_id');
+
+  $$RunnerHostsTableProcessedTableManager get runnerHostsRefs {
+    final manager = $$RunnerHostsTableTableManager(
+      $_db,
+      $_db.runnerHosts,
+    ).filter((f) => f.serverId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_runnerHostsRefsTable($_db));
+    return ProcessedTableManager(manager.$state.copyWith(prefetchedData: cache));
+  }
+}
+
 class $$ServersTableFilterComposer extends Composer<_$AppDatabase, $ServersTable> {
   $$ServersTableFilterComposer({
     required super.$db,
@@ -4609,6 +5410,24 @@ class $$ServersTableFilterComposer extends Composer<_$AppDatabase, $ServersTable
 
   ColumnFilters<String> get startupCommand =>
       $composableBuilder(column: $table.startupCommand, builder: (column) => ColumnFilters(column));
+
+  Expression<bool> runnerHostsRefs(Expression<bool> Function($$RunnerHostsTableFilterComposer f) f) {
+    final $$RunnerHostsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.runnerHosts,
+      getReferencedColumn: (t) => t.serverId,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$RunnerHostsTableFilterComposer(
+            $db: $db,
+            $table: $db.runnerHosts,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$ServersTableOrderingComposer extends Composer<_$AppDatabase, $ServersTable> {
@@ -4687,6 +5506,26 @@ class $$ServersTableAnnotationComposer extends Composer<_$AppDatabase, $ServersT
 
   GeneratedColumn<String> get startupCommand =>
       $composableBuilder(column: $table.startupCommand, builder: (column) => column);
+
+  Expression<T> runnerHostsRefs<T extends Object>(
+    Expression<T> Function($$RunnerHostsTableAnnotationComposer a) f,
+  ) {
+    final $$RunnerHostsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.runnerHosts,
+      getReferencedColumn: (t) => t.serverId,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$RunnerHostsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.runnerHosts,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$ServersTableTableManager
@@ -4700,9 +5539,9 @@ class $$ServersTableTableManager
           $$ServersTableAnnotationComposer,
           $$ServersTableCreateCompanionBuilder,
           $$ServersTableUpdateCompanionBuilder,
-          (Server, BaseReferences<_$AppDatabase, $ServersTable, Server>),
+          (Server, $$ServersTableReferences),
           Server,
-          PrefetchHooks Function()
+          PrefetchHooks Function({bool runnerHostsRefs})
         > {
   $$ServersTableTableManager(_$AppDatabase db, $ServersTable table)
     : super(
@@ -4769,14 +5608,33 @@ class $$ServersTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map(
-                (e) => (
-                  e.readTable<$ServersTable, Server>(table),
-                  BaseReferences<_$AppDatabase, $ServersTable, Server>(db, table, e),
-                ),
-              )
+              .map((e) => (e.readTable<$ServersTable, Server>(table), $$ServersTableReferences(db, table, e)))
               .toList(),
-          prefetchHooksCallback: null,
+          prefetchHooksCallback: ({runnerHostsRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [if (runnerHostsRefs) db.runnerHosts],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (runnerHostsRefs)
+                    await $_getPrefetchedDataByColumns<
+                      Server,
+                      $ServersTable,
+                      RunnerHostRow,
+                      $RunnerHostsTable
+                    >(
+                      currentTable: table,
+                      referencedTable: $$ServersTableReferences._runnerHostsRefsTable(db),
+                      managerFromTypedResult: (p0) => $$ServersTableReferences(db, table, p0).runnerHostsRefs,
+                      currentColumn: 'id',
+                      referencedColumn: 'server_id',
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
         ),
       );
 }
@@ -4791,9 +5649,9 @@ typedef $$ServersTableProcessedTableManager =
       $$ServersTableAnnotationComposer,
       $$ServersTableCreateCompanionBuilder,
       $$ServersTableUpdateCompanionBuilder,
-      (Server, BaseReferences<_$AppDatabase, $ServersTable, Server>),
+      (Server, $$ServersTableReferences),
       Server,
-      PrefetchHooks Function()
+      PrefetchHooks Function({bool runnerHostsRefs})
     >;
 typedef $$NoteRowsTableCreateCompanionBuilder = NoteRowsCompanion Function({
   required String id,
@@ -5891,6 +6749,649 @@ typedef $$DeploySecretBindingsTableProcessedTableManager =
       DeploySecretBindingRow,
       PrefetchHooks Function()
     >;
+typedef $$RunnerHostsTableCreateCompanionBuilder = RunnerHostsCompanion Function({
+  required String id,
+  required String name,
+  required String serverId,
+  Value<String> labels,
+  Value<bool> enabled,
+  Value<bool> draining,
+  Value<String> configJson,
+  Value<String?> agentVersion,
+  Value<DateTime?> lastSeen,
+  Value<String?> lastStatusJson,
+  required DateTime createdAt,
+  Value<int> rowid,
+});
+typedef $$RunnerHostsTableUpdateCompanionBuilder = RunnerHostsCompanion Function({
+  Value<String> id,
+  Value<String> name,
+  Value<String> serverId,
+  Value<String> labels,
+  Value<bool> enabled,
+  Value<bool> draining,
+  Value<String> configJson,
+  Value<String?> agentVersion,
+  Value<DateTime?> lastSeen,
+  Value<String?> lastStatusJson,
+  Value<DateTime> createdAt,
+  Value<int> rowid,
+});
+
+final class $$RunnerHostsTableReferences
+    extends BaseReferences<_$AppDatabase, $RunnerHostsTable, RunnerHostRow> {
+  $$RunnerHostsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $ServersTable _serverIdTable(_$AppDatabase db) =>
+      db.servers.createAlias('runner_hosts__server_id__servers__id');
+
+  $$ServersTableProcessedTableManager get serverId {
+    final $_column = $_itemColumn<String>('server_id')!;
+
+    final manager = $$ServersTableTableManager($_db, $_db.servers).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_serverIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(manager.$state.copyWith(prefetchedData: [item]));
+  }
+
+  static MultiTypedResultKey<$ProjectHostPinsTable, List<ProjectHostPinRow>> _projectHostPinsRefsTable(
+    _$AppDatabase db,
+  ) => MultiTypedResultKey.fromTable(
+    db.projectHostPins,
+    aliasName: 'runner_hosts__id__project_host_pins__host_id',
+  );
+
+  $$ProjectHostPinsTableProcessedTableManager get projectHostPinsRefs {
+    final manager = $$ProjectHostPinsTableTableManager(
+      $_db,
+      $_db.projectHostPins,
+    ).filter((f) => f.hostId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_projectHostPinsRefsTable($_db));
+    return ProcessedTableManager(manager.$state.copyWith(prefetchedData: cache));
+  }
+}
+
+class $$RunnerHostsTableFilterComposer extends Composer<_$AppDatabase, $RunnerHostsTable> {
+  $$RunnerHostsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get labels =>
+      $composableBuilder(column: $table.labels, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get enabled =>
+      $composableBuilder(column: $table.enabled, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get draining =>
+      $composableBuilder(column: $table.draining, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get configJson =>
+      $composableBuilder(column: $table.configJson, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get agentVersion =>
+      $composableBuilder(column: $table.agentVersion, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get lastSeen =>
+      $composableBuilder(column: $table.lastSeen, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get lastStatusJson =>
+      $composableBuilder(column: $table.lastStatusJson, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => ColumnFilters(column));
+
+  $$ServersTableFilterComposer get serverId {
+    final $$ServersTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.serverId,
+      referencedTable: $db.servers,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$ServersTableFilterComposer(
+            $db: $db,
+            $table: $db.servers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  Expression<bool> projectHostPinsRefs(Expression<bool> Function($$ProjectHostPinsTableFilterComposer f) f) {
+    final $$ProjectHostPinsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.projectHostPins,
+      getReferencedColumn: (t) => t.hostId,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$ProjectHostPinsTableFilterComposer(
+            $db: $db,
+            $table: $db.projectHostPins,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$RunnerHostsTableOrderingComposer extends Composer<_$AppDatabase, $RunnerHostsTable> {
+  $$RunnerHostsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get labels =>
+      $composableBuilder(column: $table.labels, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get enabled =>
+      $composableBuilder(column: $table.enabled, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get draining =>
+      $composableBuilder(column: $table.draining, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get configJson =>
+      $composableBuilder(column: $table.configJson, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get agentVersion =>
+      $composableBuilder(column: $table.agentVersion, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get lastSeen =>
+      $composableBuilder(column: $table.lastSeen, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get lastStatusJson =>
+      $composableBuilder(column: $table.lastStatusJson, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => ColumnOrderings(column));
+
+  $$ServersTableOrderingComposer get serverId {
+    final $$ServersTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.serverId,
+      referencedTable: $db.servers,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$ServersTableOrderingComposer(
+            $db: $db,
+            $table: $db.servers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$RunnerHostsTableAnnotationComposer extends Composer<_$AppDatabase, $RunnerHostsTable> {
+  $$RunnerHostsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id => $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name => $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get labels =>
+      $composableBuilder(column: $table.labels, builder: (column) => column);
+
+  GeneratedColumn<bool> get enabled =>
+      $composableBuilder(column: $table.enabled, builder: (column) => column);
+
+  GeneratedColumn<bool> get draining =>
+      $composableBuilder(column: $table.draining, builder: (column) => column);
+
+  GeneratedColumn<String> get configJson =>
+      $composableBuilder(column: $table.configJson, builder: (column) => column);
+
+  GeneratedColumn<String> get agentVersion =>
+      $composableBuilder(column: $table.agentVersion, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get lastSeen =>
+      $composableBuilder(column: $table.lastSeen, builder: (column) => column);
+
+  GeneratedColumn<String> get lastStatusJson =>
+      $composableBuilder(column: $table.lastStatusJson, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  $$ServersTableAnnotationComposer get serverId {
+    final $$ServersTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.serverId,
+      referencedTable: $db.servers,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$ServersTableAnnotationComposer(
+            $db: $db,
+            $table: $db.servers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  Expression<T> projectHostPinsRefs<T extends Object>(
+    Expression<T> Function($$ProjectHostPinsTableAnnotationComposer a) f,
+  ) {
+    final $$ProjectHostPinsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.projectHostPins,
+      getReferencedColumn: (t) => t.hostId,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$ProjectHostPinsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.projectHostPins,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$RunnerHostsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $RunnerHostsTable,
+          RunnerHostRow,
+          $$RunnerHostsTableFilterComposer,
+          $$RunnerHostsTableOrderingComposer,
+          $$RunnerHostsTableAnnotationComposer,
+          $$RunnerHostsTableCreateCompanionBuilder,
+          $$RunnerHostsTableUpdateCompanionBuilder,
+          (RunnerHostRow, $$RunnerHostsTableReferences),
+          RunnerHostRow,
+          PrefetchHooks Function({bool serverId, bool projectHostPinsRefs})
+        > {
+  $$RunnerHostsTableTableManager(_$AppDatabase db, $RunnerHostsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$RunnerHostsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$RunnerHostsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$RunnerHostsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> serverId = const Value.absent(),
+                Value<String> labels = const Value.absent(),
+                Value<bool> enabled = const Value.absent(),
+                Value<bool> draining = const Value.absent(),
+                Value<String> configJson = const Value.absent(),
+                Value<String?> agentVersion = const Value.absent(),
+                Value<DateTime?> lastSeen = const Value.absent(),
+                Value<String?> lastStatusJson = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => RunnerHostsCompanion(
+                id: id,
+                name: name,
+                serverId: serverId,
+                labels: labels,
+                enabled: enabled,
+                draining: draining,
+                configJson: configJson,
+                agentVersion: agentVersion,
+                lastSeen: lastSeen,
+                lastStatusJson: lastStatusJson,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                required String serverId,
+                Value<String> labels = const Value.absent(),
+                Value<bool> enabled = const Value.absent(),
+                Value<bool> draining = const Value.absent(),
+                Value<String> configJson = const Value.absent(),
+                Value<String?> agentVersion = const Value.absent(),
+                Value<DateTime?> lastSeen = const Value.absent(),
+                Value<String?> lastStatusJson = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => RunnerHostsCompanion.insert(
+                id: id,
+                name: name,
+                serverId: serverId,
+                labels: labels,
+                enabled: enabled,
+                draining: draining,
+                configJson: configJson,
+                agentVersion: agentVersion,
+                lastSeen: lastSeen,
+                lastStatusJson: lastStatusJson,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$RunnerHostsTable, RunnerHostRow>(table),
+                  $$RunnerHostsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({serverId = false, projectHostPinsRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [if (projectHostPinsRefs) db.projectHostPins],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (serverId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.serverId,
+                        referencedTable: $$RunnerHostsTableReferences._serverIdTable(db),
+                        referencedColumn: $$RunnerHostsTableReferences._serverIdTable(db).id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (projectHostPinsRefs)
+                    await $_getPrefetchedDataByColumns<
+                      RunnerHostRow,
+                      $RunnerHostsTable,
+                      ProjectHostPinRow,
+                      $ProjectHostPinsTable
+                    >(
+                      currentTable: table,
+                      referencedTable: $$RunnerHostsTableReferences._projectHostPinsRefsTable(db),
+                      managerFromTypedResult: (p0) =>
+                          $$RunnerHostsTableReferences(db, table, p0).projectHostPinsRefs,
+                      currentColumn: 'id',
+                      referencedColumn: 'host_id',
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$RunnerHostsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $RunnerHostsTable,
+      RunnerHostRow,
+      $$RunnerHostsTableFilterComposer,
+      $$RunnerHostsTableOrderingComposer,
+      $$RunnerHostsTableAnnotationComposer,
+      $$RunnerHostsTableCreateCompanionBuilder,
+      $$RunnerHostsTableUpdateCompanionBuilder,
+      (RunnerHostRow, $$RunnerHostsTableReferences),
+      RunnerHostRow,
+      PrefetchHooks Function({bool serverId, bool projectHostPinsRefs})
+    >;
+typedef $$ProjectHostPinsTableCreateCompanionBuilder = ProjectHostPinsCompanion Function({
+  required String projectId,
+  required String hostId,
+  Value<int> rowid,
+});
+typedef $$ProjectHostPinsTableUpdateCompanionBuilder = ProjectHostPinsCompanion Function({
+  Value<String> projectId,
+  Value<String> hostId,
+  Value<int> rowid,
+});
+
+final class $$ProjectHostPinsTableReferences
+    extends BaseReferences<_$AppDatabase, $ProjectHostPinsTable, ProjectHostPinRow> {
+  $$ProjectHostPinsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $RunnerHostsTable _hostIdTable(_$AppDatabase db) =>
+      db.runnerHosts.createAlias('project_host_pins__host_id__runner_hosts__id');
+
+  $$RunnerHostsTableProcessedTableManager get hostId {
+    final $_column = $_itemColumn<String>('host_id')!;
+
+    final manager = $$RunnerHostsTableTableManager(
+      $_db,
+      $_db.runnerHosts,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_hostIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(manager.$state.copyWith(prefetchedData: [item]));
+  }
+}
+
+class $$ProjectHostPinsTableFilterComposer extends Composer<_$AppDatabase, $ProjectHostPinsTable> {
+  $$ProjectHostPinsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnFilters(column));
+
+  $$RunnerHostsTableFilterComposer get hostId {
+    final $$RunnerHostsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.hostId,
+      referencedTable: $db.runnerHosts,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$RunnerHostsTableFilterComposer(
+            $db: $db,
+            $table: $db.runnerHosts,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ProjectHostPinsTableOrderingComposer extends Composer<_$AppDatabase, $ProjectHostPinsTable> {
+  $$ProjectHostPinsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnOrderings(column));
+
+  $$RunnerHostsTableOrderingComposer get hostId {
+    final $$RunnerHostsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.hostId,
+      referencedTable: $db.runnerHosts,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$RunnerHostsTableOrderingComposer(
+            $db: $db,
+            $table: $db.runnerHosts,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ProjectHostPinsTableAnnotationComposer extends Composer<_$AppDatabase, $ProjectHostPinsTable> {
+  $$ProjectHostPinsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  $$RunnerHostsTableAnnotationComposer get hostId {
+    final $$RunnerHostsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.hostId,
+      referencedTable: $db.runnerHosts,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$RunnerHostsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.runnerHosts,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ProjectHostPinsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ProjectHostPinsTable,
+          ProjectHostPinRow,
+          $$ProjectHostPinsTableFilterComposer,
+          $$ProjectHostPinsTableOrderingComposer,
+          $$ProjectHostPinsTableAnnotationComposer,
+          $$ProjectHostPinsTableCreateCompanionBuilder,
+          $$ProjectHostPinsTableUpdateCompanionBuilder,
+          (ProjectHostPinRow, $$ProjectHostPinsTableReferences),
+          ProjectHostPinRow,
+          PrefetchHooks Function({bool hostId})
+        > {
+  $$ProjectHostPinsTableTableManager(_$AppDatabase db, $ProjectHostPinsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$ProjectHostPinsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$ProjectHostPinsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$ProjectHostPinsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<String> projectId = const Value.absent(),
+            Value<String> hostId = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) => ProjectHostPinsCompanion(projectId: projectId, hostId: hostId, rowid: rowid),
+          createCompanionCallback: ({
+            required String projectId,
+            required String hostId,
+            Value<int> rowid = const Value.absent(),
+          }) => ProjectHostPinsCompanion.insert(projectId: projectId, hostId: hostId, rowid: rowid),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ProjectHostPinsTable, ProjectHostPinRow>(table),
+                  $$ProjectHostPinsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({hostId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (hostId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.hostId,
+                        referencedTable: $$ProjectHostPinsTableReferences._hostIdTable(db),
+                        referencedColumn: $$ProjectHostPinsTableReferences._hostIdTable(db).id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$ProjectHostPinsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ProjectHostPinsTable,
+      ProjectHostPinRow,
+      $$ProjectHostPinsTableFilterComposer,
+      $$ProjectHostPinsTableOrderingComposer,
+      $$ProjectHostPinsTableAnnotationComposer,
+      $$ProjectHostPinsTableCreateCompanionBuilder,
+      $$ProjectHostPinsTableUpdateCompanionBuilder,
+      (ProjectHostPinRow, $$ProjectHostPinsTableReferences),
+      ProjectHostPinRow,
+      PrefetchHooks Function({bool hostId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -5910,4 +7411,7 @@ class $AppDatabaseManager {
       $$PipelineProjectsTableTableManager(_db, _db.pipelineProjects);
   $$DeploySecretBindingsTableTableManager get deploySecretBindings =>
       $$DeploySecretBindingsTableTableManager(_db, _db.deploySecretBindings);
+  $$RunnerHostsTableTableManager get runnerHosts => $$RunnerHostsTableTableManager(_db, _db.runnerHosts);
+  $$ProjectHostPinsTableTableManager get projectHostPins =>
+      $$ProjectHostPinsTableTableManager(_db, _db.projectHostPins);
 }
