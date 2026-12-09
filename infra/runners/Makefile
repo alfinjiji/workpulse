@@ -1,5 +1,6 @@
 # WorkPulse runner host. Run on the host itself (e.g. over SSH), from infra/runners.
 #   make init     create ~/.config/workpulse-agent/config.json and .env from the examples
+#                 (WorkPulse can do all of this over SSH instead: Deployments → Hosts → Install)
 #   make up       build both images, start wp-agent (it keeps the runners alive)
 #   make smoke    prove the dind wiring without GitHub (hello-world via dind, no host mounts, job limits)
 #   make probe    print what wp-agent sees on this host (CPUs, RAM, disk, load, slots) as JSON
@@ -39,10 +40,16 @@ init:
 	  echo "created .env (0600): put the runner PAT in WP_RUNNER_PAT"; \
 	fi
 
+# The PAT: $(CONFIG_DIR)/github.token (written by WorkPulse, preferred by the agent) or .env.
 check-env:
-	@[ -f .env ] || { echo "infra/runners/.env is missing: run 'make init' and add WP_RUNNER_PAT"; exit 1; }
-	@perm=$$(stat -c %a .env); [ "$$perm" = 600 ] || { echo ".env must be mode 0600 (is $$perm): chmod 600 .env"; exit 1; }
-	@grep -Eq '^WP_RUNNER_PAT=.+' .env || { echo ".env has no WP_RUNNER_PAT value"; exit 1; }
+	@tok="$(CONFIG_DIR)/github.token"; \
+	if [ -s "$$tok" ]; then \
+	  perm=$$(stat -c %a "$$tok"); [ "$$perm" = 600 ] || { echo "$$tok must be mode 0600 (is $$perm)"; exit 1; }; \
+	else \
+	  [ -f .env ] || { echo "no runner PAT: run 'make init' and add WP_RUNNER_PAT to .env (or install from WorkPulse)"; exit 1; }; \
+	  perm=$$(stat -c %a .env); [ "$$perm" = 600 ] || { echo ".env must be mode 0600 (is $$perm): chmod 600 .env"; exit 1; }; \
+	  grep -Eq '^WP_RUNNER_PAT=.+' .env || { echo ".env has no WP_RUNNER_PAT value"; exit 1; }; \
+	fi
 
 check-config:
 	@[ -f "$(CONFIG_DIR)/config.json" ] || { echo "$(CONFIG_DIR)/config.json is missing: run 'make init'"; exit 1; }

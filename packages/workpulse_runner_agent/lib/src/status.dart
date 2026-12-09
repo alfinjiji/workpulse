@@ -169,7 +169,11 @@ class AgentStatus {
     this.classSlots = const [],
     this.queuedJobs = const [],
     this.overflow,
+    this.draining = false,
   });
+
+  /// config.json says `draining: true`: no new runners, busy ones finish.
+  final bool draining;
 
   /// Overflow to GitHub-hosted runners (#59): minutes, per-repo state and the flip history; null
   /// when no repo has overflow configured.
@@ -222,6 +226,7 @@ class AgentStatus {
     },
     'load': load.toJson(),
     'gate': gate,
+    'draining': draining,
     'capacity': capacity?.toJson(),
     'slots': slots,
     'runners': [for (final r in runners) r.toJson()],

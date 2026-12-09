@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 
 import '../pipelines/capacity.dart';
 import '../pipelines/deploy_recipe.dart' show kDeployRecipePath;
+import '../pipelines/host_manage.dart' as manage;
 import '../pipelines/queue.dart';
 import 'github.dart';
 import 'vault.dart';
@@ -1055,9 +1056,14 @@ class HostStatus {
     this.dispatch = 'simple',
     this.classSlots = const [],
     this.lastError,
+    this.draining = false,
   });
 
   static const supportedSchema = 1;
+
+  /// The agent registers no new runners; busy ones finish their job (config
+  /// `draining: true`, set from WorkPulse's Drain / Disable).
+  final bool draining;
 
   /// `simple` (every configured slot kept alive) or `priority` (runners
   /// registered per queued job, see `planDispatch`). Missing = `simple`.
@@ -1152,6 +1158,7 @@ class HostStatus {
     dispatch: dispatch,
     classSlots: classSlots,
     lastError: lastError,
+    draining: draining,
   );
 
   /// Parses `status.json`. Unknown fields are ignored and missing optional
@@ -1198,6 +1205,7 @@ class HostStatus {
       dispatch: _string(j['dispatch']) ?? 'simple',
       classSlots: [for (final c in _list(j['classSlots'])) ClassSlots.fromJson(_map(c))],
       lastError: _string(j['lastError']),
+      draining: j['draining'] == true,
     );
   }
 }
@@ -1214,6 +1222,11 @@ class RunnerHost {
     this.offline = false,
     this.labels = const ['wp-ci', 'wp-deploy'],
     this.probe,
+    this.enabled = true,
+    this.draining = false,
+    this.configVersion,
+    this.hasRunnerPat = false,
+    this.activity,
   });
 
   /// WorkPulse's id for the host (the agent's `hostId` for the samples).
@@ -1239,7 +1252,33 @@ class RunnerHost {
   /// What the host offered when it was added (cores, RAM, disk).
   final RunnerHostProbe? probe;
 
+  /// False after Disable: drained on the host, and WorkPulse stops reading
+  /// its status until it is enabled again.
+  final bool enabled;
+
+  /// Drain was asked for: no new runners, running jobs finish.
+  final bool draining;
+
+  /// The `configVersion` WorkPulse last pushed; null if it never did.
+  final int? configVersion;
+
+  /// A runner PAT for the host is in the vault (referenced by id only).
+  final bool hasRunnerPat;
+
+  /// What WorkPulse is doing on the host right now (`Installing: …`); null
+  /// when nothing.
+  final String? activity;
+
   bool get isLocal => serverId == null;
+
+  /// The agent runs an older version than the one shipped with the app.
+  bool get agentOutdated => manage.agentOutdated(status?.agentVersion);
+
+  /// A pushed config the agent hasn't applied yet.
+  bool get configPending {
+    final v = configVersion, s = status;
+    return v != null && s != null && (s.appliedConfigVersion ?? -1) < v;
+  }
 
   HostHealth health(DateTime now, {Duration staleAfter = kHostStaleAfter}) =>
       offline ? HostHealth.offline : status?.health(now, staleAfter: staleAfter) ?? HostHealth.offline;
@@ -1247,7 +1286,16 @@ class RunnerHost {
   bool isOnline(DateTime now, {Duration staleAfter = kHostStaleAfter}) =>
       health(now, staleAfter: staleAfter) != HostHealth.offline;
 
-  RunnerHost copyWith({HostStatus? status, String? Function()? readError, bool? offline}) => RunnerHost(
+  RunnerHost copyWith({
+    HostStatus? status,
+    String? Function()? readError,
+    bool? offline,
+    bool? enabled,
+    bool? draining,
+    int? configVersion,
+    bool? hasRunnerPat,
+    String? Function()? activity,
+  }) => RunnerHost(
     id: id,
     name: name,
     serverId: serverId,
@@ -1256,6 +1304,11 @@ class RunnerHost {
     offline: offline ?? this.offline,
     labels: labels,
     probe: probe,
+    enabled: enabled ?? this.enabled,
+    draining: draining ?? this.draining,
+    configVersion: configVersion ?? this.configVersion,
+    hasRunnerPat: hasRunnerPat ?? this.hasRunnerPat,
+    activity: activity == null ? this.activity : activity(),
   );
 }
 

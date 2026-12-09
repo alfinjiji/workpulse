@@ -330,6 +330,7 @@ void main() {
       'capability',
       'load',
       'gate',
+      'draining',
       'capacity',
       'slots',
       'runners',
@@ -342,6 +343,7 @@ void main() {
       'lastError',
     });
     expect(s['dispatch'], 'simple');
+    expect(s['draining'], isFalse);
     expect(s['classSlots'], isEmpty);
     expect(s['queuedJobs'], isEmpty);
     expect(s['schemaVersion'], 1);

@@ -466,10 +466,16 @@ final localDeployerProvider = Provider<LocalDeployer>((ref) {
 /// read over SSH while shown; sample hosts in demo mode.
 final runnerHostRepoProvider = Provider<RunnerHostRepo>((ref) {
   if (ref.watch(githubDemoProvider)) return FakeRunnerHostRepo(latency: ref.watch(demoLatencyProvider));
+  final pipelines = ref.watch(pipelineProjectStoreProvider);
+  final registry = ref.watch(projectRegistryProvider);
   final repo = SshRunnerHostRepo(
     db: ref.watch(databaseProvider),
     servers: ref.watch(serverRepoProvider),
     ssh: ref.watch(sshConnectorProvider),
+    // Managing hosts (#51): the runner PAT in the vault, the repos a host serves, their visibility.
+    vault: ref.watch(vaultRepoProvider),
+    pipelineProjects: () => pipelines.watch().first,
+    projects: () => registry.watchProjects().first,
   );
   repo.foreground = ref.read(appForegroundProvider);
   ref.listen(appForegroundProvider, (_, shown) => repo.foreground = shown);

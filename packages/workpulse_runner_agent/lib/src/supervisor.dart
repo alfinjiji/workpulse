@@ -14,6 +14,7 @@ import 'package:workpulse_core/workpulse_core.dart'
         dispatchOffset,
         expiredIdle,
         gateReason,
+        kAgentVersion,
         planDispatch;
 
 import 'capability.dart';
@@ -25,7 +26,9 @@ import 'overflow.dart';
 import 'queue_poller.dart';
 import 'status.dart';
 
-const agentVersion = '0.1.0';
+/// Reported as `agentVersion` in status.json; WorkPulse offers "Update agent" when it ships a newer
+/// one. Lives in core so the app and the agent agree.
+const agentVersion = kAgentVersion;
 
 /// Where things live inside the runner container (see infra/runners/runner.Dockerfile).
 const runnerWorkDir = '/home/runner/_work';
@@ -257,6 +260,12 @@ class Supervisor {
     // Capacity (schema 2): host-wide slot cap and the live-load gate decide which of the
     // inactive slots may register a runner now. The rest wait; their jobs queue on GitHub.
     await _updateCapacity(now);
+    if (_logDrain(_config?.draining ?? false)) {
+      await _drain(now);
+      await _overflowTick();
+      await writeStatus();
+      return;
+    }
     final limit = _slotLimit;
     var active = _slots.values.where((s) => s.active).length;
     if (limit != null && active > limit) {
@@ -318,6 +327,7 @@ class Supervisor {
         _dockerOk &&
         allowed &&
         _gate == null &&
+        !(_config?.draining ?? false) &&
         (limit == null || limit > 0) &&
         slots.any((s) => s.state != RunnerState.error);
     final active = _slots.values.where((s) => s.active).length;
@@ -424,6 +434,57 @@ class Supervisor {
     }
     for (final s in _slots.values) {
       if (!s.active && s.state != RunnerState.error) s.set(RunnerState.stopped, now);
+    }
+  }
+
+  bool _draining = false;
+
+  /// Logs entering and leaving drain; returns [draining].
+  bool _logDrain(bool draining) {
+    if (draining && !_draining) {
+      log.warn('draining: no new runners; idle ones are removed, busy ones finish their job');
+    } else if (!draining && _draining) {
+      log.info('drain lifted: runners register again');
+    }
+    return _draining = draining;
+  }
+
+  /// Drain (config `draining: true`): deregisters and removes every runner that isn't running a
+  /// job (checked against GitHub once more, so one that just took a job is left alone); busy ones
+  /// finish and, when their runner exits, are not replaced. Nothing new registers.
+  Future<void> _drain(DateTime now) async {
+    _plan = null;
+    final idle = [
+      for (final s in _slots.values)
+        if (s.active && s.state != RunnerState.busy) s,
+    ];
+    final fresh = <String, Map<String, RunnerInfo>?>{};
+    for (final slot in idle) {
+      final repo = slot.spec.repo;
+      if (!fresh.containsKey(repo)) {
+        try {
+          final list = await github.listRunners(repo);
+          fresh[repo] = _ghRunners[repo] = {for (final r in list) r.name: r};
+          _ghPolledAt[repo] = now;
+        } on GitHubException catch (e) {
+          // Without a fresh list we can't tell idle from just-busy: try again next tick.
+          log.warn('runner list of $repo: ${e.message}');
+          fresh[repo] = null;
+        }
+      }
+      final runners = fresh[repo];
+      if (runners == null) continue;
+      if (runners[slot.spec.runnerName]?.busy ?? false) {
+        slot.set(RunnerState.busy, now);
+        continue;
+      }
+      log.info('${slot.spec.runnerName}: draining; removing idle runner');
+      await _teardownSlot(slot, deregister: true);
+      slot.clearJob();
+      slot.set(RunnerState.stopped, now);
+    }
+    for (final s in _slots.values) {
+      if (!s.active) s.set(RunnerState.stopped, now);
     }
   }
 
@@ -641,6 +702,7 @@ class Supervisor {
       ]..sort(),
       load: hostProbe.load().withDisk(_diskFreeGb),
       gate: _gate,
+      draining: c?.draining ?? false,
       capacity: capacity == null
           ? null
           : CapacityStatus(

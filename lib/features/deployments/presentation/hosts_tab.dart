@@ -8,6 +8,7 @@ import '../../../core/widgets/atoms.dart';
 import '../../../core/widgets/status_dot.dart';
 import 'deploy_widgets.dart';
 import 'deployments_providers.dart';
+import 'host_actions.dart';
 import 'host_thresholds.dart';
 import 'queue_panel.dart';
 
@@ -100,10 +101,13 @@ class HostCard extends StatelessWidget {
     final cpus = s != null && s.capability.cpus > 0 ? s.capability.cpus : probe?.cpus ?? 0;
     final memoryMb = s != null && s.capability.memoryMb > 0 ? s.capability.memoryMb : probe?.memoryMb ?? 0;
     final health = host.health(now);
+    final draining = host.draining || (s?.draining ?? false);
     final (healthLabel, healthColor) = switch (health) {
+      _ when !host.enabled => ('Disabled', AppColors.textMuted),
+      HostHealth.offline => ('Unreachable', AppColors.danger),
+      _ when draining => ('Draining', AppColors.warning),
       HostHealth.online => ('Online', AppColors.success),
       HostHealth.gated => ('Not taking jobs', AppColors.warning),
-      HostHealth.offline => ('Unreachable', AppColors.danger),
     };
     final lastSeen = s == null ? 'never' : formatRelative(s.lastSeen, now: now);
     const sub = TextStyle(fontSize: 12, color: AppColors.textMuted);
@@ -120,7 +124,7 @@ class HostCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              StatusDot(healthColor, size: 9, glow: health == HostHealth.online),
+              StatusDot(healthColor, size: 9, glow: health == HostHealth.online && host.enabled && !draining),
               const SizedBox(width: 10),
               Expanded(
                 child: Row(
@@ -148,7 +152,12 @@ class HostCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             [
-              if (s?.agentVersion case final v?) 'agent $v' else 'agent version unknown',
+              if (s?.agentVersion case final v?)
+                host.agentOutdated ? 'agent $v ($kAgentVersion available)' : 'agent $v'
+              else
+                'agent version unknown',
+              if (host.configVersion case final v?)
+                host.configPending ? 'config v$v (applying…)' : 'config v$v',
               if (cpus > 0) '$cpus CPUs',
               if (memoryMb > 0) '${(memoryMb / 1024).round()} GB RAM',
               'last seen $lastSeen',
@@ -156,7 +165,16 @@ class HostCard extends StatelessWidget {
             key: Key('deploy.host.${host.id}.meta'),
             style: sub,
           ),
-          if (health == HostHealth.offline)
+          if (!host.enabled)
+            _Notice(
+              key: Key('deploy.host.${host.id}.disabled'),
+              icon: Icons.block,
+              color: AppColors.textMuted,
+              text:
+                  'Disabled: drained on the host (running jobs finish, none start) and WorkPulse no longer reads its '
+                  'status. Enable to use it again.',
+            )
+          else if (health == HostHealth.offline)
             _Notice(
               key: Key('deploy.host.${host.id}.unreachable'),
               icon: Icons.link_off,
@@ -167,6 +185,15 @@ class HostCard extends StatelessWidget {
                     : 'No status since $lastSeen: the agent is down or the machine is off or unreachable.',
                 ?host.readError,
               ].join('\n'),
+            )
+          else if (draining)
+            _Notice(
+              key: Key('deploy.host.${host.id}.draining'),
+              icon: Icons.hourglass_bottom,
+              color: AppColors.warning,
+              text: s?.draining ?? false
+                  ? 'Draining: running jobs finish, no new runners start. Resume to take jobs again.'
+                  : 'Drain requested: the agent applies it within seconds.',
             )
           else if (s?.gate case final gate?)
             _Notice(
@@ -212,6 +239,12 @@ class HostCard extends StatelessWidget {
                   style: const TextStyle(fontSize: 12, color: AppColors.dangerText),
                 ),
               ),
+          ],
+          if (!host.isLocal) ...[
+            const SizedBox(height: 14),
+            const Divider(height: 1, color: AppColors.border),
+            const SizedBox(height: 12),
+            HostActions(host: host),
           ],
         ],
       ),

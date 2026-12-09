@@ -109,9 +109,15 @@ class AgentConfig {
     this.dispatch = DispatchMode.simple,
     this.queue = const PriorityQueueConfig(),
     this.overflow = const OverflowAccount(),
+    this.draining = false,
   });
 
   final OverflowAccount overflow;
+
+  /// `draining: true` (any schema; set by WorkPulse's Drain / Disable, #51): no new runner
+  /// registers, idle ones are deregistered and removed, busy ones finish their job and are not
+  /// replaced.
+  final bool draining;
 
   /// Schema 1 is always [DispatchMode.simple].
   final DispatchMode dispatch;
@@ -271,7 +277,11 @@ class AgentConfig {
       }
     }
 
+    final draining = raw['draining'] ?? false;
+    if (draining is! bool) throw ConfigException('"draining" must be true or false');
+
     final config = AgentConfig(
+      draining: draining,
       capacity: capacity,
       dispatch: dispatch,
       queue: queue,

@@ -42,6 +42,38 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # The runner host stack WorkPulse uploads over SSH to install / update wp-agent (#51): infra/runners
+  # and the agent's sources (+ workpulse_core), ~130 KB gzipped; the images build on the host.
+  # Asset directories aren't recursive: test/features/agent_bundle_test.dart fails when a source
+  # directory is missing here.
+  assets:
+    - infra/runners/Makefile
+    - infra/runners/compose.yml
+    - infra/runners/config.example.json
+    - infra/runners/agent.Dockerfile
+    - infra/runners/agent.Dockerfile.dockerignore
+    - infra/runners/runner.Dockerfile
+    - infra/runners/runner.Dockerfile.dockerignore
+    - infra/runners/runner-entrypoint.sh
+    - packages/workpulse_core/pubspec.yaml
+    - packages/workpulse_core/lib/
+    - packages/workpulse_core/lib/src/
+    - packages/workpulse_core/lib/src/crypto/
+    - packages/workpulse_core/lib/src/fakes/
+    - packages/workpulse_core/lib/src/logging/
+    - packages/workpulse_core/lib/src/models/
+    - packages/workpulse_core/lib/src/notify/
+    - packages/workpulse_core/lib/src/pipelines/
+    - packages/workpulse_core/lib/src/ports/
+    - packages/workpulse_core/lib/src/switching/
+    - packages/workpulse_core/lib/src/sync/
+    - packages/workpulse_core/lib/src/system/
+    - packages/workpulse_core/lib/src/update/
+    - packages/workpulse_runner_agent/pubspec.yaml
+    - packages/workpulse_runner_agent/pubspec.lock
+    - packages/workpulse_runner_agent/bin/
+    - packages/workpulse_runner_agent/lib/
+    - packages/workpulse_runner_agent/lib/src/
   fonts:
     - family: Inter
       fonts:

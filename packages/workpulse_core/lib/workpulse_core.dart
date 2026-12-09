@@ -26,6 +26,7 @@ export 'src/notify/notification_rules.dart';
 export 'src/pipelines/capacity.dart';
 export 'src/pipelines/deploy_recipe.dart';
 export 'src/pipelines/overflow.dart';
+export 'src/pipelines/host_manage.dart';
 export 'src/pipelines/host_probe.dart';
 export 'src/pipelines/queue.dart';
 export 'src/ports/ports.dart';
