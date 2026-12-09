@@ -129,4 +129,71 @@ void main() {
       DateTime.fromMillisecondsSinceEpoch(1796724000000, isUtc: true),
     );
   });
+
+  test('variables: 404 reads as unset; PATCH falls back to POST; DELETE of a missing one is fine', () async {
+    final seen = <String>[];
+    final bodies = <String>[];
+    final vars = <String, String>{'RUNS_ON': '["self-hosted"]'};
+    handler = (req) {
+      seen.add('${req.method} ${req.uri.path}');
+      final name = req.uri.pathSegments.last;
+      switch (req.method) {
+        case 'GET' when vars.containsKey(name):
+          req.response.write(jsonEncode({'name': name, 'value': vars[name]}));
+        case 'PATCH' when vars.containsKey(name):
+          req.response.statusCode = 204;
+        case 'POST':
+          req.response.statusCode = 201;
+        default:
+          req.response.statusCode = 404;
+          req.response.write('{"message":"Not Found"}');
+      }
+    };
+    expect(await api.getVariable('o/r', 'RUNS_ON'), '["self-hosted"]');
+    expect(await api.getVariable('o/r', 'WP_OVERFLOW_OWNER'), isNull);
+    await api.putVariable('o/r', 'RUNS_ON', '"ubuntu-24.04"');
+    await api.putVariable('o/r', 'WP_OVERFLOW_OWNER', '{}');
+    await api.deleteVariable('o/r', 'NOPE');
+    for (final r in requests) {
+      if (r.method == 'PATCH' || r.method == 'POST') bodies.add(r.headers.contentType?.mimeType ?? '');
+    }
+    expect(seen, [
+      'GET /api/v3/repos/o/r/actions/variables/RUNS_ON',
+      'GET /api/v3/repos/o/r/actions/variables/WP_OVERFLOW_OWNER',
+      'PATCH /api/v3/repos/o/r/actions/variables/RUNS_ON',
+      'PATCH /api/v3/repos/o/r/actions/variables/WP_OVERFLOW_OWNER',
+      'POST /api/v3/repos/o/r/actions/variables',
+      'DELETE /api/v3/repos/o/r/actions/variables/NOPE',
+    ]);
+    expect(bodies, everyElement('application/json'));
+  });
+
+  test('variable write errors are reported', () async {
+    handler = (req) {
+      req.response.statusCode = 403;
+      req.response.write('{"message":"Resource not accessible by personal access token"}');
+    };
+    expect(
+      () => api.putVariable('o/r', 'RUNS_ON', '"ubuntu-24.04"'),
+      throwsA(
+        isA<GitHubException>().having((e) => e.message, 'message', contains('403 Resource not accessible')),
+      ),
+    );
+  });
+
+  test('billing usage: actions minutes of the month', () async {
+    handler = (req) {
+      req.response.write(
+        jsonEncode({
+          'usageItems': [
+            {'product': 'actions', 'sku': 'actions_linux', 'quantity': 42, 'unitType': 'Minutes'},
+            {'product': 'actions', 'sku': 'actions_storage', 'quantity': 3, 'unitType': 'GigabyteHours'},
+          ],
+        }),
+      );
+    };
+    expect(await api.actionsMinutesUsed('alice', year: 2026, month: 12), 42);
+    expect(requests.single.uri.path, '/api/v3/users/alice/settings/billing/usage');
+    expect(requests.single.uri.queryParameters, {'year': '2026', 'month': '12'});
+  });
 }

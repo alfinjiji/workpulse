@@ -8,8 +8,14 @@
   "capacity": { "slotsMode": "fixed" },
   "dispatch": "simple",
   "queue": { "reserved": { "staging-deploy": 1 } },
+  "overflow": { "monthlyMinutes": 2000 },
   "repos": [
-    { "repo": "alfinjiji/nestofar-be", "slots": { "wp-ci": 1, "wp-deploy": 1 }, "maxParallel": 2 },
+    {
+      "repo": "alfinjiji/nestofar-be",
+      "slots": { "wp-ci": 1, "wp-deploy": 1 },
+      "maxParallel": 2,
+      "overflow": { "mode": "off", "waitMinutes": 10, "minutesReserve": 500 }
+    },
     { "repo": "alfinjiji/nestofar-fe", "slots": { "wp-ci": 1 } }
   ]
 }

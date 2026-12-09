@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:workpulse_core/workpulse_core.dart' show actionsMinutesFromUsage;
+
 /// A failed GitHub REST call. [message] never contains tokens.
 class GitHubException implements Exception {
   GitHubException(this.message, {this.statusCode});
@@ -64,6 +66,8 @@ class QueueJob {
     required this.status,
     required this.labels,
     required this.createdAt,
+    this.startedAt,
+    this.completedAt,
   });
   final int id;
   final int runId;
@@ -71,6 +75,11 @@ class QueueJob {
   final String status;
   final List<String> labels;
   final DateTime createdAt;
+  final DateTime? startedAt;
+  final DateTime? completedAt;
+
+  /// Asked for a GitHub-hosted image (no `self-hosted` label).
+  bool get hosted => labels.isNotEmpty && !labels.any((l) => l.toLowerCase() == 'self-hosted');
 }
 
 class RunnerInfo {
@@ -98,6 +107,20 @@ abstract interface class GitHubApi {
 
   /// `GET /repos/{o}/{r}/actions/runs/{id}/jobs` (first 100), conditional on [etag].
   Future<Conditional<List<QueueJob>>> listRunJobs(String repo, int runId, {String? etag});
+
+  /// `GET /repos/{o}/{r}/actions/variables/{name}`: its value, null when it doesn't exist.
+  Future<String?> getVariable(String repo, String name);
+
+  /// `PATCH` the variable, or `POST` it when it doesn't exist yet.
+  Future<void> putVariable(String repo, String name, String value);
+
+  /// `DELETE /repos/{o}/{r}/actions/variables/{name}`; a missing variable is fine.
+  Future<void> deleteVariable(String repo, String name);
+
+  /// Actions minutes [account] used in [year]/[month]:
+  /// `GET /users/{account}/settings/billing/usage?year=&month=` (enhanced billing platform; the
+  /// PAT needs the account permission "Plan: read").
+  Future<int> actionsMinutesUsed(String account, {required int year, required int month});
 }
 
 /// [GitHubApi] over `dart:io` [HttpClient].
@@ -228,10 +251,66 @@ class HttpGitHubApi implements GitHubApi {
               if (l is String) l,
           ],
           createdAt: created.toUtc(),
+          startedAt: DateTime.tryParse(j['started_at'] as String? ?? '')?.toUtc(),
+          completedAt: DateTime.tryParse(j['completed_at'] as String? ?? '')?.toUtc(),
         ),
       );
     }
     return Conditional(jobs, res.etag);
+  }
+
+  @override
+  Future<String?> getVariable(String repo, String name) async {
+    try {
+      final body = await _send('GET', '/repos/$repo/actions/variables/$name', what: 'read $name of $repo');
+      final value = (body as Map<String, Object?>?)?['value'];
+      return value is String ? value : null;
+    } on GitHubException catch (e) {
+      if (e.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> putVariable(String repo, String name, String value) async {
+    try {
+      await _request(
+        'PATCH',
+        '/repos/$repo/actions/variables/$name',
+        body: {'name': name, 'value': value},
+        what: 'update $name of $repo',
+      );
+    } on GitHubException catch (e) {
+      if (e.statusCode != 404) rethrow;
+      await _request(
+        'POST',
+        '/repos/$repo/actions/variables',
+        body: {'name': name, 'value': value},
+        what: 'create $name of $repo',
+      );
+    }
+  }
+
+  @override
+  Future<void> deleteVariable(String repo, String name) async {
+    try {
+      await _send('DELETE', '/repos/$repo/actions/variables/$name', what: 'delete $name of $repo');
+    } on GitHubException catch (e) {
+      if (e.statusCode != 404) rethrow;
+    }
+  }
+
+  @override
+  Future<int> actionsMinutesUsed(String account, {required int year, required int month}) async {
+    final body = await _send(
+      'GET',
+      '/users/$account/settings/billing/usage',
+      query: {'year': '$year', 'month': '$month'},
+      what: 'billing usage of $account',
+    );
+    final minutes = actionsMinutesFromUsage(body);
+    if (minutes == null) throw GitHubException('billing usage of $account: unexpected response');
+    return minutes;
   }
 
   Future<Object?> _send(
@@ -241,12 +320,13 @@ class HttpGitHubApi implements GitHubApi {
     required String what,
   }) async => (await _request(method, path, query: query, what: what)).body;
 
-  /// [etag] makes it conditional: a 304 returns a null body.
+  /// [etag] makes it conditional: a 304 returns a null body. [body] is sent as JSON.
   Future<({Object? body, String? etag})> _request(
     String method,
     String path, {
     Map<String, String>? query,
     String? etag,
+    Map<String, Object?>? body,
     required String what,
   }) async {
     final uri = _base.replace(
@@ -261,6 +341,10 @@ class HttpGitHubApi implements GitHubApi {
         ..set('X-GitHub-Api-Version', '2022-11-28')
         ..set(HttpHeaders.userAgentHeader, 'workpulse-runner-agent');
       if (etag != null) req.headers.set(HttpHeaders.ifNoneMatchHeader, etag);
+      if (body != null) {
+        req.headers.contentType = ContentType.json;
+        req.write(jsonEncode(body));
+      }
       final res = await req.close().timeout(_timeout);
       final text = await res.transform(utf8.decoder).join().timeout(_timeout);
       final resEtag = res.headers.value(HttpHeaders.etagHeader);

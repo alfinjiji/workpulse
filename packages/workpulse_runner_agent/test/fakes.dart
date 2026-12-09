@@ -120,8 +120,57 @@ class FakeGitHub implements GitHubApi {
           status: j.status,
           labels: j.labels,
           createdAt: j.createdAt,
+          startedAt: j.startedAt,
+          completedAt: j.completedAt,
         ),
     ], tag);
+  }
+
+  // --- variables and billing ---
+
+  /// repo -> variable name -> value.
+  final Map<String, Map<String, String>> variables = {};
+
+  /// Every variable request: `GET|PUT|DELETE <repo> <name>`.
+  final List<String> variableCalls = [];
+  GitHubException? variableError;
+
+  /// Actions minutes the billing API reports; null = the endpoint fails with [billingError].
+  int? minutesUsed = 100;
+  GitHubException billingError = GitHubException('billing usage: 404 Not Found', statusCode: 404);
+  int billingCalls = 0;
+
+  /// Called after every variable write (to simulate a racing host).
+  void Function(String repo, String name, String value)? onPutVariable;
+
+  @override
+  Future<String?> getVariable(String repo, String name) async {
+    variableCalls.add('GET $repo $name');
+    if (variableError != null) throw variableError!;
+    return variables[repo]?[name];
+  }
+
+  @override
+  Future<void> putVariable(String repo, String name, String value) async {
+    variableCalls.add('PUT $repo $name');
+    if (variableError != null) throw variableError!;
+    variables.putIfAbsent(repo, () => {})[name] = value;
+    onPutVariable?.call(repo, name, value);
+  }
+
+  @override
+  Future<void> deleteVariable(String repo, String name) async {
+    variableCalls.add('DELETE $repo $name');
+    if (variableError != null) throw variableError!;
+    variables[repo]?.remove(name);
+  }
+
+  @override
+  Future<int> actionsMinutesUsed(String account, {required int year, required int month}) async {
+    billingCalls++;
+    final m = minutesUsed;
+    if (m == null) throw billingError;
+    return m;
   }
 
   /// A runner of [repo] takes [job]: it turns busy and the job `in_progress`.
@@ -131,8 +180,10 @@ class FakeGitHub implements GitHubApi {
     register(repo, runnerName, busy: true);
   }
 
-  void finish(String repo, FakeJob job) {
+  void finish(String repo, FakeJob job, {DateTime? startedAt, DateTime? completedAt}) {
     job.status = 'completed';
+    job.startedAt = startedAt;
+    job.completedAt = completedAt;
     _touch(repo, job);
   }
 
@@ -176,6 +227,8 @@ class FakeJob {
   final List<String> labels;
   final DateTime createdAt;
   String status = 'queued';
+  DateTime? startedAt;
+  DateTime? completedAt;
 }
 
 class FakeContainer {

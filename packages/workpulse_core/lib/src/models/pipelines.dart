@@ -442,18 +442,32 @@ sealed class OverflowPolicy {
   /// Fall back as soon as no slot is free.
   const factory OverflowPolicy.always() = AlwaysOverflow;
 
-  /// Whether a job that has waited [waited] for a slot should overflow.
+  /// Fall back once no WorkPulse host has been able to take the project's
+  /// jobs for [grace] (wp-agent `overflow.mode: no-host-online`).
+  const factory OverflowPolicy.noHostOnline(Duration grace) = NoHostOnlineOverflow;
+
+  /// Whether a job that has waited [waited] for a slot should overflow (for
+  /// [NoHostOnlineOverflow]: whether hosts that have been offline for
+  /// [waited] should).
   bool shouldOverflow(Duration waited);
 
   Map<String, Object?> toJson();
 
   /// Unknown or missing kinds read as [NeverOverflow] (the safe choice:
-  /// nothing leaves the user's machines unasked).
-  factory OverflowPolicy.fromJson(Map<String, Object?> j) => switch (j['kind']) {
-    'always' => const AlwaysOverflow(),
-    'afterWait' => OverflowAfterWait(Duration(seconds: _int(j['waitSeconds']) ?? 0)),
-    _ => const NeverOverflow(),
-  };
+  /// nothing leaves the user's machines unasked). Also reads the wp-agent
+  /// config spelling (`mode`: `off` / `wait` / `no-host-online`, with
+  /// `waitMinutes`).
+  factory OverflowPolicy.fromJson(Map<String, Object?> j) {
+    final wait = Duration(seconds: _int(j['waitSeconds']) ?? (_int(j['waitMinutes']) ?? 0) * 60);
+    return switch (j['kind'] ?? j['mode']) {
+      'always' => const AlwaysOverflow(),
+      'afterWait' || 'wait' || 'wait-over-n-min' => OverflowAfterWait(wait),
+      'noHostOnline' || 'no-host-online' => NoHostOnlineOverflow(
+        j.containsKey('graceSeconds') ? Duration(seconds: _int(j['graceSeconds']) ?? 0) : wait,
+      ),
+      _ => const NeverOverflow(),
+    };
+  }
 }
 
 final class NeverOverflow extends OverflowPolicy {
@@ -491,6 +505,19 @@ final class AlwaysOverflow extends OverflowPolicy {
   bool operator ==(Object other) => other is AlwaysOverflow;
   @override
   int get hashCode => (AlwaysOverflow).hashCode;
+}
+
+final class NoHostOnlineOverflow extends OverflowPolicy {
+  const NoHostOnlineOverflow(this.grace);
+  final Duration grace;
+  @override
+  bool shouldOverflow(Duration waited) => waited >= grace;
+  @override
+  Map<String, Object?> toJson() => {'kind': 'noHostOnline', 'graceSeconds': grace.inSeconds};
+  @override
+  bool operator ==(Object other) => other is NoHostOnlineOverflow && other.grace == grace;
+  @override
+  int get hashCode => Object.hash(NoHostOnlineOverflow, grace);
 }
 
 /// How a host orders the jobs waiting for its slots (across projects).

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
-import 'package:workpulse_core/workpulse_core.dart' show CapacityConfig, PriorityQueueConfig;
+import 'package:workpulse_core/workpulse_core.dart'
+    show CapacityConfig, OverflowSettings, PriorityQueueConfig, defaultMonthlyMinutes;
 
 /// Thrown when config.json is missing, malformed or fails validation.
 class ConfigException implements Exception {
@@ -12,7 +13,8 @@ class ConfigException implements Exception {
 
 /// config.json schemas this agent understands. 1: fixed slots, no gate, no limits (the #40
 /// behaviour). 2: adds the optional `capacity` block (slot sizing, per-job limits, load gate) and
-/// the optional `dispatch` / `queue` keys and `repos[].maxParallel` (priority dispatch, #58).
+/// the optional `dispatch` / `queue` keys and `repos[].maxParallel` (priority dispatch, #58) and
+/// `overflow` / `repos[].overflow` (GitHub-hosted overflow, #59).
 const supportedConfigSchemas = {1, 2};
 
 final _classPattern = RegExp(r'^wp-[a-z0-9-]+$');
@@ -27,9 +29,17 @@ const maxSlotsPerClass = 16;
 
 /// One repo and how many runner slots of each class it gets.
 class RepoConfig {
-  RepoConfig({required this.repo, required this.slots, this.maxParallel});
+  RepoConfig({
+    required this.repo,
+    required this.slots,
+    this.maxParallel,
+    this.overflow = const OverflowSettings(),
+  });
   final String repo;
   final Map<String, int> slots;
+
+  /// When to point the repo's `RUNS_ON*` variables at GitHub-hosted runners (#59); off by default.
+  final OverflowSettings overflow;
 
   /// Priority dispatch: most runners of this repo at once; null = no limit.
   final int? maxParallel;
@@ -72,6 +82,20 @@ enum DispatchMode {
   priority,
 }
 
+/// Top-level `overflow` block: the hosted-minutes budget shared by the repos.
+class OverflowAccount {
+  const OverflowAccount({this.monthlyMinutes = defaultMonthlyMinutes, this.billingAccount});
+
+  /// Hosted minutes per month: the plan's included minutes (GitHub Free 2000, Pro 3000) or a
+  /// lower budget of your own.
+  final int monthlyMinutes;
+
+  /// The user whose billing usage is read; null = each repo's owner.
+  final String? billingAccount;
+
+  String accountFor(String repo) => billingAccount ?? repo.split('/').first;
+}
+
 /// Parsed `~/.config/workpulse-agent/config.json` (schema 1 or 2).
 class AgentConfig {
   AgentConfig({
@@ -84,7 +108,10 @@ class AgentConfig {
     this.capacity,
     this.dispatch = DispatchMode.simple,
     this.queue = const PriorityQueueConfig(),
+    this.overflow = const OverflowAccount(),
   });
+
+  final OverflowAccount overflow;
 
   /// Schema 1 is always [DispatchMode.simple].
   final DispatchMode dispatch;
@@ -190,13 +217,36 @@ class AgentConfig {
       if (maxParallel != null && (maxParallel is! int || maxParallel < 1)) {
         throw ConfigException('repos[$i].maxParallel must be an integer >= 1');
       }
-      repos.add(RepoConfig(repo: repo, slots: slots, maxParallel: maxParallel as int?));
+      var overflow = const OverflowSettings();
+      final o = r['overflow'];
+      if (o != null) {
+        if (version != 2) throw ConfigException('repos[$i].overflow needs "version": 2');
+        if (o is! Map<String, Object?>) throw ConfigException('repos[$i].overflow must be an object');
+        try {
+          overflow = OverflowSettings.fromJson(o, at: 'repos[$i].overflow');
+        } on FormatException catch (e) {
+          throw ConfigException(e.message);
+        }
+      }
+      repos.add(RepoConfig(repo: repo, slots: slots, maxParallel: maxParallel as int?, overflow: overflow));
     }
 
     CapacityConfig? capacity;
     var dispatch = DispatchMode.simple;
     var queue = const PriorityQueueConfig();
+    var overflow = const OverflowAccount();
     if (version == 2) {
+      final o = raw['overflow'];
+      if (o != null) {
+        if (o is! Map<String, Object?>) throw ConfigException('"overflow" must be an object');
+        final m = o['monthlyMinutes'] ?? defaultMonthlyMinutes;
+        if (m is! int || m < 0) throw ConfigException('overflow.monthlyMinutes must be an integer >= 0');
+        final a = o['billingAccount'];
+        if (a != null && (a is! String || !RegExp(r'^[A-Za-z0-9-]+$').hasMatch(a))) {
+          throw ConfigException('overflow.billingAccount must be a GitHub user name');
+        }
+        overflow = OverflowAccount(monthlyMinutes: m, billingAccount: a as String?);
+      }
       final d = raw['dispatch'];
       if (d != null) {
         dispatch = DispatchMode.values.firstWhere(
@@ -225,6 +275,7 @@ class AgentConfig {
       capacity: capacity,
       dispatch: dispatch,
       queue: queue,
+      overflow: overflow,
       configVersion: configVersion,
       hostId: hostId,
       hostName: hostName,

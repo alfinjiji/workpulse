@@ -7,7 +7,8 @@ run the same command:
 | Trigger | Where it runs | Secrets from |
 | --- | --- | --- |
 | `deploy.yml` dispatched with `RUNS_ON_DEPLOY` set | a `wp-deploy` runner on a runner host | the GitHub Environment |
-| `deploy.yml` dispatched with `RUNS_ON_DEPLOY` unset (overflow / rollback) | GitHub-hosted `ubuntu-24.04` | the GitHub Environment |
+| `deploy.yml` dispatched with `RUNS_ON_DEPLOY` unset (rollback) | GitHub-hosted `ubuntu-24.04` | the GitHub Environment |
+| `deploy.yml` dispatched while the runner agent overflows the repo (`RUNS_ON_DEPLOY` = `"ubuntu-22.04"`) | GitHub-hosted `ubuntu-22.04` | the GitHub Environment |
 | WorkPulse laptop fallback | the laptop running WorkPulse | WorkPulse vault bindings |
 
 A deploy through GitHub uses a GitHub Environment, so GitHub records it as a
