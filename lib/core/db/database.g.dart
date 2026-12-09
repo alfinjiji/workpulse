@@ -4681,6 +4681,652 @@ class ProjectHostPinsCompanion extends UpdateCompanion<ProjectHostPinRow> {
   }
 }
 
+class $LocalDeployRunsTable extends LocalDeployRuns with TableInfo<$LocalDeployRunsTable, LocalDeployRunRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $LocalDeployRunsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta('projectId');
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+    'project_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _repoMeta = const VerificationMeta('repo');
+  @override
+  late final GeneratedColumn<String> repo = GeneratedColumn<String>(
+    'repo',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _environmentMeta = const VerificationMeta('environment');
+  @override
+  late final GeneratedColumn<String> environment = GeneratedColumn<String>(
+    'environment',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _refMeta = const VerificationMeta('ref');
+  @override
+  late final GeneratedColumn<String> ref = GeneratedColumn<String>(
+    'ref',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _shaMeta = const VerificationMeta('sha');
+  @override
+  late final GeneratedColumn<String> sha = GeneratedColumn<String>(
+    'sha',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _githubDeploymentIdMeta = const VerificationMeta('githubDeploymentId');
+  @override
+  late final GeneratedColumn<int> githubDeploymentId = GeneratedColumn<int>(
+    'github_deployment_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _exitCodeMeta = const VerificationMeta('exitCode');
+  @override
+  late final GeneratedColumn<int> exitCode = GeneratedColumn<int>(
+    'exit_code',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _worktreePathMeta = const VerificationMeta('worktreePath');
+  @override
+  late final GeneratedColumn<String> worktreePath = GeneratedColumn<String>(
+    'worktree_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _startedAtMeta = const VerificationMeta('startedAt');
+  @override
+  late final GeneratedColumn<DateTime> startedAt = GeneratedColumn<DateTime>(
+    'started_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _finishedAtMeta = const VerificationMeta('finishedAt');
+  @override
+  late final GeneratedColumn<DateTime> finishedAt = GeneratedColumn<DateTime>(
+    'finished_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    projectId,
+    repo,
+    environment,
+    ref,
+    sha,
+    githubDeploymentId,
+    status,
+    exitCode,
+    worktreePath,
+    startedAt,
+    finishedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'local_deploy_runs';
+  @override
+  VerificationContext validateIntegrity(Insertable<LocalDeployRunRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(_projectIdMeta, projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta));
+    } else if (isInserting) {
+      context.missing(_projectIdMeta);
+    }
+    if (data.containsKey('repo')) {
+      context.handle(_repoMeta, repo.isAcceptableOrUnknown(data['repo']!, _repoMeta));
+    } else if (isInserting) {
+      context.missing(_repoMeta);
+    }
+    if (data.containsKey('environment')) {
+      context.handle(
+        _environmentMeta,
+        environment.isAcceptableOrUnknown(data['environment']!, _environmentMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_environmentMeta);
+    }
+    if (data.containsKey('ref')) {
+      context.handle(_refMeta, ref.isAcceptableOrUnknown(data['ref']!, _refMeta));
+    } else if (isInserting) {
+      context.missing(_refMeta);
+    }
+    if (data.containsKey('sha')) {
+      context.handle(_shaMeta, sha.isAcceptableOrUnknown(data['sha']!, _shaMeta));
+    } else if (isInserting) {
+      context.missing(_shaMeta);
+    }
+    if (data.containsKey('github_deployment_id')) {
+      context.handle(
+        _githubDeploymentIdMeta,
+        githubDeploymentId.isAcceptableOrUnknown(data['github_deployment_id']!, _githubDeploymentIdMeta),
+      );
+    }
+    if (data.containsKey('status')) {
+      context.handle(_statusMeta, status.isAcceptableOrUnknown(data['status']!, _statusMeta));
+    } else if (isInserting) {
+      context.missing(_statusMeta);
+    }
+    if (data.containsKey('exit_code')) {
+      context.handle(_exitCodeMeta, exitCode.isAcceptableOrUnknown(data['exit_code']!, _exitCodeMeta));
+    }
+    if (data.containsKey('worktree_path')) {
+      context.handle(
+        _worktreePathMeta,
+        worktreePath.isAcceptableOrUnknown(data['worktree_path']!, _worktreePathMeta),
+      );
+    }
+    if (data.containsKey('started_at')) {
+      context.handle(_startedAtMeta, startedAt.isAcceptableOrUnknown(data['started_at']!, _startedAtMeta));
+    } else if (isInserting) {
+      context.missing(_startedAtMeta);
+    }
+    if (data.containsKey('finished_at')) {
+      context.handle(
+        _finishedAtMeta,
+        finishedAt.isAcceptableOrUnknown(data['finished_at']!, _finishedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  LocalDeployRunRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return LocalDeployRunRow(
+      id: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      projectId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}project_id'],
+      )!,
+      repo: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}repo'])!,
+      environment: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}environment'],
+      )!,
+      ref: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}ref'])!,
+      sha: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}sha'])!,
+      githubDeploymentId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}github_deployment_id'],
+      ),
+      status: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}status'])!,
+      exitCode: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}exit_code']),
+      worktreePath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}worktree_path'],
+      ),
+      startedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}started_at'],
+      )!,
+      finishedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}finished_at'],
+      ),
+    );
+  }
+
+  @override
+  $LocalDeployRunsTable createAlias(String alias) {
+    return $LocalDeployRunsTable(attachedDatabase, alias);
+  }
+}
+
+class LocalDeployRunRow extends DataClass implements Insertable<LocalDeployRunRow> {
+  final String id;
+  final String projectId;
+
+  /// `owner/name`, to update the GitHub deployment after a restart.
+  final String repo;
+
+  /// A `VaultEnv.name` (`staging` or `prod`).
+  final String environment;
+  final String ref;
+  final String sha;
+
+  /// Null until GitHub has created the deployment.
+  final int? githubDeploymentId;
+
+  /// A `LocalDeployStatus.name`.
+  final String status;
+  final int? exitCode;
+
+  /// The temporary worktree the command ran in (removed when it ends).
+  final String? worktreePath;
+  final DateTime startedAt;
+  final DateTime? finishedAt;
+  const LocalDeployRunRow({
+    required this.id,
+    required this.projectId,
+    required this.repo,
+    required this.environment,
+    required this.ref,
+    required this.sha,
+    this.githubDeploymentId,
+    required this.status,
+    this.exitCode,
+    this.worktreePath,
+    required this.startedAt,
+    this.finishedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['project_id'] = Variable<String>(projectId);
+    map['repo'] = Variable<String>(repo);
+    map['environment'] = Variable<String>(environment);
+    map['ref'] = Variable<String>(ref);
+    map['sha'] = Variable<String>(sha);
+    if (!nullToAbsent || githubDeploymentId != null) {
+      map['github_deployment_id'] = Variable<int>(githubDeploymentId);
+    }
+    map['status'] = Variable<String>(status);
+    if (!nullToAbsent || exitCode != null) {
+      map['exit_code'] = Variable<int>(exitCode);
+    }
+    if (!nullToAbsent || worktreePath != null) {
+      map['worktree_path'] = Variable<String>(worktreePath);
+    }
+    map['started_at'] = Variable<DateTime>(startedAt);
+    if (!nullToAbsent || finishedAt != null) {
+      map['finished_at'] = Variable<DateTime>(finishedAt);
+    }
+    return map;
+  }
+
+  LocalDeployRunsCompanion toCompanion(bool nullToAbsent) {
+    return LocalDeployRunsCompanion(
+      id: Value(id),
+      projectId: Value(projectId),
+      repo: Value(repo),
+      environment: Value(environment),
+      ref: Value(ref),
+      sha: Value(sha),
+      githubDeploymentId: githubDeploymentId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(githubDeploymentId),
+      status: Value(status),
+      exitCode: exitCode == null && nullToAbsent ? const Value.absent() : Value(exitCode),
+      worktreePath: worktreePath == null && nullToAbsent ? const Value.absent() : Value(worktreePath),
+      startedAt: Value(startedAt),
+      finishedAt: finishedAt == null && nullToAbsent ? const Value.absent() : Value(finishedAt),
+    );
+  }
+
+  factory LocalDeployRunRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return LocalDeployRunRow(
+      id: serializer.fromJson<String>(json['id']),
+      projectId: serializer.fromJson<String>(json['projectId']),
+      repo: serializer.fromJson<String>(json['repo']),
+      environment: serializer.fromJson<String>(json['environment']),
+      ref: serializer.fromJson<String>(json['ref']),
+      sha: serializer.fromJson<String>(json['sha']),
+      githubDeploymentId: serializer.fromJson<int?>(json['githubDeploymentId']),
+      status: serializer.fromJson<String>(json['status']),
+      exitCode: serializer.fromJson<int?>(json['exitCode']),
+      worktreePath: serializer.fromJson<String?>(json['worktreePath']),
+      startedAt: serializer.fromJson<DateTime>(json['startedAt']),
+      finishedAt: serializer.fromJson<DateTime?>(json['finishedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'projectId': serializer.toJson<String>(projectId),
+      'repo': serializer.toJson<String>(repo),
+      'environment': serializer.toJson<String>(environment),
+      'ref': serializer.toJson<String>(ref),
+      'sha': serializer.toJson<String>(sha),
+      'githubDeploymentId': serializer.toJson<int?>(githubDeploymentId),
+      'status': serializer.toJson<String>(status),
+      'exitCode': serializer.toJson<int?>(exitCode),
+      'worktreePath': serializer.toJson<String?>(worktreePath),
+      'startedAt': serializer.toJson<DateTime>(startedAt),
+      'finishedAt': serializer.toJson<DateTime?>(finishedAt),
+    };
+  }
+
+  LocalDeployRunRow copyWith({
+    String? id,
+    String? projectId,
+    String? repo,
+    String? environment,
+    String? ref,
+    String? sha,
+    Value<int?> githubDeploymentId = const Value.absent(),
+    String? status,
+    Value<int?> exitCode = const Value.absent(),
+    Value<String?> worktreePath = const Value.absent(),
+    DateTime? startedAt,
+    Value<DateTime?> finishedAt = const Value.absent(),
+  }) => LocalDeployRunRow(
+    id: id ?? this.id,
+    projectId: projectId ?? this.projectId,
+    repo: repo ?? this.repo,
+    environment: environment ?? this.environment,
+    ref: ref ?? this.ref,
+    sha: sha ?? this.sha,
+    githubDeploymentId: githubDeploymentId.present ? githubDeploymentId.value : this.githubDeploymentId,
+    status: status ?? this.status,
+    exitCode: exitCode.present ? exitCode.value : this.exitCode,
+    worktreePath: worktreePath.present ? worktreePath.value : this.worktreePath,
+    startedAt: startedAt ?? this.startedAt,
+    finishedAt: finishedAt.present ? finishedAt.value : this.finishedAt,
+  );
+  LocalDeployRunRow copyWithCompanion(LocalDeployRunsCompanion data) {
+    return LocalDeployRunRow(
+      id: data.id.present ? data.id.value : this.id,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      repo: data.repo.present ? data.repo.value : this.repo,
+      environment: data.environment.present ? data.environment.value : this.environment,
+      ref: data.ref.present ? data.ref.value : this.ref,
+      sha: data.sha.present ? data.sha.value : this.sha,
+      githubDeploymentId: data.githubDeploymentId.present
+          ? data.githubDeploymentId.value
+          : this.githubDeploymentId,
+      status: data.status.present ? data.status.value : this.status,
+      exitCode: data.exitCode.present ? data.exitCode.value : this.exitCode,
+      worktreePath: data.worktreePath.present ? data.worktreePath.value : this.worktreePath,
+      startedAt: data.startedAt.present ? data.startedAt.value : this.startedAt,
+      finishedAt: data.finishedAt.present ? data.finishedAt.value : this.finishedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalDeployRunRow(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('repo: $repo, ')
+          ..write('environment: $environment, ')
+          ..write('ref: $ref, ')
+          ..write('sha: $sha, ')
+          ..write('githubDeploymentId: $githubDeploymentId, ')
+          ..write('status: $status, ')
+          ..write('exitCode: $exitCode, ')
+          ..write('worktreePath: $worktreePath, ')
+          ..write('startedAt: $startedAt, ')
+          ..write('finishedAt: $finishedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    projectId,
+    repo,
+    environment,
+    ref,
+    sha,
+    githubDeploymentId,
+    status,
+    exitCode,
+    worktreePath,
+    startedAt,
+    finishedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is LocalDeployRunRow &&
+          other.id == this.id &&
+          other.projectId == this.projectId &&
+          other.repo == this.repo &&
+          other.environment == this.environment &&
+          other.ref == this.ref &&
+          other.sha == this.sha &&
+          other.githubDeploymentId == this.githubDeploymentId &&
+          other.status == this.status &&
+          other.exitCode == this.exitCode &&
+          other.worktreePath == this.worktreePath &&
+          other.startedAt == this.startedAt &&
+          other.finishedAt == this.finishedAt);
+}
+
+class LocalDeployRunsCompanion extends UpdateCompanion<LocalDeployRunRow> {
+  final Value<String> id;
+  final Value<String> projectId;
+  final Value<String> repo;
+  final Value<String> environment;
+  final Value<String> ref;
+  final Value<String> sha;
+  final Value<int?> githubDeploymentId;
+  final Value<String> status;
+  final Value<int?> exitCode;
+  final Value<String?> worktreePath;
+  final Value<DateTime> startedAt;
+  final Value<DateTime?> finishedAt;
+  final Value<int> rowid;
+  const LocalDeployRunsCompanion({
+    this.id = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.repo = const Value.absent(),
+    this.environment = const Value.absent(),
+    this.ref = const Value.absent(),
+    this.sha = const Value.absent(),
+    this.githubDeploymentId = const Value.absent(),
+    this.status = const Value.absent(),
+    this.exitCode = const Value.absent(),
+    this.worktreePath = const Value.absent(),
+    this.startedAt = const Value.absent(),
+    this.finishedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  LocalDeployRunsCompanion.insert({
+    required String id,
+    required String projectId,
+    required String repo,
+    required String environment,
+    required String ref,
+    required String sha,
+    this.githubDeploymentId = const Value.absent(),
+    required String status,
+    this.exitCode = const Value.absent(),
+    this.worktreePath = const Value.absent(),
+    required DateTime startedAt,
+    this.finishedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       projectId = Value(projectId),
+       repo = Value(repo),
+       environment = Value(environment),
+       ref = Value(ref),
+       sha = Value(sha),
+       status = Value(status),
+       startedAt = Value(startedAt);
+  static Insertable<LocalDeployRunRow> custom({
+    Expression<String>? id,
+    Expression<String>? projectId,
+    Expression<String>? repo,
+    Expression<String>? environment,
+    Expression<String>? ref,
+    Expression<String>? sha,
+    Expression<int>? githubDeploymentId,
+    Expression<String>? status,
+    Expression<int>? exitCode,
+    Expression<String>? worktreePath,
+    Expression<DateTime>? startedAt,
+    Expression<DateTime>? finishedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (projectId != null) 'project_id': projectId,
+      if (repo != null) 'repo': repo,
+      if (environment != null) 'environment': environment,
+      if (ref != null) 'ref': ref,
+      if (sha != null) 'sha': sha,
+      if (githubDeploymentId != null) 'github_deployment_id': githubDeploymentId,
+      if (status != null) 'status': status,
+      if (exitCode != null) 'exit_code': exitCode,
+      if (worktreePath != null) 'worktree_path': worktreePath,
+      if (startedAt != null) 'started_at': startedAt,
+      if (finishedAt != null) 'finished_at': finishedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  LocalDeployRunsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? projectId,
+    Value<String>? repo,
+    Value<String>? environment,
+    Value<String>? ref,
+    Value<String>? sha,
+    Value<int?>? githubDeploymentId,
+    Value<String>? status,
+    Value<int?>? exitCode,
+    Value<String?>? worktreePath,
+    Value<DateTime>? startedAt,
+    Value<DateTime?>? finishedAt,
+    Value<int>? rowid,
+  }) {
+    return LocalDeployRunsCompanion(
+      id: id ?? this.id,
+      projectId: projectId ?? this.projectId,
+      repo: repo ?? this.repo,
+      environment: environment ?? this.environment,
+      ref: ref ?? this.ref,
+      sha: sha ?? this.sha,
+      githubDeploymentId: githubDeploymentId ?? this.githubDeploymentId,
+      status: status ?? this.status,
+      exitCode: exitCode ?? this.exitCode,
+      worktreePath: worktreePath ?? this.worktreePath,
+      startedAt: startedAt ?? this.startedAt,
+      finishedAt: finishedAt ?? this.finishedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
+    if (repo.present) {
+      map['repo'] = Variable<String>(repo.value);
+    }
+    if (environment.present) {
+      map['environment'] = Variable<String>(environment.value);
+    }
+    if (ref.present) {
+      map['ref'] = Variable<String>(ref.value);
+    }
+    if (sha.present) {
+      map['sha'] = Variable<String>(sha.value);
+    }
+    if (githubDeploymentId.present) {
+      map['github_deployment_id'] = Variable<int>(githubDeploymentId.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (exitCode.present) {
+      map['exit_code'] = Variable<int>(exitCode.value);
+    }
+    if (worktreePath.present) {
+      map['worktree_path'] = Variable<String>(worktreePath.value);
+    }
+    if (startedAt.present) {
+      map['started_at'] = Variable<DateTime>(startedAt.value);
+    }
+    if (finishedAt.present) {
+      map['finished_at'] = Variable<DateTime>(finishedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalDeployRunsCompanion(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('repo: $repo, ')
+          ..write('environment: $environment, ')
+          ..write('ref: $ref, ')
+          ..write('sha: $sha, ')
+          ..write('githubDeploymentId: $githubDeploymentId, ')
+          ..write('status: $status, ')
+          ..write('exitCode: $exitCode, ')
+          ..write('worktreePath: $worktreePath, ')
+          ..write('startedAt: $startedAt, ')
+          ..write('finishedAt: $finishedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -4696,6 +5342,11 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $DeploySecretBindingsTable deploySecretBindings = $DeploySecretBindingsTable(this);
   late final $RunnerHostsTable runnerHosts = $RunnerHostsTable(this);
   late final $ProjectHostPinsTable projectHostPins = $ProjectHostPinsTable(this);
+  late final $LocalDeployRunsTable localDeployRuns = $LocalDeployRunsTable(this);
+  late final Index localDeployRunsProjectStarted = Index(
+    'local_deploy_runs_project_started',
+    'CREATE INDEX local_deploy_runs_project_started ON local_deploy_runs (project_id, started_at)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -4713,6 +5364,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     deploySecretBindings,
     runnerHosts,
     projectHostPins,
+    localDeployRuns,
+    localDeployRunsProjectStarted,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -7392,6 +8045,278 @@ typedef $$ProjectHostPinsTableProcessedTableManager =
       ProjectHostPinRow,
       PrefetchHooks Function({bool hostId})
     >;
+typedef $$LocalDeployRunsTableCreateCompanionBuilder = LocalDeployRunsCompanion Function({
+  required String id,
+  required String projectId,
+  required String repo,
+  required String environment,
+  required String ref,
+  required String sha,
+  Value<int?> githubDeploymentId,
+  required String status,
+  Value<int?> exitCode,
+  Value<String?> worktreePath,
+  required DateTime startedAt,
+  Value<DateTime?> finishedAt,
+  Value<int> rowid,
+});
+typedef $$LocalDeployRunsTableUpdateCompanionBuilder = LocalDeployRunsCompanion Function({
+  Value<String> id,
+  Value<String> projectId,
+  Value<String> repo,
+  Value<String> environment,
+  Value<String> ref,
+  Value<String> sha,
+  Value<int?> githubDeploymentId,
+  Value<String> status,
+  Value<int?> exitCode,
+  Value<String?> worktreePath,
+  Value<DateTime> startedAt,
+  Value<DateTime?> finishedAt,
+  Value<int> rowid,
+});
+
+class $$LocalDeployRunsTableFilterComposer extends Composer<_$AppDatabase, $LocalDeployRunsTable> {
+  $$LocalDeployRunsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get repo =>
+      $composableBuilder(column: $table.repo, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get environment =>
+      $composableBuilder(column: $table.environment, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get ref =>
+      $composableBuilder(column: $table.ref, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get sha =>
+      $composableBuilder(column: $table.sha, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get githubDeploymentId =>
+      $composableBuilder(column: $table.githubDeploymentId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get exitCode =>
+      $composableBuilder(column: $table.exitCode, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get worktreePath =>
+      $composableBuilder(column: $table.worktreePath, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get startedAt =>
+      $composableBuilder(column: $table.startedAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get finishedAt =>
+      $composableBuilder(column: $table.finishedAt, builder: (column) => ColumnFilters(column));
+}
+
+class $$LocalDeployRunsTableOrderingComposer extends Composer<_$AppDatabase, $LocalDeployRunsTable> {
+  $$LocalDeployRunsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get repo =>
+      $composableBuilder(column: $table.repo, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get environment =>
+      $composableBuilder(column: $table.environment, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get ref =>
+      $composableBuilder(column: $table.ref, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get sha =>
+      $composableBuilder(column: $table.sha, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get githubDeploymentId =>
+      $composableBuilder(column: $table.githubDeploymentId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get exitCode =>
+      $composableBuilder(column: $table.exitCode, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get worktreePath =>
+      $composableBuilder(column: $table.worktreePath, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get startedAt =>
+      $composableBuilder(column: $table.startedAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get finishedAt =>
+      $composableBuilder(column: $table.finishedAt, builder: (column) => ColumnOrderings(column));
+}
+
+class $$LocalDeployRunsTableAnnotationComposer extends Composer<_$AppDatabase, $LocalDeployRunsTable> {
+  $$LocalDeployRunsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id => $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<String> get repo => $composableBuilder(column: $table.repo, builder: (column) => column);
+
+  GeneratedColumn<String> get environment =>
+      $composableBuilder(column: $table.environment, builder: (column) => column);
+
+  GeneratedColumn<String> get ref => $composableBuilder(column: $table.ref, builder: (column) => column);
+
+  GeneratedColumn<String> get sha => $composableBuilder(column: $table.sha, builder: (column) => column);
+
+  GeneratedColumn<int> get githubDeploymentId =>
+      $composableBuilder(column: $table.githubDeploymentId, builder: (column) => column);
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<int> get exitCode =>
+      $composableBuilder(column: $table.exitCode, builder: (column) => column);
+
+  GeneratedColumn<String> get worktreePath =>
+      $composableBuilder(column: $table.worktreePath, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get startedAt =>
+      $composableBuilder(column: $table.startedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get finishedAt =>
+      $composableBuilder(column: $table.finishedAt, builder: (column) => column);
+}
+
+class $$LocalDeployRunsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $LocalDeployRunsTable,
+          LocalDeployRunRow,
+          $$LocalDeployRunsTableFilterComposer,
+          $$LocalDeployRunsTableOrderingComposer,
+          $$LocalDeployRunsTableAnnotationComposer,
+          $$LocalDeployRunsTableCreateCompanionBuilder,
+          $$LocalDeployRunsTableUpdateCompanionBuilder,
+          (LocalDeployRunRow, BaseReferences<_$AppDatabase, $LocalDeployRunsTable, LocalDeployRunRow>),
+          LocalDeployRunRow,
+          PrefetchHooks Function()
+        > {
+  $$LocalDeployRunsTableTableManager(_$AppDatabase db, $LocalDeployRunsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$LocalDeployRunsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$LocalDeployRunsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$LocalDeployRunsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> projectId = const Value.absent(),
+                Value<String> repo = const Value.absent(),
+                Value<String> environment = const Value.absent(),
+                Value<String> ref = const Value.absent(),
+                Value<String> sha = const Value.absent(),
+                Value<int?> githubDeploymentId = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<int?> exitCode = const Value.absent(),
+                Value<String?> worktreePath = const Value.absent(),
+                Value<DateTime> startedAt = const Value.absent(),
+                Value<DateTime?> finishedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LocalDeployRunsCompanion(
+                id: id,
+                projectId: projectId,
+                repo: repo,
+                environment: environment,
+                ref: ref,
+                sha: sha,
+                githubDeploymentId: githubDeploymentId,
+                status: status,
+                exitCode: exitCode,
+                worktreePath: worktreePath,
+                startedAt: startedAt,
+                finishedAt: finishedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String projectId,
+                required String repo,
+                required String environment,
+                required String ref,
+                required String sha,
+                Value<int?> githubDeploymentId = const Value.absent(),
+                required String status,
+                Value<int?> exitCode = const Value.absent(),
+                Value<String?> worktreePath = const Value.absent(),
+                required DateTime startedAt,
+                Value<DateTime?> finishedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LocalDeployRunsCompanion.insert(
+                id: id,
+                projectId: projectId,
+                repo: repo,
+                environment: environment,
+                ref: ref,
+                sha: sha,
+                githubDeploymentId: githubDeploymentId,
+                status: status,
+                exitCode: exitCode,
+                worktreePath: worktreePath,
+                startedAt: startedAt,
+                finishedAt: finishedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$LocalDeployRunsTable, LocalDeployRunRow>(table),
+                  BaseReferences<_$AppDatabase, $LocalDeployRunsTable, LocalDeployRunRow>(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$LocalDeployRunsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $LocalDeployRunsTable,
+      LocalDeployRunRow,
+      $$LocalDeployRunsTableFilterComposer,
+      $$LocalDeployRunsTableOrderingComposer,
+      $$LocalDeployRunsTableAnnotationComposer,
+      $$LocalDeployRunsTableCreateCompanionBuilder,
+      $$LocalDeployRunsTableUpdateCompanionBuilder,
+      (LocalDeployRunRow, BaseReferences<_$AppDatabase, $LocalDeployRunsTable, LocalDeployRunRow>),
+      LocalDeployRunRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -7414,4 +8339,6 @@ class $AppDatabaseManager {
   $$RunnerHostsTableTableManager get runnerHosts => $$RunnerHostsTableTableManager(_db, _db.runnerHosts);
   $$ProjectHostPinsTableTableManager get projectHostPins =>
       $$ProjectHostPinsTableTableManager(_db, _db.projectHostPins);
+  $$LocalDeployRunsTableTableManager get localDeployRuns =>
+      $$LocalDeployRunsTableTableManager(_db, _db.localDeployRuns);
 }

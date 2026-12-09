@@ -95,6 +95,29 @@ cancelling and repo variables; the `workflow` scope is only needed to change
 workflow files, which WorkPulse doesn't do. A fine-grained token needs
 *Actions: read and write* and *Variables: read and write* on the repo.
 
+## Deploying from this machine
+
+The Deploy dialog's **This machine** runs the recipe on the laptop running
+WorkPulse (picked by default when no runner host that may take the deploy is
+online). WorkPulse:
+
+1. resolves the ref (fetching it from `origin`) and reads
+   `.workpulse/deploy.yml` **at that commit**, not from the working copy;
+2. checks that every name in `env` has a vault entry bound for the
+   environment (Settings → Pipelines → *Deploy from this machine — secrets*)
+   and that the vault is unlocked;
+3. checks the commit out in a temporary `git worktree`, creates a GitHub
+   deployment (`payload.source: workpulse-local`, `auto_merge: false`,
+   `required_contexts: []`) and sets it `in_progress`;
+4. runs `bash -c <command>` from the worktree root in a Terminal tab, with the
+   bound secrets, `DEPLOY_ENV` and `DEPLOY_REF` added to its environment.
+   Secret values are masked in the output and never stored;
+5. sets the deployment `success` or `failure` from the exit code (Ctrl+C or
+   closing the tab cancels: `failure`) and removes the worktree.
+
+A deploy that was still running when WorkPulse quit is marked failed (on
+GitHub too) the next time it starts.
+
 ## Validating a recipe
 
 ```bash

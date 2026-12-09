@@ -162,6 +162,15 @@ enum TerminalKind { host, container, ssh }
 
 abstract interface class TerminalLauncher {
   Future<AppResult<TerminalSession>> hostShell({String? workingDirectory});
+
+  /// Runs [executable] with [arguments] on a terminal (not a shell the user
+  /// types into). [environment] is added to WorkPulse's own.
+  Future<AppResult<TerminalSession>> command(
+    String executable,
+    List<String> arguments, {
+    String? workingDirectory,
+    Map<String, String> environment = const {},
+  });
   Future<AppResult<TerminalSession>> containerShell(String containerId);
 }
 
@@ -373,30 +382,48 @@ abstract interface class DeployRecipeSource {
 
 /// A deploy started by [LocalDeployer].
 abstract interface class LocalDeployRun {
-  /// Output lines (stdout and stderr), with secret values masked.
+  LocalDeployPlan get plan;
+
+  /// The GitHub deployment it is recorded as.
+  int get deploymentId;
+
+  /// Output lines (stdout and stderr, without line ends), with every
+  /// injected secret value masked.
   Stream<String> get output;
 
   /// The command's exit code; non-zero when it failed or was cancelled.
+  /// Completes once GitHub has the final status and the worktree is gone.
   Future<int> get exitCode;
 
-  /// Stops the command (SIGTERM, then SIGKILL).
+  /// Stops the command (hangs up its terminal, then kills it).
   Future<void> cancel();
 }
 
-/// Runs a repo's `.workpulse/deploy.yml` recipe from this machine.
+/// Runs a repo's `.workpulse/deploy.yml` recipe from this machine and
+/// records it as a GitHub Deployment (`payload.source: workpulse-local`).
 abstract interface class LocalDeployer {
-  /// Runs [recipe]'s command in the project's folder for [environment].
-  /// [secrets] holds a value (read from the vault by the caller) for every
-  /// name in `recipe.env`; only those are passed to the command, plus
-  /// `DEPLOY_ENV` (the environment name) and `DEPLOY_REF` (the checked-out
-  /// ref), as in docs/pipelines/deploy-contract.md.
-  ///
-  /// Fails without starting when [environment] isn't in the recipe, a
-  /// secret is missing, or a deploy of the project is already running.
-  Future<AppResult<LocalDeployRun>> deploy(
-    String projectId,
-    DeployRecipe recipe, {
-    required VaultEnv environment,
-    required Map<String, String> secrets,
+  /// Checks a deploy of [project] to [environment] at [ref] could start:
+  /// the local clone exists, [ref] resolves to a commit, the recipe at that
+  /// commit allows [environment]. Missing bindings and a locked vault come
+  /// back in the plan ([LocalDeployPlan.blocker]) so they can be listed.
+  Future<AppResult<LocalDeployPlan>> plan(
+    PipelineProject project,
+    VaultEnv environment, {
+    required String ref,
   });
+
+  /// Checks out [plan]'s commit in a temporary worktree, creates the GitHub
+  /// deployment (status `in_progress`), and runs the recipe's command with
+  /// bash from the worktree root on a terminal, with the bound vault
+  /// secrets plus `DEPLOY_ENV` and `DEPLOY_REF` in its environment
+  /// (docs/pipelines/deploy-contract.md). The exit code sets the final
+  /// status; the worktree is removed in every case.
+  ///
+  /// Fails without starting when the plan is blocked, a secret can't be
+  /// read, or a deploy of the project is already running.
+  Future<AppResult<LocalDeployRun>> run(LocalDeployPlan plan);
+
+  /// Startup: deploys the last session left running are marked failed
+  /// (locally and, best effort, on GitHub) and their worktrees removed.
+  Future<void> recover();
 }

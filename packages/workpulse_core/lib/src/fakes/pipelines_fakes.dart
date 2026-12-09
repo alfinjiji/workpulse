@@ -370,7 +370,13 @@ class FakeDeployRecipeSource implements DeployRecipeSource {
 
 /// A [LocalDeployRun] that prints a few lines and exits with [FakeLocalDeployer.exitCode].
 class FakeLocalDeployRun implements LocalDeployRun {
-  FakeLocalDeployRun._();
+  FakeLocalDeployRun._(this.plan, this.deploymentId);
+
+  @override
+  final LocalDeployPlan plan;
+
+  @override
+  final int deploymentId;
 
   final _output = StreamController<String>();
   final _exit = Completer<int>();
@@ -392,37 +398,84 @@ class FakeLocalDeployRun implements LocalDeployRun {
   Future<void> cancel() async => _finish(130, 'Cancelled.');
 }
 
-/// Pretends to run the recipe. Secret values never reach the output.
+/// Pretends to deploy from this machine: plans from the recipes in
+/// [recipes] (default [Seed.deployRecipes]), the bindings in [bindings] and
+/// whether [vault] is unlocked; runs print a few lines. Secret values never
+/// reach the output.
 class FakeLocalDeployer implements LocalDeployer {
-  FakeLocalDeployer({this.latency = Duration.zero});
+  FakeLocalDeployer({
+    this.latency = Duration.zero,
+    Map<String, String>? recipes,
+    DeploySecretBindingStore? bindings,
+    this.vault,
+    List<Project>? projects,
+  }) : recipes = recipes ?? Seed.deployRecipes,
+       bindings = bindings ?? FakeDeploySecretBindingStore(),
+       projects = projects ?? Seed.projects;
 
   final Duration latency;
+  final Map<String, String> recipes;
+  final DeploySecretBindingStore bindings;
+
+  /// Null: always unlocked.
+  final VaultRepo? vault;
+  final List<Project> projects;
 
   /// The exit code the next deploys finish with.
   int exitCode = 0;
   final _running = <String>{};
+  var _nextDeployment = 7000;
+
+  /// How many times [recover] ran.
+  int recovered = 0;
 
   @override
-  Future<AppResult<LocalDeployRun>> deploy(
-    String projectId,
-    DeployRecipe recipe, {
-    required VaultEnv environment,
-    required Map<String, String> secrets,
+  Future<AppResult<LocalDeployPlan>> plan(
+    PipelineProject project,
+    VaultEnv environment, {
+    required String ref,
   }) async {
-    if (!recipe.allows(environment)) {
-      return Err(UnknownFailure("deploy.yml doesn't allow ${environment.name}"));
+    await Future<void>.delayed(latency);
+    final path = projects.where((p) => p.id == project.projectId).firstOrNull?.localPath;
+    if (path == null) return const Err(UnknownFailure('Set a local folder for this project first'));
+    final text = recipes[project.projectId];
+    if (text == null) return Err(NotFoundFailure('No $kDeployRecipePath at $ref'));
+    if (ref.trim().isEmpty || ref == 'missing') return Err(NotFoundFailure("Couldn't find $ref"));
+    try {
+      return Ok(
+        LocalDeployPlan.of(
+          projectId: project.projectId,
+          repo: project.repo,
+          localPath: path,
+          environment: environment,
+          ref: ref,
+          sha: (ref.hashCode & 0xFFFFFFFF).toRadixString(16).padLeft(8, '0').padRight(40, 'c'),
+          recipe: parseDeployRecipe(text),
+          bindings: await bindings.watch(project.projectId).first,
+          vaultUnlocked: vault?.isUnlocked ?? true,
+        ),
+      );
+    } on FormatException catch (e) {
+      return Err(UnknownFailure(e.message));
     }
-    final missing = recipe.env.where((n) => !secrets.containsKey(n)).toList();
-    if (missing.isNotEmpty) return Err(VaultFailure('Missing secrets: ${missing.join(', ')}'));
-    if (!_running.add(projectId)) return const Err(ConflictFailure('A deploy is already running'));
-    final run = FakeLocalDeployRun._();
+  }
+
+  @override
+  Future<AppResult<LocalDeployRun>> run(LocalDeployPlan plan) async {
+    if (plan.blocker case final b?) return Err(VaultFailure(b));
+    if (!_running.add(plan.projectId)) return const Err(ConflictFailure('A deploy is already running'));
+    final run = FakeLocalDeployRun._(plan, _nextDeployment++);
     run._output
-      ..add('\$ ${recipe.command}')
-      ..add('Deploying $projectId to ${environment.name} with ${recipe.env.length} secret(s)…');
-    unawaited(run.exitCode.whenComplete(() => _running.remove(projectId)));
+      ..add('Deploying ${plan.repo.fullName} ${plan.ref} (${plan.shortSha}) to ${plan.environment.name}')
+      ..add('\$ ${plan.recipe.command}')
+      ..add('Deploying with ${plan.recipe.env.length} secret(s)…');
+    unawaited(run.exitCode.whenComplete(() => _running.remove(plan.projectId)));
     unawaited(
       Future<void>.delayed(latency).then((_) => run._finish(exitCode, exitCode == 0 ? 'Done.' : 'Failed.')),
     );
     return Ok(run);
   }
+
+  @override
+  Future<void> recover() async => recovered++;
 }

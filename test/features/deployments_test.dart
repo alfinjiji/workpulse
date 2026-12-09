@@ -22,6 +22,7 @@ import 'package:workpulse/features/deployments/presentation/deployments_page.dar
 import 'package:workpulse/features/deployments/presentation/deployments_providers.dart';
 import 'package:workpulse/features/deployments/presentation/host_thresholds.dart';
 import 'package:workpulse/features/deployments/presentation/runs_table.dart';
+import 'package:workpulse/features/vault/presentation/vault_controller.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../helpers/pump_app.dart';
@@ -487,33 +488,32 @@ void main() {
       expect(submit(tester).onPressed, isNotNull);
     });
 
-    testWidgets('Run on: GitHub-hosted only when overflow is allowed; this laptop comes later', (
-      tester,
-    ) async {
-      final c = await openDeployments(tester);
-      await openDialog(tester);
-      // nestofar's overflow policy is Never.
-      expect(find.text(kHostedNotAllowed), findsOneWidget);
-      await tester.tap(find.byKey(const Key('deploy.dialog.runOn.hosted')));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip(kLaptopDeployLater), findsOneWidget);
-      await tester.tap(find.byKey(const Key('deploy.dialog.runOn.laptop')));
-      await tester.pumpAndSettle();
-      expect(submit(tester).onPressed, isNotNull, reason: 'still on the host pool');
-      await tester.tap(find.byKey(const Key('dialog.close')));
-      await tester.pumpAndSettle();
+    testWidgets(
+      'Run on: GitHub-hosted only when overflow is allowed; host pool first while a host is online',
+      (tester) async {
+        final c = await openDeployments(tester);
+        await openDialog(tester);
+        // nestofar's overflow policy is Never.
+        expect(find.text(kHostedNotAllowed), findsOneWidget);
+        await tester.tap(find.byKey(const Key('deploy.dialog.runOn.hosted')));
+        await tester.pumpAndSettle();
+        expect(submit(tester).onPressed, isNotNull, reason: 'still on the host pool');
+        expect(find.byKey(const Key('deploy.dialog.laptop')), findsNothing, reason: 'home is online');
+        await tester.tap(find.byKey(const Key('dialog.close')));
+        await tester.pumpAndSettle();
 
-      // core-be overflows after 10 minutes: GitHub-hosted can be picked.
-      await tapKey(tester, 'deploy.project.core-be');
-      await openDialog(tester);
-      expect(find.text(kHostedNotAllowed), findsNothing);
-      await tester.tap(find.byKey(const Key('deploy.dialog.runOn.hosted')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('deploy.dialog.submit')));
-      await tester.pumpAndSettle();
-      final deployments = await c.read(ciProviderProvider).watchDeployments('core-be').first;
-      expect(deployments.first.source, DeploySource.hosted);
-    });
+        // core-be overflows after 10 minutes: GitHub-hosted can be picked.
+        await tapKey(tester, 'deploy.project.core-be');
+        await openDialog(tester);
+        expect(find.text(kHostedNotAllowed), findsNothing);
+        await tester.tap(find.byKey(const Key('deploy.dialog.runOn.hosted')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('deploy.dialog.submit')));
+        await tester.pumpAndSettle();
+        final deployments = await c.read(ciProviderProvider).watchDeployments('core-be').first;
+        expect(deployments.first.source, DeploySource.hosted);
+      },
+    );
 
     testWidgets('an unknown ref blocks Deploy; a failed dispatch shows inline and keeps the dialog', (
       tester,
@@ -606,6 +606,109 @@ void main() {
       expect(canMoveToHosted(queued, hostedAllowed: false, now: at.add(kStuckAfter)), isFalse);
       final running = Seed.runs('nestofar').firstWhere((r) => r.status == RunStatus.inProgress);
       expect(canMoveToHosted(running, hostedAllowed: true, now: at.add(const Duration(hours: 1))), isFalse);
+    });
+  });
+
+  group('Deploy from this machine', () {
+    Future<void> openDialog(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('deploy.deploy')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+    }
+
+    FilledButton submit(WidgetTester tester) =>
+        tester.widget<FilledButton>(find.byKey(const Key('deploy.dialog.submit')));
+
+    Future<void> pickEnv(WidgetTester tester, String env) async {
+      await tester.tap(
+        find.descendant(of: find.byKey(const Key('deploy.dialog.env')), matching: find.text(env)),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    test('an allowed host is online: a fresh wp-deploy host, or a pinned one; never needed hosted-only', () {
+      final now = DateTime.now();
+      final pool = Seed.pipelineProjects.firstWhere((p) => p.hostMode == HostMode.pool);
+      expect(deployHostOnline(pool, freshHosts(), now), isTrue);
+      expect(deployHostOnline(pool, [gatedHome(), freshHosts().last], now), isFalse, reason: 'gated, stale');
+      expect(deployHostOnline(pool, const [], now), isFalse);
+      final home = freshHosts().first;
+      expect(
+        deployHostOnline(
+          pool.copyWith(hostMode: HostMode.pinned, pinnedHostIds: [home.id]),
+          freshHosts(),
+          now,
+        ),
+        isTrue,
+      );
+      final office = freshHosts().last;
+      expect(
+        deployHostOnline(
+          pool.copyWith(hostMode: HostMode.pinned, pinnedHostIds: [office.id]),
+          freshHosts(),
+          now,
+        ),
+        isFalse,
+      );
+      expect(deployHostOnline(pool.copyWith(hostMode: HostMode.hostedOnly), const [], now), isTrue);
+    });
+
+    testWidgets('picked when no allowed host is online; missing bindings link to Settings', (tester) async {
+      final c = await openDeployments(tester, hosts: FakeRunnerHostRepo(hosts: const []));
+      await openDialog(tester);
+      expect(
+        find.byKey(const Key('deploy.dialog.laptop')),
+        findsOneWidget,
+        reason: 'This machine preselected',
+      );
+      expect(find.text('No allowed runner host is online: the deploy waits for one'), findsOneWidget);
+      // nestofar binds nothing for staging.
+      expect(find.byKey(const Key('deploy.dialog.laptop.missing')), findsOneWidget);
+      for (final n in ['DATABASE_URL', 'STRIPE_SECRET_KEY', 'SSH_DEPLOY_KEY']) {
+        expect(find.byKey(Key('deploy.dialog.laptop.missing.$n')), findsOneWidget);
+      }
+      expect(submit(tester).onPressed, isNull);
+
+      await pickEnv(tester, 'prod');
+      expect(find.byKey(const Key('deploy.dialog.laptop.missing.SSH_DEPLOY_KEY')), findsOneWidget);
+      expect(find.byKey(const Key('deploy.dialog.laptop.missing.DATABASE_URL')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('deploy.dialog.laptop.bind')));
+      await tester.pumpAndSettle();
+      expect(location(c), AppRoute.settings.path);
+      expect(find.byKey(const Key('deploySecrets.var.SSH_DEPLOY_KEY')), findsOneWidget);
+      expect(c.read(deploySecretsFocusProvider), isNull, reason: 'taken by the section');
+    });
+
+    testWidgets('a locked vault blocks it; unlocked, Deploy runs it in a Terminal tab', (tester) async {
+      final bindings = FakeDeploySecretBindingStore([
+        for (final n in ['DATABASE_URL', 'STRIPE_SECRET_KEY', 'SSH_DEPLOY_KEY'])
+          DeploySecretBinding(
+            projectId: 'nestofar',
+            environment: VaultEnv.staging,
+            envVar: n,
+            vaultEntryId: 'nestofar-db-staging',
+          ),
+      ]);
+      final c = await openDeployments(
+        tester,
+        overrides: [deploySecretBindingStoreProvider.overrideWithValue(bindings)],
+      );
+      await openDialog(tester);
+      await tapKey(tester, 'deploy.dialog.runOn.laptop');
+      expect(find.byKey(const Key('deploy.dialog.laptop.locked')), findsOneWidget);
+      expect(submit(tester).onPressed, isNull);
+
+      await tester.runAsync(() => c.read(vaultSessionProvider.notifier).unlock('correct horse'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('deploy.dialog.laptop.ready')), findsOneWidget);
+      expect(submit(tester).onPressed, isNotNull);
+      await tester.tap(find.byKey(const Key('deploy.dialog.submit')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('deploy.dialog')), findsNothing);
+      expect(location(c), AppRoute.terminal.path);
+      expect(find.text('deploy · staging · nestofar'), findsOneWidget);
     });
   });
 

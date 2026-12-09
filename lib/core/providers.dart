@@ -11,8 +11,9 @@ import '../features/auth/data/github_auth.dart';
 import '../features/board/data/github_board_repo.dart';
 import '../features/deployments/data/db_deploy_secret_binding_store.dart';
 import '../features/deployments/data/db_pipeline_project_store.dart';
-import '../features/deployments/data/github_actions_provider.dart';
 import '../features/deployments/data/file_deploy_recipe_source.dart';
+import '../features/deployments/data/github_actions_provider.dart';
+import '../features/deployments/data/local_deployer.dart';
 import '../features/deployments/data/ssh_runner_host_repo.dart';
 import '../features/docker/data/autostart_file.dart';
 import '../features/docker/data/compose_runner.dart';
@@ -433,6 +434,33 @@ final deploySecretBindingsProvider = StreamProvider.family<List<DeploySecretBind
 final deployRecipeSourceProvider = Provider<DeployRecipeSource>(
   (ref) => ref.watch(githubDemoProvider) ? FakeDeployRecipeSource() : FileDeployRecipeSource(),
 );
+
+/// Deploys from this machine (Deploy dialog → This machine), recorded as
+/// GitHub deployments. Created at startup (the shell reads it), which marks
+/// deploys a previous session left running as failed.
+final localDeployerProvider = Provider<LocalDeployer>((ref) {
+  if (ref.watch(githubDemoProvider)) {
+    return FakeLocalDeployer(
+      latency: ref.watch(demoLatencyProvider),
+      vault: ref.watch(vaultRepoProvider),
+      bindings: ref.watch(deploySecretBindingStoreProvider),
+    );
+  }
+  final registry = ref.watch(projectRegistryProvider);
+  final deployer = GitLocalDeployer(
+    client: ref.watch(githubClientProvider),
+    db: ref.watch(databaseProvider),
+    vault: ref.watch(vaultRepoProvider),
+    bindings: ref.watch(deploySecretBindingStoreProvider),
+    terminals: ref.watch(terminalLauncherProvider),
+    project: (id) async => (await registry.watchProjects().first).where((p) => p.id == id).firstOrNull,
+    onRecorded: (id) {
+      if (ref.mounted) unawaited(ref.read(ciProviderProvider).refresh(id));
+    },
+  );
+  unawaited(deployer.recover());
+  return deployer;
+});
 
 /// The runner hosts (added in Settings → Pipelines) and their `status.json`,
 /// read over SSH while shown; sample hosts in demo mode.

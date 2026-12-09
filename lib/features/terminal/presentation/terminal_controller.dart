@@ -145,6 +145,17 @@ class TerminalTabsController extends Notifier<TerminalTabsState> {
     () => ref.read(terminalLauncherProvider).hostShell(workingDirectory: project.localPath),
   );
 
+  /// Shows a deploy from this machine in a new tab. Ctrl+C or closing the
+  /// tab cancels the deploy.
+  Future<TerminalTab> openDeploy(LocalDeployRun run) => _open(
+    TerminalTab(
+      id: 't${_seq++}',
+      kind: TerminalKind.host,
+      title: 'deploy · ${run.plan.environment.name} · ${run.plan.repo.name}',
+    ),
+    () async => Ok(DeployRunSession(run)),
+  );
+
   /// Restarts a container, then reconnects every tab open on it.
   Future<AppFailure?> restartContainer(ContainerInfo c) async {
     final r = await ref.read(dockerEngineProvider).restart(c.id);
@@ -270,3 +281,27 @@ final sshRetryDelaysProvider = Provider<List<Duration>>(
 final terminalTabsProvider = NotifierProvider<TerminalTabsController, TerminalTabsState>(
   TerminalTabsController.new,
 );
+
+/// A [LocalDeployRun] as a read-only terminal session: its (already masked)
+/// lines, Ctrl+C cancels.
+class DeployRunSession implements TerminalSession {
+  DeployRunSession(this.run);
+  final LocalDeployRun run;
+
+  @override
+  late final Stream<Uint8List> output = run.output.map((l) => Uint8List.fromList(utf8.encode('$l\r\n')));
+
+  @override
+  Future<int> get exitCode => run.exitCode;
+
+  @override
+  void write(Uint8List input) {
+    if (input.contains(3)) unawaited(run.cancel());
+  }
+
+  @override
+  void resize(int cols, int rows) {}
+
+  @override
+  Future<void> close() => run.cancel();
+}

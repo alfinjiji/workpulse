@@ -672,6 +672,14 @@ class FakeTerminalLauncher implements TerminalLauncher {
   @override
   Future<AppResult<TerminalSession>> containerShell(String containerId) async =>
       Ok(FakeTerminalSession(prompt: 'root@$containerId:/app# '));
+
+  @override
+  Future<AppResult<TerminalSession>> command(
+    String executable,
+    List<String> arguments, {
+    String? workingDirectory,
+    Map<String, String> environment = const {},
+  }) async => Ok(FakeTerminalSession(banner: '\$ $executable ${arguments.join(' ')}\r\n', prompt: ''));
 }
 
 class FakeVaultRepo implements VaultRepo {

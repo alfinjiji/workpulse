@@ -196,6 +196,40 @@ class RunnerHosts extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// Deploys run from this machine (`LocalDeployer`), each recorded as a
+/// GitHub deployment. No secret values: the vault entries are injected into
+/// the command's environment only. A `running` row left by a session that
+/// ended mid-deploy is marked failed on the next start.
+@DataClassName('LocalDeployRunRow')
+@TableIndex(name: 'local_deploy_runs_project_started', columns: {#projectId, #startedAt})
+class LocalDeployRuns extends Table {
+  TextColumn get id => text()();
+  TextColumn get projectId => text()();
+
+  /// `owner/name`, to update the GitHub deployment after a restart.
+  TextColumn get repo => text()();
+
+  /// A `VaultEnv.name` (`staging` or `prod`).
+  TextColumn get environment => text()();
+  TextColumn get ref => text()();
+  TextColumn get sha => text()();
+
+  /// Null until GitHub has created the deployment.
+  IntColumn get githubDeploymentId => integer().nullable()();
+
+  /// A `LocalDeployStatus.name`.
+  TextColumn get status => text()();
+  IntColumn get exitCode => integer().nullable()();
+
+  /// The temporary worktree the command ran in (removed when it ends).
+  TextColumn get worktreePath => text().nullable()();
+  DateTimeColumn get startedAt => dateTime()();
+  DateTimeColumn get finishedAt => dateTime().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 /// The hosts a project with `HostMode.pinned` may run on.
 @DataClassName('ProjectHostPinRow')
 class ProjectHostPins extends Table {
@@ -205,6 +239,9 @@ class ProjectHostPins extends Table {
   @override
   Set<Column<Object>> get primaryKey => {projectId, hostId};
 }
+
+/// How many local deploy runs are kept per project.
+const kKeepLocalDeployRuns = 100;
 
 /// How many notifications the bell keeps.
 const kKeepNotifications = 200;
@@ -223,6 +260,7 @@ const kKeepNotifications = 200;
     DeploySecretBindings,
     RunnerHosts,
     ProjectHostPins,
+    LocalDeployRuns,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -238,7 +276,7 @@ class AppDatabase extends _$AppDatabase {
   );
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -264,6 +302,10 @@ class AppDatabase extends _$AppDatabase {
       if (from < 11) {
         await m.createTable(runnerHosts);
         await m.createTable(projectHostPins);
+      }
+      if (from < 12) {
+        await m.createTable(localDeployRuns);
+        await m.createIndex(localDeployRunsProjectStarted);
       }
     },
   );

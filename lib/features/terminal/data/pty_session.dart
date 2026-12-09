@@ -94,6 +94,21 @@ class PtyTerminalLauncher implements TerminalLauncher {
   }
 
   @override
+  Future<AppResult<TerminalSession>> command(
+    String executable,
+    List<String> arguments, {
+    String? workingDirectory,
+    Map<String, String> environment = const {},
+  }) async => _start(
+    () => PtySession.start(
+      executable,
+      arguments: arguments,
+      workingDirectory: workingDirectory == null ? _home : _expand(workingDirectory),
+      environment: environment,
+    ),
+  );
+
+  @override
   Future<AppResult<TerminalSession>> containerShell(String containerId) async => _start(
     () => PtySession.start(
       docker,
