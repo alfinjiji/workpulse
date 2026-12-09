@@ -292,16 +292,6 @@ void main() {
       expect(g, isA<RateLimitedFailure>());
       expect((g! as RateLimitedFailure).resetAt.isAfter(before.add(const Duration(seconds: 59))), isTrue);
     });
-
-    test('writes are not available yet', () async {
-      final (:ci, client: _, cache: _, unauthorized: _) = make(FakeGitHub(recorded()));
-      expect((await ci.rerun('sandbox', ciRunId)).errorOrNull?.message, contains('#48'));
-      expect((await ci.cancel('sandbox', ciRunId)).errorOrNull, isA<UnknownFailure>());
-      expect(
-        (await ci.dispatchDeploy('sandbox', VaultEnv.staging, ref: 'main')).errorOrNull,
-        isA<UnknownFailure>(),
-      );
-    });
   });
 
   group('cache and polling', () {

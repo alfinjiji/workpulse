@@ -275,11 +275,33 @@ abstract interface class CiProvider {
   /// The jobs of one run (with steps and the runner that took each).
   Future<AppResult<List<WorkflowJob>>> jobs(String projectId, int runId);
 
+  /// The repo's default branch (what the Deploy dialog starts with).
+  Future<AppResult<String>> defaultBranch(String projectId);
+
+  /// The commit [ref] (branch, tag or SHA) points at, with its CI state.
+  Future<AppResult<RefHead>> refHead(String projectId, String ref);
+
   /// Starts the repo's deploy workflow (`workflow_dispatch`) for [environment] at [ref].
-  Future<AppResult<void>> dispatchDeploy(String projectId, VaultEnv environment, {required String ref});
+  ///
+  /// [runOn] [DeployTarget.hosted] runs it on a GitHub-hosted runner for this
+  /// dispatch only (the repo's `RUNS_ON_DEPLOY` is switched and put back once
+  /// GitHub has placed the job). [DeployTarget.laptop] isn't a CI dispatch
+  /// and fails.
+  Future<AppResult<void>> dispatchDeploy(
+    String projectId,
+    VaultEnv environment, {
+    required String ref,
+    DeployTarget runOn = DeployTarget.pool,
+  });
 
   /// Runs [runId] again; with [failedOnly], only its failed jobs.
   Future<AppResult<void>> rerun(String projectId, int runId, {bool failedOnly = false});
+
+  /// Moves a run stuck in the queue to GitHub-hosted runners: cancels it
+  /// (when still active) and runs it again with its runner variable
+  /// (`RUNS_ON_DEPLOY` for `deploy.yml`, else `RUNS_ON`) switched to
+  /// GitHub-hosted for that re-run only.
+  Future<AppResult<void>> rerunOnHosted(String projectId, int runId);
   Future<AppResult<void>> cancel(String projectId, int runId);
 }
 

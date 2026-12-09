@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:workpulse_core/workpulse_core.dart';
 
@@ -26,12 +27,34 @@ class GitHubActionsProvider implements CiProvider {
     required this.cache,
     required this.repoOf,
     this.hosts,
+    this.hostedAllowed,
+    RuntimeStore? journal,
     this.interval = const Duration(seconds: 30),
     this.backgroundInterval = const Duration(minutes: 2),
+    this.pickupTimeout = const Duration(seconds: 90),
+    this.pickupPoll = const Duration(seconds: 3),
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+    Future<void> Function(Duration)? delay,
+  }) : _clock = clock ?? DateTime.now,
+       _delay = delay ?? Future<void>.delayed,
+       journal = journal ?? _MemoryJournal();
 
   final DateTime Function() _clock;
+  final Future<void> Function(Duration) _delay;
+
+  /// Whether [projectId]'s overflow policy lets a job go to GitHub-hosted
+  /// runners (not `never`). Null: allowed.
+  final Future<bool> Function(String projectId)? hostedAllowed;
+
+  /// Where a runner variable switched to GitHub-hosted is noted (with its
+  /// previous value) until it has been put back, so a crash or failed
+  /// restore is repaired by the next action, or the next start.
+  final RuntimeStore journal;
+
+  /// How long a GitHub-hosted dispatch waits for GitHub to place the run's
+  /// jobs (fix their `runs-on`) before putting the variable back anyway.
+  final Duration pickupTimeout;
+  final Duration pickupPoll;
 
   final GitHubClient client;
   final ApiCache cache;
@@ -57,9 +80,15 @@ class GitHubActionsProvider implements CiProvider {
   /// A deployment's status is re-read while it is active or this recent.
   static const settleAfter = Duration(days: 1);
 
-  static const _writesLater = UnknownFailure(
-    'Deploying, re-running and cancelling from WorkPulse are coming soon (#48). Use GitHub for now.',
-  );
+  /// The deploy workflow WorkPulse dispatches (docs/pipelines/deploy-contract.md).
+  static const deployWorkflow = 'deploy.yml';
+
+  /// The repo variables `runs-on` reads (`fromJSON(vars.X || '"ubuntu-24.04"')`).
+  static const deployVariable = 'RUNS_ON_DEPLOY';
+  static const ciVariable = 'RUNS_ON';
+
+  /// A runner variable value (JSON) that sends jobs to GitHub-hosted runners.
+  static const hostedRunsOn = '"ubuntu-24.04"';
 
   final _runs = <String, _Watched<List<WorkflowRun>>>{};
   final _deploys = <String, _Watched<List<Deployment>>>{};
@@ -108,21 +137,427 @@ class GitHubActionsProvider implements CiProvider {
     return Ok(WorkflowJob.listFromJson(r.valueOrNull!));
   }
 
-  // --- Writes (#48) --------------------------------------------------------------
+  // --- Writes -------------------------------------------------------------------
+
+  @override
+  Future<AppResult<String>> defaultBranch(String projectId) async {
+    final repo = await _repo(projectId);
+    if (repo case Err(:final error)) return Err(error);
+    final info = await _info(repo.valueOrNull!);
+    if (info case Err(:final error)) return Err(error);
+    return Ok(info.valueOrNull!.defaultBranch);
+  }
+
+  @override
+  Future<AppResult<RefHead>> refHead(String projectId, String ref) async {
+    final name = ref.trim();
+    if (name.isEmpty) return const Err(NotFoundFailure('Enter a branch, tag or commit'));
+    final repo = await _repo(projectId);
+    if (repo case Err(:final error)) return Err(error);
+    final rr = repo.valueOrNull!;
+    final r = await client.get('/repos/${rr.fullName}/commits/${Uri.encodeComponent(name)}');
+    if (r case Err(:final error) when error is! NotFoundFailure && error is! UnknownFailure) {
+      return Err(error);
+    }
+    final commit = r.valueOrNull is Map<String, Object?> ? r.valueOrNull! as Map<String, Object?> : null;
+    final sha = commit?.str('sha');
+    if (commit == null || sha == null) {
+      return Err(NotFoundFailure('No branch, tag or commit "$name" in ${rr.fullName}'));
+    }
+    final message = (commit.obj('commit')?.str('message') ?? '').split('\n').first;
+    // CI is a nice-to-have: the commit shows without it.
+    var ci = CiState.none;
+    final runs = await client.get('/repos/${rr.fullName}/actions/runs?head_sha=$sha&per_page=20');
+    if (runs case Ok(value: final Map<String, Object?> v)) {
+      ci = CiState.of([
+        for (final run in v.list('workflow_runs'))
+          if (!_isDeployPath(run.str('path'))) ?_tryRun(run),
+      ]);
+    }
+    return Ok(RefHead(ref: name, sha: sha, message: message, ci: ci));
+  }
 
   @override
   Future<AppResult<void>> dispatchDeploy(
     String projectId,
     VaultEnv environment, {
     required String ref,
-  }) async => const Err(_writesLater);
+    DeployTarget runOn = DeployTarget.pool,
+  }) async {
+    const what = "Couldn't start the deploy";
+    if (runOn == DeployTarget.laptop) {
+      return const Err(UnknownFailure('Deploying from this machine is coming soon'));
+    }
+    if (environment == VaultEnv.dev) return const Err(UnknownFailure('WorkPulse never deploys dev'));
+    if (ref.trim().isEmpty) return const Err(UnknownFailure('$what: enter a branch, tag or commit'));
+    if (runOn == DeployTarget.hosted) {
+      final allowed = await _hostedAllowed(projectId);
+      if (allowed case Err(:final error)) return Err(error);
+    }
+    final repo = await _repo(projectId);
+    if (repo case Err(:final error)) return Err(error);
+    final rr = repo.valueOrNull!;
+    final info = await _info(rr);
+    if (info case Err(:final error)) return Err(_writeError(error, what, rr));
+    final (:defaultBranch, :private) = info.valueOrNull!;
+
+    Future<AppResult<int?>> dispatch() async {
+      final r = await client.post('/repos/${rr.fullName}/actions/workflows/$deployWorkflow/dispatches', {
+        // The workflow file comes from the default branch; it checks out inputs.ref.
+        'ref': defaultBranch,
+        'inputs': {'environment': environment.name, 'ref': ref.trim()},
+        'return_run_details': true,
+      });
+      return switch (r) {
+        Ok(:final value) => Ok(value is Map<String, Object?> ? value.integer('workflow_run_id') : null),
+        Err(error: NotFoundFailure()) => Err(
+          NotFoundFailure(
+            '$what: ${rr.fullName} has no .github/workflows/$deployWorkflow on $defaultBranch, '
+            "or this sign-in can't see it",
+          ),
+        ),
+        Err(:final error) => Err(_writeError(error, what, rr)),
+      };
+    }
+
+    final r = await _locked<AppResult<void>>(rr.fullName, () async {
+      final pending = await _restorePending(rr);
+      if (pending case Err(:final error)) return Err(error);
+      if (runOn == DeployTarget.pool) return (await dispatch()).map((_) {});
+      return _withHostedRunsOn(rr, private: private, variable: deployVariable, attempt: 1, write: dispatch);
+    });
+    await refresh(projectId);
+    return r;
+  }
 
   @override
-  Future<AppResult<void>> rerun(String projectId, int runId, {bool failedOnly = false}) async =>
-      const Err(_writesLater);
+  Future<AppResult<void>> rerun(String projectId, int runId, {bool failedOnly = false}) async {
+    final what = failedOnly ? "Couldn't re-run the failed jobs" : "Couldn't re-run";
+    final repo = await _repo(projectId);
+    if (repo case Err(:final error)) return Err(error);
+    final rr = repo.valueOrNull!;
+    // Under the repo's lock: a re-run during a GitHub-hosted switch would go hosted too.
+    final r = await _locked(rr.fullName, () async {
+      final pending = await _restorePending(rr);
+      if (pending case Err(:final error)) return Err<void, AppFailure>(error);
+      final r = await client.post(
+        '/repos/${rr.fullName}/actions/runs/$runId/${failedOnly ? 'rerun-failed-jobs' : 'rerun'}',
+        const {},
+      );
+      return switch (r) {
+        Ok() => const Ok<void, AppFailure>(null),
+        Err(:final error) => Err<void, AppFailure>(_writeError(error, what, rr)),
+      };
+    });
+    await refresh(projectId);
+    return r;
+  }
 
   @override
-  Future<AppResult<void>> cancel(String projectId, int runId) async => const Err(_writesLater);
+  Future<AppResult<void>> rerunOnHosted(String projectId, int runId) async {
+    const what = "Couldn't move the run to GitHub-hosted";
+    final allowed = await _hostedAllowed(projectId);
+    if (allowed case Err(:final error)) return Err(error);
+    final repo = await _repo(projectId);
+    if (repo case Err(:final error)) return Err(error);
+    final rr = repo.valueOrNull!;
+    final info = await _info(rr);
+    if (info case Err(:final error)) return Err(_writeError(error, what, rr));
+    final r = await _locked(rr.fullName, () async {
+      final pending = await _restorePending(rr);
+      if (pending case Err(:final error)) return Err<void, AppFailure>(error);
+      var run = await _getRun(rr, runId);
+      if (run case Err(:final error)) return Err<void, AppFailure>(_writeError(error, what, rr));
+      final path = run.valueOrNull!.str('path');
+      final attempt = run.valueOrNull!.integer('run_attempt') ?? 1;
+      if (run.valueOrNull!.str('status') != 'completed') {
+        final c = await client.post('/repos/${rr.fullName}/actions/runs/$runId/cancel', const {});
+        if (c case Err(:final error) when error is! ConflictFailure) {
+          return Err<void, AppFailure>(_writeError(error, what, rr));
+        }
+        // A cancelled run can be re-run only once GitHub has finished it.
+        run = await _waitFor(() => _getRun(rr, runId), (r) => r.str('status') == 'completed');
+        if (run case Err(:final error)) return Err<void, AppFailure>(_writeError(error, what, rr));
+        if (run.valueOrNull?.str('status') != 'completed') {
+          return const Err<void, AppFailure>(
+            ConflictFailure('$what: GitHub is still cancelling it. Try again in a moment.'),
+          );
+        }
+      }
+      return _withHostedRunsOn(
+        rr,
+        private: info.valueOrNull!.private,
+        variable: _isDeployPath(path) ? deployVariable : ciVariable,
+        attempt: attempt + 1,
+        write: () async {
+          final r = await client.post('/repos/${rr.fullName}/actions/runs/$runId/rerun', const {});
+          return switch (r) {
+            Ok() => Ok<int?, AppFailure>(runId),
+            Err(:final error) => Err<int?, AppFailure>(_writeError(error, what, rr)),
+          };
+        },
+      );
+    });
+    await refresh(projectId);
+    return r;
+  }
+
+  @override
+  Future<AppResult<void>> cancel(String projectId, int runId) async {
+    final repo = await _repo(projectId);
+    if (repo case Err(:final error)) return Err(error);
+    final rr = repo.valueOrNull!;
+    final r = await client.post('/repos/${rr.fullName}/actions/runs/$runId/cancel', const {});
+    await refresh(projectId);
+    return switch (r) {
+      Ok() => const Ok(null),
+      Err(error: ConflictFailure()) => const Err(ConflictFailure('The run has already finished')),
+      Err(:final error) => Err(_writeError(error, "Couldn't cancel", rr)),
+    };
+  }
+
+  // --- Runner variable switch ------------------------------------------------------
+
+  /// Runs [write] with the repo variable [variable] set to [hostedRunsOn],
+  /// then puts the previous value back once GitHub has placed the jobs of
+  /// the run [write] returns (attempt [attempt]), or after [pickupTimeout].
+  ///
+  /// Safety: the previous value is read first and noted in [journal] before
+  /// anything changes. No variable: jobs already run GitHub-hosted, so
+  /// nothing changes. A public repo's variables are never changed. The
+  /// value is put back only while it still is [hostedRunsOn] (someone else
+  /// changing it meanwhile wins), with retries; a failed restore stays in
+  /// the journal and is retried by the next action on the repo.
+  Future<AppResult<void>> _withHostedRunsOn(
+    RepoRef repo, {
+    required bool private,
+    required String variable,
+    required int attempt,
+    required Future<AppResult<int?>> Function() write,
+  }) async {
+    final path = '/repos/${repo.fullName}/actions/variables/$variable';
+    final current = await client.get(path);
+    final String old;
+    switch (current) {
+      case Err(error: NotFoundFailure()):
+        // Unset: the workflow already falls back to GitHub-hosted.
+        return (await write()).map((_) {});
+      case Err(:final error):
+        return Err(_writeError(error, "Couldn't read $variable", repo));
+      case Ok(:final value):
+        final v = value is Map<String, Object?> ? value.str('value') : null;
+        if (v == null) return Err(UnknownFailure("Couldn't read $variable: unexpected GitHub response"));
+        old = v;
+    }
+    if (old.trim() == hostedRunsOn) return (await write()).map((_) {});
+    if (!private) {
+      return Err(
+        ConflictFailure(
+          "${repo.fullName} is public: WorkPulse doesn't change its runner variables. "
+          'Run it on the host pool, or remove $variable on GitHub.',
+        ),
+      );
+    }
+    final key = _journalKey(repo, variable);
+    await journal.write(key, jsonEncode({'value': old, 'set': hostedRunsOn}));
+    final set = await client.patch(path, {'name': variable, 'value': hostedRunsOn});
+    if (set case Err(:final error)) {
+      await journal.delete(key);
+      return Err(_writeError(error, "Couldn't switch $variable to GitHub-hosted", repo));
+    }
+    AppResult<int?> result = const Err(UnknownFailure('Not started'));
+    AppResult<void> restored;
+    try {
+      result = await write();
+      if (result case Ok(value: final runId?)) {
+        await _waitFor(
+          () => client.get('/repos/${repo.fullName}/actions/runs/$runId/jobs?per_page=100'),
+          (v) => v is Map<String, Object?> && _placed(v, attempt),
+        );
+      } else if (result.isOk) {
+        // No run id (older GitHub API): give GitHub a moment to place the job.
+        await _delay(pickupPoll * 5);
+      }
+    } finally {
+      restored = await _restore(repo, variable, old);
+    }
+    if (restored case Err(:final error)) {
+      return Err(
+        UnknownFailure(
+          '${result.isOk ? 'Started on GitHub-hosted, but' : 'Nothing started, and'} '
+          "$variable couldn't be put back to $old (${error.message}). "
+          'WorkPulse tries again on your next action; or set it on GitHub.',
+        ),
+      );
+    }
+    return result.map((_) {});
+  }
+
+  /// Puts [variable] back to [old] while it still holds [hostedRunsOn].
+  Future<AppResult<void>> _restore(RepoRef repo, String variable, String old) async {
+    final path = '/repos/${repo.fullName}/actions/variables/$variable';
+    final key = _journalKey(repo, variable);
+    AppFailure last = const UnknownFailure('Not tried');
+    for (var i = 0; i < 3; i++) {
+      if (i > 0) await _delay(pickupPoll);
+      final current = await client.get(path);
+      final still = switch (current) {
+        Ok(:final value) => value is Map<String, Object?> && value.str('value')?.trim() == hostedRunsOn,
+        // Deleted meanwhile: someone else decided.
+        Err(error: NotFoundFailure()) => false,
+        Err(:final error) => (() {
+          last = error;
+          return null;
+        })(),
+      };
+      if (still == null) continue;
+      if (still) {
+        final r = await client.patch(path, {'name': variable, 'value': old});
+        if (r case Err(:final error)) {
+          last = error;
+          continue;
+        }
+      }
+      await journal.delete(key);
+      return const Ok(null);
+    }
+    return Err(last);
+  }
+
+  /// Restores variables a previous switch left at GitHub-hosted (crash,
+  /// lost network). Call under the repo's lock.
+  Future<AppResult<void>> _restorePending(RepoRef repo) async {
+    for (final variable in const [deployVariable, ciVariable]) {
+      final raw = await journal.read(_journalKey(repo, variable));
+      if (raw == null) continue;
+      final old = switch (_decode(raw)) {
+        {'value': final String v} => v,
+        _ => null,
+      };
+      if (old == null) {
+        await journal.delete(_journalKey(repo, variable));
+        continue;
+      }
+      final r = await _restore(repo, variable, old);
+      if (r case Err(:final error)) {
+        return Err(
+          UnknownFailure(
+            "$variable of ${repo.fullName} is still set to GitHub-hosted and couldn't be put back "
+            'to $old (${error.message}). Fix it on GitHub, or try again.',
+          ),
+        );
+      }
+    }
+    return const Ok(null);
+  }
+
+  final _recovered = <String>{};
+
+  /// Once per repo and session: repairs a switch a crash left behind.
+  void _recoverOnce(RepoRef repo) {
+    if (!_recovered.add(repo.fullName)) return;
+    unawaited(_locked(repo.fullName, () => _restorePending(repo)));
+  }
+
+  static String _journalKey(RepoRef repo, String variable) => 'ci.hostedSwitch.${repo.fullName}.$variable';
+
+  static Object? _decode(String raw) {
+    try {
+      return jsonDecode(raw);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// Whether GitHub has created the jobs of attempt [attempt] (their
+  /// `runs-on` labels are then fixed).
+  static bool _placed(Map<String, Object?> jobs, int attempt) => jobs
+      .list('jobs')
+      .any(
+        (j) =>
+            (j.integer('run_attempt') ?? 1) >= attempt &&
+            (j['labels'] is List) &&
+            (j['labels']! as List).isNotEmpty,
+      );
+
+  /// Polls [get] every [pickupPoll] until [done] or [pickupTimeout]; returns the last answer.
+  Future<AppResult<T>> _waitFor<T extends Object?>(
+    Future<AppResult<T>> Function() get,
+    bool Function(T value) done,
+  ) async {
+    final tries = (pickupTimeout.inMilliseconds / pickupPoll.inMilliseconds).ceil().clamp(1, 1000);
+    AppResult<T> last = const Err(UnknownFailure('Not tried'));
+    for (var i = 0; i < tries; i++) {
+      if (i > 0) await _delay(pickupPoll);
+      last = await get();
+      if (last case Ok(:final value) when done(value)) return last;
+      if (last case Err(error: RateLimitedFailure() || AuthFailure())) return last;
+    }
+    return last;
+  }
+
+  Future<AppResult<Map<String, Object?>>> _getRun(RepoRef repo, int runId) async {
+    final r = await client.get('/repos/${repo.fullName}/actions/runs/$runId');
+    return switch (r) {
+      Ok(value: final Map<String, Object?> v) => Ok(v),
+      Ok() => const Err(UnknownFailure('Unexpected GitHub response')),
+      Err(:final error) => Err(error),
+    };
+  }
+
+  Future<AppResult<void>> _hostedAllowed(String projectId) async {
+    final allowed = await hostedAllowed?.call(projectId) ?? true;
+    if (allowed) return const Ok(null);
+    return const Err(
+      ConflictFailure("This project's overflow policy is Never: its jobs don't go to GitHub-hosted runners"),
+    );
+  }
+
+  /// The repo's default branch and visibility (a conditional GET: free when unchanged).
+  Future<AppResult<({String defaultBranch, bool private})>> _info(RepoRef repo) async {
+    final r = _repoError(await client.getCached('/repos/${repo.fullName}', cache), repo);
+    return switch (r) {
+      Ok(value: final Map<String, Object?> v) => Ok((
+        defaultBranch: v.str('default_branch') ?? 'main',
+        // Unknown visibility counts as public: its variables are left alone.
+        private: v['private'] == true,
+      )),
+      Ok() => const Err(UnknownFailure('Unexpected GitHub response')),
+      Err(:final error) => Err(error),
+    };
+  }
+
+  /// A write's failure in words: [what] failed, and why.
+  AppFailure _writeError(AppFailure e, String what, RepoRef repo) => switch (e) {
+    RateLimitedFailure() || AuthFailure() || NetworkFailure() => e,
+    NotFoundFailure(:final message) when message.contains(repo.fullName) => e,
+    NotFoundFailure() => NotFoundFailure(
+      "$what: not found in ${repo.fullName}, or this sign-in can't see it",
+    ),
+    ConflictFailure(:final message) => ConflictFailure('$what: $message'),
+    UnknownFailure(:final message) when message.contains('(403)') => UnknownFailure(
+      '$what: $message. This sign-in needs write access to the repo '
+      '(a fine-grained token: Actions and Variables read and write).',
+    ),
+    _ => UnknownFailure('$what: ${e.message}'),
+  };
+
+  final _locks = <String, Future<void>>{};
+
+  /// Runs [body] after every earlier [_locked] call for [key] has finished:
+  /// writes to one repo never overlap a runner variable switch.
+  Future<T> _locked<T>(String key, Future<T> Function() body) async {
+    final previous = _locks[key];
+    final done = Completer<void>();
+    _locks[key] = done.future;
+    try {
+      if (previous != null) await previous;
+      return await body();
+    } finally {
+      done.complete();
+      if (identical(_locks[key], done.future)) _locks.remove(key)?.ignore();
+    }
+  }
 
   Future<void> dispose() async {
     for (final w in [..._runs.values, ..._deploys.values]) {
@@ -245,6 +680,7 @@ class GitHubActionsProvider implements CiProvider {
     final repo = await _repo(projectId);
     if (repo case Err(:final error)) return Err(error);
     final rr = repo.valueOrNull!;
+    _recoverOnce(rr);
     final r = _repoError(
       await client.getCached('/repos/${rr.fullName}/actions/runs?per_page=$runsPerPage', cache),
       rr,
@@ -320,6 +756,20 @@ class GitHubActionsProvider implements CiProvider {
     if (latest == null || created == null) return false;
     return !DeploymentState.parse(latest['state']).isActive && _clock().difference(created) > settleAfter;
   }
+}
+
+bool _isDeployPath(String? path) =>
+    path != null && path.split('@').first.endsWith('/${GitHubActionsProvider.deployWorkflow}');
+
+/// [GitHubActionsProvider.journal] when none is given (this session only).
+class _MemoryJournal implements RuntimeStore {
+  final _values = <String, String>{};
+  @override
+  Future<String?> read(String key) async => _values[key];
+  @override
+  Future<void> write(String key, String value) async => _values[key] = value;
+  @override
+  Future<void> delete(String key) async => _values.remove(key);
 }
 
 class _Watched<T> {

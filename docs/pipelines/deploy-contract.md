@@ -70,7 +70,30 @@ gh api repos/alfinjiji/<repo>/deployments -q '.[0] | {environment, ref, created_
 ```
 
 WorkPulse dispatches the same workflow through the API
-(`POST /repos/{owner}/{repo}/actions/workflows/deploy.yml/dispatches`).
+(`POST /repos/{owner}/{repo}/actions/workflows/deploy.yml/dispatches`), from
+the repo's default branch with `inputs.environment` and `inputs.ref`.
+
+**Run on GitHub-hosted** (Deploy dialog, or a run's *Re-run on GitHub-hosted*;
+only when the project's overflow policy isn't *Never*) switches the runner
+variable for that one run: it reads `RUNS_ON_DEPLOY` (`RUNS_ON` for CI runs),
+sets it to `"ubuntu-24.04"`, dispatches (or re-runs), waits until GitHub has
+created the run's jobs (their `runs-on` is fixed then; at most 90 s), and puts
+the old value back. Re-runs read `vars` again, so this works for re-runs too.
+Safety rules:
+
+- no variable: the repo already deploys GitHub-hosted, nothing is changed;
+- a public repo's variables are never changed;
+- the old value is saved locally before the switch; it is put back only while
+  the variable still holds `"ubuntu-24.04"` (a change made meanwhile wins), with
+  retries; a restore that still fails is retried before the next write to that
+  repo, and on the first read of the repo's runs after WorkPulse starts;
+- writes to one repo wait for a switch to finish, so a host-pool deploy never
+  goes hosted by accident.
+
+**Permissions.** The OAuth sign-in's `repo` scope covers dispatching, re-running,
+cancelling and repo variables; the `workflow` scope is only needed to change
+workflow files, which WorkPulse doesn't do. A fine-grained token needs
+*Actions: read and write* and *Variables: read and write* on the repo.
 
 ## Validating a recipe
 

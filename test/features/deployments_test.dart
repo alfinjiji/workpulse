@@ -17,9 +17,11 @@ import 'package:workpulse/core/router/routes.dart';
 import 'package:workpulse/core/settings_store.dart';
 import 'package:workpulse/core/shell/sidebar.dart';
 import 'package:workpulse/features/deployments/data/github_actions_provider.dart';
+import 'package:workpulse/features/deployments/presentation/deploy_dialog.dart';
 import 'package:workpulse/features/deployments/presentation/deployments_page.dart';
 import 'package:workpulse/features/deployments/presentation/deployments_providers.dart';
 import 'package:workpulse/features/deployments/presentation/host_thresholds.dart';
+import 'package:workpulse/features/deployments/presentation/runs_table.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../helpers/pump_app.dart';
@@ -240,10 +242,8 @@ void main() {
       await tapKey(tester, 'deploy.run.${runs[0].id}.open');
       expect(links.opened, [runs[0].htmlUrl]);
 
-      // Deploy is there but disabled until deploys land.
       final deploy = tester.widget<FilledButton>(find.byKey(const Key('deploy.deploy')));
-      expect(deploy.onPressed, isNull);
-      expect(find.byTooltip(kDeployComingSoon), findsOneWidget);
+      expect(deploy.onPressed, isNotNull);
     });
 
     testWidgets('picking a project shows its runs', (tester) async {
@@ -354,6 +354,255 @@ void main() {
       await openDeployments(tester, overrides: [pipelineProjectStoreProvider.overrideWithValue(store)]);
       expect(find.byKey(const Key('deploy.project.nestofar')), findsOneWidget);
       expect(find.byKey(const Key('deploy.project.core-be')), findsNothing);
+    });
+  });
+
+  group('Deploy dialog', () {
+    Future<void> openDialog(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('deploy.deploy')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('deploy.dialog')), findsOneWidget);
+    }
+
+    FilledButton submit(WidgetTester tester) =>
+        tester.widget<FilledButton>(find.byKey(const Key('deploy.dialog.submit')));
+
+    Future<void> typeRef(WidgetTester tester, String ref) async {
+      await tester.enterText(find.byKey(const Key('deploy.dialog.ref')), ref);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('staging from the default branch, with its head and CI; the run shows in Runs', (
+      tester,
+    ) async {
+      await openDeployments(tester);
+      await openTab(tester, DeploymentsTab.deployments);
+      await openDialog(tester);
+      expect(find.text('Deploy nestofar'), findsOneWidget);
+      expect(tester.widget<TextField>(find.byKey(const Key('deploy.dialog.ref'))).controller!.text, 'main');
+      // main's newest CI run is in progress.
+      final mainCi = Seed.runs('nestofar').firstWhere((r) => r.headBranch == 'main' && r.name != 'Deploy');
+      expect(find.text(mainCi.shortSha), findsWidgets);
+      expect(find.byKey(const Key('deploy.dialog.ci.running')), findsOneWidget);
+      expect(find.byKey(const Key('deploy.dialog.confirm')), findsNothing);
+
+      await typeRef(tester, 'fix/61-upload-retry');
+      expect(find.byKey(const Key('deploy.dialog.ci.failed')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('deploy.dialog.submit')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('deploy.dialog')), findsNothing);
+      // Back on Runs, the dispatched run on top.
+      expect(find.byKey(const Key('deploy.runs')), findsOneWidget);
+      expect(find.byKey(const Key('deploy.run.9900000')), findsOneWidget);
+      expect(find.text('fix/61-upload-retry'), findsWidgets);
+    });
+
+    testWidgets('prod is blocked until "prod" is typed', (tester) async {
+      await openDeployments(tester);
+      await openDialog(tester);
+      await tester.tap(
+        find.descendant(of: find.byKey(const Key('deploy.dialog.env')), matching: find.text('prod')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Deploy to prod'), findsOneWidget);
+      expect(find.byKey(const Key('deploy.dialog.confirm')), findsOneWidget);
+      expect(submit(tester).onPressed, isNull);
+
+      await tester.enterText(find.byKey(const Key('deploy.dialog.confirm')), 'pro');
+      await tester.pump();
+      expect(submit(tester).onPressed, isNull);
+      await tester.enterText(find.byKey(const Key('deploy.dialog.confirm')), 'prod');
+      await tester.pump();
+      expect(submit(tester).onPressed, isNotNull);
+
+      // Back to staging: no confirmation needed.
+      await tester.tap(
+        find.descendant(of: find.byKey(const Key('deploy.dialog.env')), matching: find.text('staging')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('deploy.dialog.confirm')), findsNothing);
+    });
+
+    testWidgets('environments come from the local recipe; a broken one falls back with a hint', (
+      tester,
+    ) async {
+      Finder env(String name) =>
+          find.descendant(of: find.byKey(const Key('deploy.dialog.env')), matching: find.text(name));
+      await openDeployments(
+        tester,
+        overrides: [
+          deployRecipeSourceProvider.overrideWithValue(
+            FakeDeployRecipeSource({
+              'nestofar': 'version: 1\ncommand: make deploy\nenvironments: [prod]\n',
+              'core-be': 'version: 1\ncommand: make deploy\nenvironments: [qa]\n',
+            }),
+          ),
+        ],
+      );
+      await openDialog(tester);
+      expect(env('prod'), findsOneWidget);
+      expect(env('staging'), findsNothing);
+      expect(find.byKey(const Key('deploy.dialog.recipeHint')), findsOneWidget);
+      expect(find.text('Deploy to prod'), findsOneWidget);
+      expect(find.byKey(const Key('deploy.dialog.confirm')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('dialog.close')));
+      await tester.pumpAndSettle();
+
+      // core-be's recipe doesn't parse: staging and prod, with the reason, not blocked.
+      await tapKey(tester, 'deploy.project.core-be');
+      await openDialog(tester);
+      expect(env('staging'), findsOneWidget);
+      expect(env('prod'), findsOneWidget);
+      expect(find.byKey(const Key('deploy.dialog.recipeError')), findsOneWidget);
+      expect(submit(tester).onPressed, isNotNull);
+    });
+
+    testWidgets('with Confirm prod off, prod deploys without typing', (tester) async {
+      final store = MemorySettingsStore()..values[AppSettingsController.key] = {'confirmProd': false};
+      await pumpApp(
+        tester,
+        settings: store,
+        overrides: [
+          pipelinesEnabledProvider.overrideWithValue(true),
+          runnerHostRepoProvider.overrideWithValue(FakeRunnerHostRepo(hosts: freshHosts())),
+        ],
+      );
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('nav.deployments')));
+      await tester.pumpAndSettle();
+      await openDialog(tester);
+      await tester.tap(
+        find.descendant(of: find.byKey(const Key('deploy.dialog.env')), matching: find.text('prod')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('deploy.dialog.confirm')), findsNothing);
+      expect(submit(tester).onPressed, isNotNull);
+    });
+
+    testWidgets('Run on: GitHub-hosted only when overflow is allowed; this laptop comes later', (
+      tester,
+    ) async {
+      final c = await openDeployments(tester);
+      await openDialog(tester);
+      // nestofar's overflow policy is Never.
+      expect(find.text(kHostedNotAllowed), findsOneWidget);
+      await tester.tap(find.byKey(const Key('deploy.dialog.runOn.hosted')));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip(kLaptopDeployLater), findsOneWidget);
+      await tester.tap(find.byKey(const Key('deploy.dialog.runOn.laptop')));
+      await tester.pumpAndSettle();
+      expect(submit(tester).onPressed, isNotNull, reason: 'still on the host pool');
+      await tester.tap(find.byKey(const Key('dialog.close')));
+      await tester.pumpAndSettle();
+
+      // core-be overflows after 10 minutes: GitHub-hosted can be picked.
+      await tapKey(tester, 'deploy.project.core-be');
+      await openDialog(tester);
+      expect(find.text(kHostedNotAllowed), findsNothing);
+      await tester.tap(find.byKey(const Key('deploy.dialog.runOn.hosted')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('deploy.dialog.submit')));
+      await tester.pumpAndSettle();
+      final deployments = await c.read(ciProviderProvider).watchDeployments('core-be').first;
+      expect(deployments.first.source, DeploySource.hosted);
+    });
+
+    testWidgets('an unknown ref blocks Deploy; a failed dispatch shows inline and keeps the dialog', (
+      tester,
+    ) async {
+      final c = await openDeployments(tester);
+      await openDialog(tester);
+      await typeRef(tester, 'nope');
+      expect(find.text('No branch, tag or commit "nope"'), findsOneWidget);
+      expect(submit(tester).onPressed, isNull);
+
+      (c.read(ciProviderProvider) as FakeCiProvider).failWrites = true;
+      await typeRef(tester, 'main');
+      await tester.tap(find.byKey(const Key('deploy.dialog.submit')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('deploy.dialog')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('deploy.dialog.error')),
+          matching: find.text('Network unavailable'),
+        ),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('Run actions', () {
+    testWidgets('cancel a running run, re-run a failed one (failed jobs or all)', (tester) async {
+      await openDeployments(tester);
+      final runs = Seed.runs('nestofar');
+      final running = runs.firstWhere((r) => r.status == RunStatus.inProgress);
+      final failed = runs.firstWhere((r) => r.conclusion == RunConclusion.failure);
+      final passed = runs.firstWhere((r) => r.conclusion == RunConclusion.success);
+      expect(find.byKey(Key('deploy.run.${passed.id}.rerunFailed')), findsNothing);
+      expect(find.byKey(Key('deploy.run.${passed.id}.rerun')), findsOneWidget);
+      expect(find.byKey(Key('deploy.run.${running.id}.rerun')), findsNothing);
+
+      await tapKey(tester, 'deploy.run.${running.id}.cancel');
+      expect(
+        find.descendant(of: find.byKey(Key('deploy.run.${running.id}')), matching: find.text('Cancelled')),
+        findsOneWidget,
+      );
+
+      await tapKey(tester, 'deploy.run.${failed.id}.rerunFailed');
+      expect(
+        find.descendant(of: find.byKey(Key('deploy.run.${failed.id}')), matching: find.text('Queued')),
+        findsOneWidget,
+      );
+      // Queued again: it can be cancelled, not re-run.
+      expect(find.byKey(Key('deploy.run.${failed.id}.cancel')), findsOneWidget);
+    });
+
+    testWidgets('a failed action shows its reason inline on the row', (tester) async {
+      final c = await openDeployments(tester);
+      (c.read(ciProviderProvider) as FakeCiProvider).failWrites = true;
+      final passed = Seed.runs('nestofar').firstWhere((r) => r.conclusion == RunConclusion.success);
+      await tapKey(tester, 'deploy.run.${passed.id}.rerun');
+      expect(
+        tester.widget<Text>(find.byKey(Key('deploy.run.${passed.id}.error'))).data,
+        'Network unavailable',
+      );
+    });
+
+    testWidgets('Re-run on GitHub-hosted: stuck queued runs, when overflow is allowed', (tester) async {
+      final queued = Seed.runs('nestofar').firstWhere((r) => r.status == RunStatus.queued);
+      // nestofar: overflow Never.
+      await openDeployments(tester);
+      expect(find.byKey(Key('deploy.run.${queued.id}.hosted')), findsNothing);
+    });
+
+    testWidgets('…and with overflow allowed it moves the run', (tester) async {
+      final queued = Seed.runs('nestofar').firstWhere((r) => r.status == RunStatus.queued);
+      final projects = [
+        for (final p in Seed.pipelineProjects)
+          p.projectId == 'nestofar' ? p.copyWith(overflow: const OverflowPolicy.always()) : p,
+      ];
+      await openDeployments(
+        tester,
+        overrides: [pipelineProjectStoreProvider.overrideWithValue(FakePipelineProjectStore(projects))],
+      );
+      await tapKey(tester, 'deploy.run.${queued.id}.hosted');
+      expect(find.byKey(Key('deploy.run.${queued.id}.error')), findsNothing);
+      expect(find.byKey(Key('deploy.run.${queued.id}.note')), findsOneWidget);
+    });
+
+    test('stuck means queued for a minute in a project that may overflow', () {
+      final queued = Seed.runs('nestofar').firstWhere((r) => r.status == RunStatus.queued);
+      final at = queued.createdAt;
+      expect(canMoveToHosted(queued, hostedAllowed: true, now: at.add(kStuckAfter)), isTrue);
+      expect(canMoveToHosted(queued, hostedAllowed: true, now: at), isFalse);
+      expect(canMoveToHosted(queued, hostedAllowed: false, now: at.add(kStuckAfter)), isFalse);
+      final running = Seed.runs('nestofar').firstWhere((r) => r.status == RunStatus.inProgress);
+      expect(canMoveToHosted(running, hostedAllowed: true, now: at.add(const Duration(hours: 1))), isFalse);
     });
   });
 

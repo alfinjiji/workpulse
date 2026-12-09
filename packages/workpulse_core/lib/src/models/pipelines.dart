@@ -399,6 +399,52 @@ class Deployment {
   }
 }
 
+/// Where a deploy started from WorkPulse runs (the Deploy dialog's Run on).
+enum DeployTarget {
+  /// A `wp-deploy` runner on a runner host (`RUNS_ON_DEPLOY` as configured).
+  pool,
+
+  /// A GitHub-hosted runner, for this dispatch only.
+  hosted,
+
+  /// This machine, with the repo's `.workpulse/deploy.yml` (#53).
+  laptop,
+}
+
+/// What CI says about a commit (its workflow runs other than deploys).
+enum CiState {
+  /// No runs for the commit.
+  none,
+  running,
+  passed,
+  failed;
+
+  /// The overall state of a commit's runs: failed if any failed, else
+  /// running if any is still going, else passed.
+  static CiState of(Iterable<WorkflowRun> runs) {
+    if (runs.isEmpty) return none;
+    if (runs.any((r) => r.isFailed)) return failed;
+    if (runs.any((r) => r.isActive)) return running;
+    return passed;
+  }
+}
+
+/// The commit a branch, tag or SHA points at, and its CI state.
+@immutable
+class RefHead {
+  const RefHead({required this.ref, required this.sha, required this.message, this.ci = CiState.none});
+
+  /// What the user typed.
+  final String ref;
+  final String sha;
+
+  /// The commit message's first line.
+  final String message;
+  final CiState ci;
+
+  String get shortSha => sha.length > 7 ? sha.substring(0, 7) : sha;
+}
+
 // --- Per-project pipeline settings ----------------------------------------------
 
 /// The CI system a project's pipelines run on.

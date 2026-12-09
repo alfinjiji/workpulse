@@ -58,13 +58,42 @@ class FakeCiProvider implements CiProvider {
     return Ok(Seed.jobs(run));
   }
 
+  /// Refs [refHead] doesn't know (no such branch, tag or commit).
+  final unknownRefs = <String>{'nope'};
+
+  @override
+  Future<AppResult<String>> defaultBranch(String projectId) async {
+    await Future<void>.delayed(latency);
+    return const Ok('main');
+  }
+
+  @override
+  Future<AppResult<RefHead>> refHead(String projectId, String ref) async {
+    await Future<void>.delayed(latency);
+    if (unknownRefs.contains(ref)) return Err(NotFoundFailure('No branch, tag or commit "$ref"'));
+    final runs = _runsOf(projectId).value.where((r) => r.headBranch == ref && r.name != 'Deploy');
+    final head = runs.firstOrNull;
+    return Ok(
+      RefHead(
+        ref: ref,
+        sha: head?.headSha ?? ref.hashCode.toUnsigned(32).toRadixString(16).padLeft(8, '0').padRight(40, 'b'),
+        message: head?.displayTitle ?? 'Latest commit on $ref',
+        ci: head == null ? CiState.none : CiState.of([head]),
+      ),
+    );
+  }
+
   @override
   Future<AppResult<void>> dispatchDeploy(
     String projectId,
     VaultEnv environment, {
     required String ref,
+    DeployTarget runOn = DeployTarget.pool,
   }) async {
     await Future<void>.delayed(latency);
+    if (runOn == DeployTarget.laptop) {
+      return const Err(UnknownFailure('Deploying from this machine is coming soon'));
+    }
     if (failWrites) return const Err(NetworkFailure());
     final now = DateTime.now();
     final id = _nextId++;
@@ -96,7 +125,7 @@ class FakeCiProvider implements CiProvider {
         environment: environment == VaultEnv.prod ? 'production' : environment.name,
         creator: 'alfinjiji',
         state: DeploymentState.queued,
-        source: DeploySource.runner,
+        source: runOn == DeployTarget.hosted ? DeploySource.hosted : DeploySource.runner,
         createdAt: now,
         updatedAt: now,
       ),
@@ -116,6 +145,24 @@ class FakeCiProvider implements CiProvider {
     _replace(
       projectId,
       run.copyWith(status: RunStatus.queued, conclusion: () => null, updatedAt: DateTime.now()),
+    );
+    return const Ok(null);
+  }
+
+  @override
+  Future<AppResult<void>> rerunOnHosted(String projectId, int runId) async {
+    await Future<void>.delayed(latency);
+    final run = _run(projectId, runId);
+    if (run == null) return const Err(NotFoundFailure('Run not found'));
+    if (failWrites) return const Err(NetworkFailure());
+    _replace(
+      projectId,
+      run.copyWith(
+        status: RunStatus.queued,
+        conclusion: () => null,
+        updatedAt: DateTime.now(),
+        hostName: () => null,
+      ),
     );
     return const Ok(null);
   }
