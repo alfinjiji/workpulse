@@ -117,3 +117,24 @@ final deployRecipeProvider = FutureProvider.family<AppResult<DeployRecipe?>, Str
   if (project == null) return const Ok(null);
   return ref.watch(deployRecipeSourceProvider).load(project);
 });
+
+/// Where Settings → Pipelines → deploy secrets should open (project and
+/// environment), set by the Deploy dialog's "Bind vault entry"; the section
+/// takes it once and clears it.
+class DeploySecretsFocus extends Notifier<(String, VaultEnv)?> {
+  @override
+  (String, VaultEnv)? build() => null;
+
+  void focus(String projectId, VaultEnv environment) => state = (projectId, environment);
+
+  /// The pending focus, cleared.
+  (String, VaultEnv)? take() {
+    final f = state;
+    state = null;
+    return f;
+  }
+}
+
+final deploySecretsFocusProvider = NotifierProvider<DeploySecretsFocus, (String, VaultEnv)?>(
+  DeploySecretsFocus.new,
+);

@@ -195,88 +195,115 @@ void main() {
   });
 
   group('FakeLocalDeployer', () {
-    final recipe = DeployRecipe(
-      command: './deploy.sh',
-      environments: const [VaultEnv.staging],
-      env: const ['API_KEY'],
-    );
+    final nestofar = Seed.pipelineProjects.firstWhere((p) => p.projectId == 'nestofar');
 
-    test('runs the recipe and never prints secret values', () async {
-      final deployer = FakeLocalDeployer();
-      final run = (await deployer.deploy(
-        'nestofar',
-        recipe,
-        environment: VaultEnv.staging,
-        secrets: const {'API_KEY': 'sk_live_supersecret'},
-      )).valueOrNull!;
-      final lines = await run.output.toList();
-      expect(await run.exitCode, 0);
-      expect(lines.first, r'$ ./deploy.sh');
-      expect(lines.last, 'Done.');
-      expect(lines.join('\n'), isNot(contains('sk_live_supersecret')));
+    test('plans from the recipe, bindings and vault, and runs only a ready plan', () async {
+      final vault = FakeVaultRepo();
+      final deployer = FakeLocalDeployer(vault: vault);
+      final staging = (await deployer.plan(nestofar, VaultEnv.staging, ref: 'main')).valueOrNull!;
+      expect(staging.missingBindings, ['DATABASE_URL', 'STRIPE_SECRET_KEY', 'SSH_DEPLOY_KEY']);
+      expect(staging.canStart, isFalse);
+      expect((await deployer.run(staging)).errorOrNull, isA<VaultFailure>());
+
+      final prod = (await deployer.plan(nestofar, VaultEnv.prod, ref: 'main')).valueOrNull!;
+      expect(prod.missingBindings, ['SSH_DEPLOY_KEY']);
+      expect(
+        (await deployer.plan(nestofar, VaultEnv.prod, ref: 'missing')).errorOrNull,
+        isA<NotFoundFailure>(),
+      );
     });
 
-    test('refuses other environments, missing secrets and a second deploy', () async {
-      final deployer = FakeLocalDeployer(latency: const Duration(milliseconds: 50));
-      expect(
-        (await deployer.deploy(
-          'nestofar',
-          recipe,
-          environment: VaultEnv.prod,
-          secrets: const {'API_KEY': 'x'},
-        )).errorOrNull,
-        isA<UnknownFailure>(),
+    test('runs a deploy, refuses a second one and can be cancelled', () async {
+      final deployer = FakeLocalDeployer(
+        latency: const Duration(milliseconds: 50),
+        recipes: const {'nestofar': 'version: 1\ncommand: ./deploy.sh\nenvironments: [staging]\n'},
       );
-      expect(
-        (await deployer.deploy(
-          'nestofar',
-          recipe,
-          environment: VaultEnv.staging,
-          secrets: const {},
-        )).errorOrNull,
-        isA<VaultFailure>(),
-      );
-      final first = (await deployer.deploy(
-        'nestofar',
-        recipe,
-        environment: VaultEnv.staging,
-        secrets: const {'API_KEY': 'x'},
-      )).valueOrNull!;
-      expect(
-        (await deployer.deploy(
-          'nestofar',
-          recipe,
-          environment: VaultEnv.staging,
-          secrets: const {'API_KEY': 'x'},
-        )).errorOrNull,
-        isA<ConflictFailure>(),
-      );
+      final plan = (await deployer.plan(nestofar, VaultEnv.staging, ref: 'main')).valueOrNull!;
+      expect(plan.canStart, isTrue);
+      final first = (await deployer.run(plan)).valueOrNull!;
+      expect((await deployer.run(plan)).errorOrNull, isA<ConflictFailure>());
       await first.cancel();
       expect(await first.exitCode, 130);
-      expect((await first.output.toList()).last, 'Cancelled.');
-      // Finished, so the project can deploy again.
+      final lines = await first.output.toList();
+      expect(lines, contains(r'$ ./deploy.sh'));
+      expect(lines.last, 'Cancelled.');
       await Future<void>.delayed(Duration.zero);
-      expect(
-        (await deployer.deploy(
-          'nestofar',
-          recipe,
-          environment: VaultEnv.staging,
-          secrets: const {'API_KEY': 'x'},
-        )).isOk,
-        isTrue,
-      );
+      expect((await deployer.run(plan)).isOk, isTrue);
     });
 
     test('a failing command exits non-zero', () async {
-      final deployer = FakeLocalDeployer()..exitCode = 1;
-      final run = (await deployer.deploy(
-        'nestofar',
-        recipe,
-        environment: VaultEnv.staging,
-        secrets: const {'API_KEY': 'x'},
-      )).valueOrNull!;
+      final deployer = FakeLocalDeployer(
+        recipes: const {'nestofar': 'version: 1\ncommand: ./deploy.sh\nenvironments: [staging]\n'},
+      )..exitCode = 1;
+      final plan = (await deployer.plan(nestofar, VaultEnv.staging, ref: 'main')).valueOrNull!;
+      final run = (await deployer.run(plan)).valueOrNull!;
       expect(await run.exitCode, 1);
       expect((await run.output.toList()).last, 'Failed.');
+    });
+  });
+
+  group('LocalDeployPlan', () {
+    const recipe = DeployRecipe(
+      command: 'make deploy',
+      environments: [VaultEnv.staging],
+      env: ['A_KEY', 'B_KEY'],
+    );
+    LocalDeployPlan plan({
+      VaultEnv env = VaultEnv.staging,
+      bool unlocked = true,
+      List<DeploySecretBinding>? b,
+    }) => LocalDeployPlan.of(
+      projectId: 'p',
+      repo: const RepoRef('o', 'r'),
+      localPath: '~/p',
+      environment: env,
+      ref: 'main',
+      sha: 'abc1234def',
+      recipe: recipe,
+      bindings:
+          b ??
+          const [
+            DeploySecretBinding(
+              projectId: 'p',
+              environment: VaultEnv.staging,
+              envVar: 'A_KEY',
+              vaultEntryId: 'e1',
+            ),
+            DeploySecretBinding(
+              projectId: 'p',
+              environment: VaultEnv.prod,
+              envVar: 'B_KEY',
+              vaultEntryId: 'e2',
+            ),
+            DeploySecretBinding(
+              projectId: 'q',
+              environment: VaultEnv.staging,
+              envVar: 'B_KEY',
+              vaultEntryId: 'e3',
+            ),
+          ],
+      vaultUnlocked: unlocked,
+    );
+
+    test('keeps only the environment\'s bindings and lists the missing ones', () {
+      final p = plan();
+      expect(p.bindings, {'A_KEY': 'e1'});
+      expect(p.missingBindings, ['B_KEY']);
+      expect(p.blocker, contains('B_KEY'));
+      expect(p.canStart, isFalse);
+    });
+
+    test('a locked vault blocks only a recipe that needs secrets', () {
+      final bound = [
+        for (final n in ['A_KEY', 'B_KEY'])
+          DeploySecretBinding(projectId: 'p', environment: VaultEnv.staging, envVar: n, vaultEntryId: n),
+      ];
+      expect(plan(b: bound).canStart, isTrue);
+      expect(plan(b: bound, unlocked: false).blocker, 'Unlock the vault to deploy from this machine');
+    });
+
+    test('refuses an environment the recipe does not list', () {
+      expect(() => plan(env: VaultEnv.prod), throwsFormatException);
     });
   });
 }

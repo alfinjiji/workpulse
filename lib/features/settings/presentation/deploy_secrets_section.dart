@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
@@ -29,6 +31,22 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
   final _added = <(String, VaultEnv), Set<String>>{};
   final _name = TextEditingController();
   String? _nameError;
+
+  @override
+  void initState() {
+    super.initState();
+    // Opened from the Deploy dialog's "Bind vault entry": show that project
+    // and environment, scrolled into view.
+    if (ref.read(deploySecretsFocusProvider) case (final project, final env)) {
+      _picked = project;
+      _env = env;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref.read(deploySecretsFocusProvider.notifier).take();
+        unawaited(Scrollable.ensureVisible(context, duration: const Duration(milliseconds: 200)));
+      });
+    }
+  }
 
   @override
   void dispose() {

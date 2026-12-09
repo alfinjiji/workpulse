@@ -1,6 +1,7 @@
 import 'package:meta/meta.dart';
 
 import '../pipelines/capacity.dart';
+import '../pipelines/deploy_recipe.dart' show kDeployRecipePath;
 import '../pipelines/queue.dart';
 import 'github.dart';
 import 'vault.dart';
@@ -1368,4 +1369,118 @@ class RunnerHostProbe {
       },
     );
   }
+}
+
+// --- Deploy from this machine ---------------------------------------------------
+
+/// What a deploy from this machine will do, checked before it starts
+/// (`LocalDeployer.plan`): the commit, the recipe read at that commit, and
+/// which of its variables can be filled from the vault.
+@immutable
+class LocalDeployPlan {
+  const LocalDeployPlan({
+    required this.projectId,
+    required this.repo,
+    required this.localPath,
+    required this.environment,
+    required this.ref,
+    required this.sha,
+    required this.recipe,
+    this.bindings = const {},
+    this.vaultLocked = false,
+  });
+
+  final String projectId;
+  final RepoRef repo;
+
+  /// The project's local clone (as configured, may start with `~`).
+  final String localPath;
+  final VaultEnv environment;
+
+  /// What the user asked for (branch, tag or SHA); recorded on GitHub and
+  /// passed as `DEPLOY_REF`.
+  final String ref;
+
+  /// The commit [ref] resolved to; checked out in a temporary worktree.
+  final String sha;
+
+  /// `.workpulse/deploy.yml` as of [sha].
+  final DeployRecipe recipe;
+
+  /// Variable name → vault entry id, for the names in `recipe.env` that are
+  /// bound for [environment].
+  final Map<String, String> bindings;
+
+  /// The vault is locked (only matters when the recipe needs secrets).
+  final bool vaultLocked;
+
+  /// The recipe's variables with no vault entry bound for [environment].
+  List<String> get missingBindings => [
+    for (final n in recipe.env)
+      if (!bindings.containsKey(n)) n,
+  ];
+
+  bool get needsVault => recipe.env.isNotEmpty;
+
+  /// Why the deploy can't start yet; null when it can.
+  String? get blocker {
+    final missing = missingBindings;
+    if (missing.isNotEmpty) {
+      return 'No vault entry is bound to ${missing.join(', ')} for ${environment.name} '
+          '(Settings → Pipelines → Deploy from this machine — secrets)';
+    }
+    if (needsVault && vaultLocked) return 'Unlock the vault to deploy from this machine';
+    return null;
+  }
+
+  bool get canStart => blocker == null;
+
+  String get shortSha => sha.length > 7 ? sha.substring(0, 7) : sha;
+
+  /// Builds a plan from [bindings] (any of the project's; only [environment]'s
+  /// are kept). Fails with a message when [recipe] doesn't allow
+  /// [environment].
+  static LocalDeployPlan of({
+    required String projectId,
+    required RepoRef repo,
+    required String localPath,
+    required VaultEnv environment,
+    required String ref,
+    required String sha,
+    required DeployRecipe recipe,
+    required Iterable<DeploySecretBinding> bindings,
+    required bool vaultUnlocked,
+  }) {
+    if (!recipe.allows(environment)) {
+      throw FormatException(
+        "$kDeployRecipePath at $ref doesn't allow ${environment.name} "
+        '(it lists ${recipe.environments.map((e) => e.name).join(', ')})',
+      );
+    }
+    return LocalDeployPlan(
+      projectId: projectId,
+      repo: repo,
+      localPath: localPath,
+      environment: environment,
+      ref: ref,
+      sha: sha,
+      recipe: recipe,
+      bindings: {
+        for (final b in bindings)
+          if (b.projectId == projectId && b.environment == environment && recipe.env.contains(b.envVar))
+            b.envVar: b.vaultEntryId,
+      },
+      vaultLocked: !vaultUnlocked,
+    );
+  }
+}
+
+/// How a deploy from this machine ended up (the `local_deploy_runs` table).
+enum LocalDeployStatus {
+  running,
+  success,
+  failed,
+  cancelled;
+
+  static LocalDeployStatus parse(Object? v) => values.firstWhere((s) => s.name == v, orElse: () => failed);
 }

@@ -1,0 +1,365 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:workpulse/core/db/database.dart';
+import 'package:workpulse/core/github/github_client.dart';
+import 'package:workpulse/features/deployments/data/local_deployer.dart';
+import 'package:workpulse_core/workpulse_core.dart';
+
+const secret = 's3cr3t-value';
+
+/// Runs commands as plain processes (stdout and stderr merged), standing in
+/// for the PTY, which needs the app's native library.
+class ProcessLauncher implements TerminalLauncher {
+  @override
+  Future<AppResult<TerminalSession>> hostShell({String? workingDirectory}) => throw UnimplementedError();
+
+  @override
+  Future<AppResult<TerminalSession>> containerShell(String containerId) => throw UnimplementedError();
+
+  @override
+  Future<AppResult<TerminalSession>> command(
+    String executable,
+    List<String> arguments, {
+    String? workingDirectory,
+    Map<String, String> environment = const {},
+  }) async => Ok(
+    _ProcessSession(
+      await Process.start(
+        executable,
+        arguments,
+        workingDirectory: workingDirectory,
+        environment: environment,
+      ),
+    ),
+  );
+}
+
+class _ProcessSession implements TerminalSession {
+  _ProcessSession(this._p) {
+    var open = 2;
+    void done() {
+      if (--open == 0) unawaited(_out.close());
+    }
+
+    _p.stdout.listen((b) => _out.add(Uint8List.fromList(b)), onDone: done);
+    _p.stderr.listen((b) => _out.add(Uint8List.fromList(b)), onDone: done);
+  }
+
+  final Process _p;
+  final _out = StreamController<Uint8List>();
+
+  @override
+  Stream<Uint8List> get output => _out.stream;
+
+  @override
+  Future<int> get exitCode => _p.exitCode;
+
+  @override
+  void write(Uint8List input) {}
+
+  @override
+  void resize(int cols, int rows) {}
+
+  @override
+  Future<void> close() async => _p.kill();
+}
+
+/// Records GitHub requests and answers the deployments API.
+class FakeGitHub {
+  final requests = <(String, String, Map<String, Object?>)>[];
+  var nextId = 501;
+
+  /// The sha GitHub resolves the ref to (null: the one asked for in the payload).
+  String? sha;
+
+  late final client = GitHubClient(
+    http: MockClient((req) async {
+      final body = req.body.isEmpty ? <String, Object?>{} : jsonDecode(req.body) as Map<String, Object?>;
+      requests.add((req.method, req.url.path, body));
+      if (req.url.path.endsWith('/deployments')) {
+        final payload = body['payload']! as Map<String, Object?>;
+        return http.Response(jsonEncode({'id': nextId++, 'sha': sha ?? payload['sha']}), 201);
+      }
+      return http.Response('{"state":"${body['state']}"}', 201);
+    }),
+    token: () async => 'test-token',
+  );
+
+  List<String> get states => [
+    for (final (_, path, body) in requests)
+      if (path.endsWith('/statuses')) body['state']! as String,
+  ];
+}
+
+Future<String> git(List<String> args, String dir) async {
+  final r = await Process.run('git', args, workingDirectory: dir);
+  if (r.exitCode != 0) throw StateError('git ${args.join(' ')}: ${r.stderr}');
+  return (r.stdout as String).trim();
+}
+
+void main() {
+  late Directory tmp;
+  late String clone;
+  late AppDatabase db;
+  late FakeVaultRepo vault;
+  late FakeGitHub gh;
+  late FakeDeploySecretBindingStore bindings;
+  late Directory worktrees;
+  const project = PipelineProject(projectId: 'sandbox', repo: RepoRef('o', 'sandbox'), enabled: true);
+
+  // The recipe prints its environment (the secret too: it must come out masked).
+  const recipe = r'''
+version: 1
+command: echo "env=$DEPLOY_ENV ref=$DEPLOY_REF key=$API_KEY"; exec ./step.sh
+environments: [staging]
+env: [API_KEY]
+''';
+
+  GitLocalDeployer deployer({String path = '', DateTime Function()? clock}) => GitLocalDeployer(
+    client: gh.client,
+    db: db,
+    vault: vault,
+    bindings: bindings,
+    terminals: ProcessLauncher(),
+    project: (id) async => Project(id: id, name: id, localPath: path.isEmpty ? clone : path),
+    tempRoot: worktrees,
+    clock: clock,
+  );
+
+  setUpAll(() async {
+    tmp = await Directory.systemTemp.createTemp('wp-local-deploy-');
+    final origin = '${tmp.path}/origin.git';
+    await Directory(origin).create();
+    await git(['init', '--bare', '-q', '-b', 'main'], origin);
+    final seed = '${tmp.path}/seed';
+    await Directory('$seed/.workpulse').create(recursive: true);
+    await git(['init', '-q', '-b', 'main'], seed);
+    await File('$seed/.workpulse/deploy.yml').writeAsString(recipe);
+    await File('$seed/step.sh')
+        .writeAsString('#!/bin/bash\necho "step in \$(basename "\$PWD" | cut -c1-17)"\n');
+    await Process.run('chmod', ['+x', '$seed/step.sh']);
+    for (final c in [
+      ['add', '.'],
+      ['-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-qm', 'recipe'],
+      ['remote', 'add', 'origin', origin],
+      ['push', '-q', 'origin', 'main'],
+    ]) {
+      await git(c, seed);
+    }
+    clone = '${tmp.path}/clone';
+    await Process.run('git', ['clone', '-q', origin, clone]);
+  });
+  tearDownAll(() => tmp.delete(recursive: true));
+
+  setUp(() async {
+    db = AppDatabase(NativeDatabase.memory());
+    vault = FakeVaultRepo();
+    await vault.unlock('correct horse');
+    final entry = (await vault.add(
+      'sandbox',
+      const NewSecret(env: VaultEnv.staging, label: 'API key', kind: SecretKind.apiKey, secret: secret),
+    )).valueOrNull!;
+    bindings = FakeDeploySecretBindingStore([
+      DeploySecretBinding(
+        projectId: 'sandbox',
+        environment: VaultEnv.staging,
+        envVar: 'API_KEY',
+        vaultEntryId: entry.id,
+      ),
+    ]);
+    gh = FakeGitHub();
+    worktrees = await tmp.createTemp('wt-');
+  });
+  tearDown(() => db.close());
+
+  Future<List<LocalDeployRunRow>> rows() => db.select(db.localDeployRuns).get();
+
+  test('plans from the recipe at the ref, not the working copy', () async {
+    // An uncommitted edit in the clone doesn't count.
+    final file = File('$clone/.workpulse/deploy.yml');
+    await file.writeAsString('version: 1\ncommand: rm -rf /\nenvironments: [prod]\n');
+    addTearDown(() => git(['checkout', '--', '.'], clone));
+    final plan = (await deployer().plan(project, VaultEnv.staging, ref: 'main')).valueOrNull!;
+    expect(plan.sha, await git(['rev-parse', 'origin/main'], clone));
+    expect(plan.recipe.environments, [VaultEnv.staging]);
+    expect(plan.bindings.keys, ['API_KEY']);
+    expect(plan.canStart, isTrue);
+
+    expect(
+      (await deployer().plan(project, VaultEnv.prod, ref: 'main')).errorOrNull?.message,
+      contains("doesn't allow prod"),
+    );
+    expect(
+      (await deployer().plan(project, VaultEnv.staging, ref: 'nope')).errorOrNull,
+      isA<NotFoundFailure>(),
+    );
+    expect((await deployer().plan(project, VaultEnv.staging, ref: '--upload-pack=x')).isErr, isTrue);
+    expect(
+      (await deployer(path: '${tmp.path}/missing').plan(project, VaultEnv.staging, ref: 'main')).errorOrNull,
+      isA<NotFoundFailure>(),
+    );
+  });
+
+  test('a missing binding or a locked vault blocks the start with a clear message', () async {
+    final bound = bindings;
+    bindings = FakeDeploySecretBindingStore(const []);
+    final unbound = (await deployer().plan(project, VaultEnv.staging, ref: 'main')).valueOrNull!;
+    expect(unbound.missingBindings, ['API_KEY']);
+    final f = (await deployer().run(unbound)).errorOrNull;
+    expect(f, isA<VaultFailure>());
+    expect(f!.message, contains('No vault entry is bound to API_KEY for staging'));
+
+    bindings = bound;
+    vault.lock();
+    final locked = (await deployer().plan(project, VaultEnv.staging, ref: 'main')).valueOrNull!;
+    expect(locked.blocker, 'Unlock the vault to deploy from this machine');
+    expect((await deployer().run(locked)).errorOrNull, isA<VaultFailure>());
+    expect(gh.requests, isEmpty, reason: 'nothing recorded on GitHub');
+    expect(await rows(), isEmpty);
+  });
+
+  test('success: recorded on GitHub, secrets injected but masked, worktree removed', () async {
+    final d = deployer();
+    final plan = (await d.plan(project, VaultEnv.staging, ref: 'main')).valueOrNull!;
+    final run = (await d.run(plan)).valueOrNull!;
+    expect((await d.run(plan)).errorOrNull, isA<ConflictFailure>(), reason: 'one at a time');
+    final lines = await run.output.toList();
+    expect(await run.exitCode, 0);
+
+    final out = lines.join('\n');
+    expect(out, contains('env=staging ref=main key=***'));
+    expect(out, contains('step in workpulse-deploy-'), reason: 'runs from the worktree root');
+    expect(out, isNot(contains(secret)));
+    expect(lines.last, 'Deploy succeeded.');
+
+    final (method, path, body) = gh.requests.first;
+    expect((method, path), ('POST', '/repos/o/sandbox/deployments'));
+    expect(body['environment'], 'staging');
+    expect(body['ref'], 'main');
+    expect(body['auto_merge'], false);
+    expect(body['required_contexts'], isEmpty);
+    expect((body['payload']! as Map)['source'], 'workpulse-local');
+    expect(gh.requests.map((r) => r.$2), everyElement(startsWith('/repos/o/sandbox/deployments')));
+    expect(gh.states, ['in_progress', 'success']);
+    expect(jsonEncode([for (final r in gh.requests) r.$3]), isNot(contains(secret)));
+
+    final row = (await rows()).single;
+    expect(row.status, 'success');
+    expect(row.exitCode, 0);
+    expect(row.githubDeploymentId, 501);
+    expect(row.sha, plan.sha);
+    expect(row.finishedAt, isNotNull);
+    expect(row.toString(), isNot(contains(secret)));
+    expect(Directory(row.worktreePath!).existsSync(), isFalse);
+    expect(await git(['worktree', 'list'], clone), isNot(contains('workpulse-deploy-')));
+    // Done, so the project can deploy again.
+    expect((await d.run(plan)).isOk, isTrue);
+  });
+
+  test('failure: a non-zero exit sets the failure status', () async {
+    await File('$clone/step.sh').writeAsString('#!/bin/bash\necho "token=$secret"\nexit 7\n');
+    await git(['-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-qam', 'fail'], clone);
+    await git(['push', '-q', 'origin', 'HEAD:wp-fail'], clone);
+    addTearDown(() => git(['reset', '-q', '--hard', 'origin/main'], clone));
+    final d = deployer();
+    final plan = (await d.plan(project, VaultEnv.staging, ref: 'wp-fail')).valueOrNull!;
+    final run = (await d.run(plan)).valueOrNull!;
+    final lines = await run.output.toList();
+    expect(await run.exitCode, 7);
+    expect(lines, contains('token=***'));
+    expect(lines.last, 'Deploy failed (exit code 7).');
+    expect(gh.states, ['in_progress', 'failure']);
+    final row = (await rows()).single;
+    expect((row.status, row.exitCode, row.ref), ('failed', 7, 'wp-fail'));
+    expect(Directory(row.worktreePath!).existsSync(), isFalse);
+  });
+
+  test('cancel stops the command and records a failure', () async {
+    await File('$clone/step.sh').writeAsString('#!/bin/bash\necho started\nexec sleep 30\n');
+    await git(['-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-qam', 'slow'], clone);
+    await git(['push', '-q', 'origin', 'HEAD:wp-slow'], clone);
+    addTearDown(() => git(['reset', '-q', '--hard', 'origin/main'], clone));
+    final d = deployer();
+    final plan = (await d.plan(project, VaultEnv.staging, ref: 'wp-slow')).valueOrNull!;
+    final run = (await d.run(plan)).valueOrNull!;
+    final lines = <String>[];
+    final started = Completer<void>();
+    run.output.listen((l) {
+      lines.add(l);
+      if (l == 'started' && !started.isCompleted) started.complete();
+    });
+    await started.future;
+    await run.cancel();
+    expect(await run.exitCode, isNot(0));
+    expect(lines.last, 'Deploy cancelled.');
+    expect(gh.states.last, 'failure');
+    expect((await rows()).single.status, 'cancelled');
+  });
+
+  test('startup marks deploys left running as failed, on GitHub too, and keeps 100 per project', () async {
+    final t0 = DateTime.utc(2026, 12, 1);
+    final wt = await worktrees.createTemp('workpulse-deploy-stale');
+    await db
+        .into(db.localDeployRuns)
+        .insert(
+          LocalDeployRunsCompanion.insert(
+            id: 'stale',
+            projectId: 'sandbox',
+            repo: 'o/sandbox',
+            environment: 'staging',
+            ref: 'main',
+            sha: 'abc',
+            githubDeploymentId: const Value(77),
+            status: 'running',
+            worktreePath: Value(wt.path),
+            startedAt: t0.add(const Duration(days: 1)),
+          ),
+        );
+    for (var i = 0; i < 105; i++) {
+      await db
+          .into(db.localDeployRuns)
+          .insert(
+            LocalDeployRunsCompanion.insert(
+              id: 'old$i',
+              projectId: 'sandbox',
+              repo: 'o/sandbox',
+              environment: 'staging',
+              ref: 'main',
+              sha: 'abc',
+              status: 'success',
+              startedAt: t0.add(Duration(minutes: i)),
+            ),
+          );
+    }
+    final recorded = <String>[];
+    await GitLocalDeployer(
+      client: gh.client,
+      db: db,
+      vault: vault,
+      bindings: bindings,
+      terminals: ProcessLauncher(),
+      project: (id) async => Project(id: id, name: id, localPath: clone),
+      tempRoot: worktrees,
+      onRecorded: recorded.add,
+    ).recover();
+
+    final all = await rows();
+    final stale = all.firstWhere((r) => r.id == 'stale');
+    expect(stale.status, 'failed');
+    expect(stale.finishedAt, isNotNull);
+    expect(gh.requests.single.$2, '/repos/o/sandbox/deployments/77/statuses');
+    expect(gh.requests.single.$3['state'], 'failure');
+    expect(recorded, ['sandbox']);
+    expect(wt.existsSync(), isFalse);
+    expect(all, hasLength(kKeepLocalDeployRuns));
+    expect(all.any((r) => r.id == 'old0'), isFalse, reason: 'oldest dropped');
+  });
+}

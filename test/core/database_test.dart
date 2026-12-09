@@ -82,6 +82,7 @@ void main() {
       await v7.customStatement('DROP TABLE pipeline_projects');
       await v7.customStatement('DROP TABLE deploy_secret_bindings');
       await v7.customStatement('ALTER TABLE api_cache_entries DROP COLUMN etag');
+      await v7.customStatement('DROP TABLE local_deploy_runs');
       await v7.customStatement('PRAGMA user_version = 7');
       await v7.close();
 
@@ -150,6 +151,7 @@ void main() {
         "INSERT INTO api_cache_entries (key, json, fetched_at) VALUES ('board:p', '{\"a\":1}', 0)",
       );
       await v8.customStatement('DROP TABLE deploy_secret_bindings');
+      await v8.customStatement('DROP TABLE local_deploy_runs');
       await v8.customStatement('PRAGMA user_version = 8');
       await v8.close();
 
@@ -184,6 +186,7 @@ void main() {
       await v9.setSetting('theme', 'dark');
       await DbPipelineProjectStore(v9).save(Seed.pipelineProjects.first);
       await v9.customStatement('DROP TABLE deploy_secret_bindings');
+      await v9.customStatement('DROP TABLE local_deploy_runs');
       await v9.customStatement('PRAGMA user_version = 9');
       await v9.close();
 
@@ -247,6 +250,7 @@ void main() {
       await DbDeploySecretBindingStore(v10).bind(Seed.deploySecretBindings.first);
       await v10.customStatement('DROP TABLE project_host_pins');
       await v10.customStatement('DROP TABLE runner_hosts');
+      await v10.customStatement('DROP TABLE local_deploy_runs');
       await v10.customStatement('PRAGMA user_version = 10');
       await v10.close();
 
@@ -256,7 +260,6 @@ void main() {
       expect(await DbDeploySecretBindingStore(db).watch('nestofar').first, [Seed.deploySecretBindings.first]);
       final version = await db.customSelect('PRAGMA user_version').getSingle();
       expect(version.data.values.single, db.schemaVersion);
-      expect(db.schemaVersion, 11);
 
       final cols = await db.customSelect('PRAGMA table_info(runner_hosts)').get();
       expect(cols.map((c) => c.data['name']), [
@@ -305,6 +308,69 @@ void main() {
             .insert(RunnerHostsCompanion.insert(id: 'h2', name: 'X', serverId: 'srv', createdAt: at)),
         throwsA(isA<SqliteException>()),
       );
+    });
+  });
+
+  group('local_deploy_runs', () {
+    test('a v11 database gains the table and its index on upgrade and keeps its data', () async {
+      final dir = await Directory.systemTemp.createTemp('wp-db-');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/workpulse.sqlite');
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      addTearDown(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = false);
+
+      // Build what a v11 install has on disk: everything but local_deploy_runs.
+      final v11 = AppDatabase(NativeDatabase(file));
+      await v11.setSetting('theme', 'dark');
+      await DbDeploySecretBindingStore(v11).bind(Seed.deploySecretBindings.first);
+      await v11.customStatement('DROP TABLE local_deploy_runs');
+      await v11.customStatement('PRAGMA user_version = 11');
+      await v11.close();
+
+      final db = AppDatabase(NativeDatabase(file));
+      addTearDown(db.close);
+      expect(await db.getSetting('theme'), 'dark');
+      expect(await DbDeploySecretBindingStore(db).watch('nestofar').first, [Seed.deploySecretBindings.first]);
+      final version = await db.customSelect('PRAGMA user_version').getSingle();
+      expect(version.data.values.single, db.schemaVersion);
+      final index = await db
+          .customSelect(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'local_deploy_runs'",
+          )
+          .get();
+      expect(index.map((r) => r.data['name']), contains('local_deploy_runs_project_started'));
+
+      await db
+          .into(db.localDeployRuns)
+          .insert(
+            LocalDeployRunsCompanion.insert(
+              id: 'r1',
+              projectId: 'nestofar',
+              repo: 'alfinjiji/nestofar',
+              environment: 'staging',
+              ref: 'main',
+              sha: 'abc',
+              status: 'running',
+              startedAt: DateTime.utc(2026, 12),
+            ),
+          );
+      expect((await db.select(db.localDeployRuns).get()).single.status, 'running');
+      // No column for secret values.
+      final cols = await db.customSelect('PRAGMA table_info(local_deploy_runs)').get();
+      expect(cols.map((c) => c.data['name']), [
+        'id',
+        'project_id',
+        'repo',
+        'environment',
+        'ref',
+        'sha',
+        'github_deployment_id',
+        'status',
+        'exit_code',
+        'worktree_path',
+        'started_at',
+        'finished_at',
+      ]);
     });
   });
 }

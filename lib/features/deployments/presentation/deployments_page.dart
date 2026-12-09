@@ -150,15 +150,25 @@ class _Header extends ConsumerWidget {
   }
 }
 
-/// Opens the Deploy dialog for [project]; after a dispatch, shows its runs.
+/// Opens the Deploy dialog for [project]; after a dispatch, shows its runs;
+/// after a deploy from this machine, its terminal.
 Future<void> _openDeploy(BuildContext context, WidgetRef ref, PipelineProject project) async {
   final name = (ref.read(projectsProvider).value ?? const <Project>[])
       .where((p) => p.id == project.projectId)
       .firstOrNull
       ?.name;
   final tab = ref.read(deploymentsTabProvider.notifier);
-  final dispatched = await showDeployDialog(context, project, projectName: name);
-  if (dispatched) tab.select(DeploymentsTab.runs);
+  final router = GoRouter.maybeOf(context);
+  switch (await showDeployDialog(context, project, projectName: name)) {
+    case null:
+      break;
+    // Shown in a Terminal tab; recorded on the Deployments tab.
+    case DeployTarget.laptop:
+      tab.select(DeploymentsTab.deployments);
+      router?.go(AppRoute.terminal.path);
+    case DeployTarget.pool || DeployTarget.hosted:
+      tab.select(DeploymentsTab.runs);
+  }
 }
 
 class _NoProjects extends StatelessWidget {
