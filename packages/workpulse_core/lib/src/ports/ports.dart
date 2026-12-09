@@ -11,6 +11,7 @@ import '../models/release.dart';
 import '../models/servers.dart';
 import '../models/system.dart';
 import '../models/vault.dart';
+import '../pipelines/pipeline_settings.dart';
 import '../sync/board_sync.dart';
 import '../sync/outbox.dart';
 import '../update/release_assets.dart';
@@ -383,6 +384,32 @@ abstract interface class RunnerHostRepo {
   /// Disable: drained on the host, and WorkPulse stops reading it until it
   /// is enabled again (which lifts the drain unless Drain was on).
   Future<AppResult<void>> setEnabled(String hostId, bool enabled);
+
+  /// Saves the host's settings (Settings → Pipelines, #60): [settings],
+  /// the runner classes it serves, enabled and drain; then writes its
+  /// config.json like [pushConfig]. Ok(version) once written; Ok(null) when
+  /// the host can't be reached: the push is pending and happens the next
+  /// time WorkPulse reaches the host. Nothing is stored when the config
+  /// would be refused (public repo, runner name too long).
+  Future<AppResult<int?>> saveSettings(
+    String hostId, {
+    required HostSettings settings,
+    required List<String> labels,
+    required bool enabled,
+    required bool draining,
+  });
+
+  /// [pushConfig] after a project or queue change, with the same pending
+  /// rule as [saveSettings]: Ok(null) when the host can't be reached.
+  Future<AppResult<int?>> applyConfig(String hostId);
+}
+
+/// The queue policy every runner host shares (Settings → Pipelines → Queue
+/// policy, `Settings` key `pipelines.queue`).
+abstract interface class PipelineQueueStore {
+  /// Null until the user saved one (hosts keep their own until then).
+  Stream<PipelineQueueSettings?> watch();
+  Future<AppResult<void>> save(PipelineQueueSettings settings);
 }
 
 /// Each project's pipeline settings (where its jobs run).

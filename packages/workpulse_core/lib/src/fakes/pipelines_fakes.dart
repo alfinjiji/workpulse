@@ -5,6 +5,7 @@ import '../models/pipelines.dart';
 import '../models/project.dart';
 import '../pipelines/deploy_recipe.dart';
 import '../pipelines/host_manage.dart';
+import '../pipelines/pipeline_settings.dart';
 import '../models/vault.dart';
 import '../ports/ports.dart';
 import '../result.dart';
@@ -217,6 +218,8 @@ class FakeRunnerHostRepo implements RunnerHostRepo {
           _ => h,
         },
     ];
+    // Settings saved while a host was unreachable go out once it answers.
+    _hosts.value = [for (final h in _hosts.value) h.configPushPending && _reachable(h) ? _applied(h) : h];
     return const Ok(null);
   }
 
@@ -360,6 +363,46 @@ class FakeRunnerHostRepo implements RunnerHostRepo {
     return r.map((_) {});
   }
 
+  /// A host the fake can "reach": no read error and not offline.
+  static bool _reachable(RunnerHost h) => h.readError == null && !h.offline;
+
+  /// A new configVersion that the agent applies at once; pending when unreachable.
+  RunnerHost _applied(RunnerHost h) {
+    if (!_reachable(h)) return h.copyWith(configPushPending: true);
+    final v = (h.configVersion ?? h.status?.appliedConfigVersion ?? 0) + 1;
+    return h.copyWith(
+      configVersion: v,
+      configPushPending: false,
+      configPushError: () => null,
+      status: switch (h.status) {
+        final s? => HostStatus.fromJson({..._statusJson(s), 'appliedConfigVersion': v}),
+        null => null,
+      },
+    );
+  }
+
+  @override
+  Future<AppResult<int?>> saveSettings(
+    String hostId, {
+    required HostSettings settings,
+    required List<String> labels,
+    required bool enabled,
+    required bool draining,
+  }) async {
+    final r = await _act(
+      hostId,
+      'settings',
+      (h) => _applied(_drained(h.copyWith(settings: settings, labels: labels, enabled: enabled), draining)),
+    );
+    return r.map((h) => h.configPushPending ? null : h.configVersion);
+  }
+
+  @override
+  Future<AppResult<int?>> applyConfig(String hostId) async {
+    final r = await _act(hostId, 'apply', _applied);
+    return r.map((h) => h.configPushPending ? null : h.configVersion);
+  }
+
   @override
   Future<AppResult<void>> setEnabled(String hostId, bool enabled) async {
     final r = await _act(
@@ -368,6 +411,26 @@ class FakeRunnerHostRepo implements RunnerHostRepo {
       (h) => _drained(h.copyWith(enabled: enabled), h.draining),
     );
     return r.map((_) {});
+  }
+}
+
+/// In-memory [PipelineQueueStore]; null (never saved) unless given.
+class FakePipelineQueueStore implements PipelineQueueStore {
+  FakePipelineQueueStore([PipelineQueueSettings? initial]) : _value = ValueStream(initial);
+  final ValueStream<PipelineQueueSettings?> _value;
+
+  PipelineQueueSettings? get value => _value.value;
+
+  @override
+  Stream<PipelineQueueSettings?> watch() => _value.stream;
+
+  @override
+  Future<AppResult<void>> save(PipelineQueueSettings settings) async {
+    if (validateQueueSettings(settings) case final e when e.isNotEmpty) {
+      return Err(UnknownFailure(e.values.first));
+    }
+    _value.value = settings;
+    return const Ok(null);
   }
 }
 

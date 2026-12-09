@@ -8,10 +8,13 @@ import '../../../core/widgets/settings_row.dart';
 import '../../deployments/presentation/add_host_dialog.dart';
 import '../../deployments/presentation/deployments_providers.dart';
 import '../../deployments/presentation/host_actions.dart' show removeHost;
+import 'host_settings_dialog.dart';
+import 'pipeline_settings_widgets.dart';
 
 /// Settings → Pipelines → Hosts: the machines WorkPulse reads runner status
-/// from (over SSH, through a server profile). Add (with a probe) and remove;
-/// their live status is on Deployments → Hosts.
+/// from (over SSH, through a server profile). Add (with a probe), edit their
+/// settings (pushed as config.json, with the applied version shown) and
+/// remove; their live status is on Deployments → Hosts.
 class RunnerHostsSection extends ConsumerWidget {
   const RunnerHostsSection({super.key});
 
@@ -55,14 +58,29 @@ class RunnerHostsSection extends ConsumerWidget {
                 final s => 'last seen ${formatRelative(s.lastSeen, now: now)}',
               },
             ].join(' · '),
-            trailing: h.isLocal
-                ? const SizedBox.shrink()
-                : IconButton(
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ConfigStatusPill(h, key: Key('settings.host.${h.id}.config')),
+                const SizedBox(width: 8),
+                IconButton(
+                  key: Key('settings.host.${h.id}.edit'),
+                  tooltip: 'Edit ${h.name} settings',
+                  icon: const Icon(Icons.tune, size: 18, color: AppColors.textMuted),
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => HostSettingsDialog(host: h),
+                  ),
+                ),
+                if (!h.isLocal)
+                  IconButton(
                     key: Key('settings.host.${h.id}.remove'),
                     tooltip: 'Remove ${h.name}',
                     icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.textMuted),
                     onPressed: () => removeHost(context, ref, h),
                   ),
+              ],
+            ),
           ),
       ],
     );

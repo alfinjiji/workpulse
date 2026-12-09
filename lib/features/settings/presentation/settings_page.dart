@@ -25,6 +25,8 @@ import '../../projects/presentation/project_dialogs.dart';
 import '../../servers/presentation/add_server_dialog.dart';
 import '../../servers/presentation/server_menu.dart';
 import 'deploy_secrets_section.dart';
+import 'project_pipeline_dialog.dart';
+import 'queue_policy_section.dart';
 import 'runner_hosts_section.dart';
 
 enum SettingsTab {
@@ -646,9 +648,9 @@ class _Docker extends ConsumerWidget {
   }
 }
 
-/// Which linked repos use pipelines (only on/off here; where jobs run, the
-/// queue and overflow are edited elsewhere), and the vault bindings for
-/// deploying them from this machine.
+/// Which linked repos use pipelines (each with an editor for where its jobs
+/// run, max parallel and overflow), the runner hosts, the shared queue
+/// policy, and the vault bindings for deploying from this machine.
 class _Pipelines extends ConsumerWidget {
   const _Pipelines();
 
@@ -690,17 +692,34 @@ class _Pipelines extends ConsumerWidget {
                   subtitle: p.isPublic
                       ? '${p.repo!.fullName} · Public repository: self-hosted runners never serve public repos'
                       : p.repo!.fullName,
-                  trailing: SettingsSwitch(
-                    label: 'Pipelines for ${p.label}',
-                    value: on,
-                    // A public repo can only be turned off (if it was on before).
-                    onChanged: p.isPublic && !on ? null : (v) => toggle(p, v),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (on)
+                        IconButton(
+                          key: Key('settings.pipeline.${p.id}.edit'),
+                          tooltip: 'Edit ${p.label} pipelines',
+                          icon: const Icon(Icons.tune, size: 18, color: AppColors.textMuted),
+                          onPressed: () => showDialog<void>(
+                            context: context,
+                            builder: (_) => ProjectPipelineDialog(project: p, settings: settings[p.id]!),
+                          ),
+                        ),
+                      SettingsSwitch(
+                        label: 'Pipelines for ${p.label}',
+                        value: on,
+                        // A public repo can only be turned off (if it was on before).
+                        onChanged: p.isPublic && !on ? null : (v) => toggle(p, v),
+                      ),
+                    ],
                   ),
                 ),
           ],
         ),
         const SizedBox(height: 18),
         const RunnerHostsSection(),
+        const SizedBox(height: 18),
+        const QueuePolicySection(),
         const SizedBox(height: 18),
         const DeploySecretsSection(),
       ],

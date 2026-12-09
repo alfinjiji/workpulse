@@ -8,7 +8,11 @@ void main() {
       for (final p in Seed.pipelineProjects) {
         expect(Seed.projectById(p.projectId), isNotNull, reason: p.projectId);
       }
-      expect(Seed.pipelineProjects.map((p) => p.hostMode).toSet(), HostMode.values.toSet());
+      expect(Seed.pipelineProjects.map((p) => p.hostMode).toSet(), {
+        HostMode.pool,
+        HostMode.pinned,
+        HostMode.hostedOnly,
+      });
     });
 
     test('runs cover every run status', () {
