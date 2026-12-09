@@ -3,7 +3,8 @@ import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/theme/app_theme.dart';
 
-/// Red confirmation before a production shell opens. Pops `true` to connect.
+/// Red confirmation before a production shell opens (or anything else runs
+/// on a prod server: pass [title] and [confirmLabel]). Pops `true` to go on.
 class ProdConfirmDialog extends StatelessWidget {
   const ProdConfirmDialog({
     super.key,
@@ -11,7 +12,15 @@ class ProdConfirmDialog extends StatelessWidget {
     required this.projectName,
     this.logPath,
     this.readOnlyReminder = true,
+    this.title,
+    this.confirmLabel = 'Connect to prod',
+    this.showSessionLog = true,
   });
+
+  /// Defaults to "Open a shell on `project` `server`?".
+  final String? title;
+  final String confirmLabel;
+  final bool showSessionLog;
 
   final ServerProfile server;
   final String projectName;
@@ -79,7 +88,7 @@ class ProdConfirmDialog extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 18, 24, 8),
                 child: Text(
-                  'Open a shell on $projectName ${server.name}?',
+                  title ?? 'Open a shell on $projectName ${server.name}?',
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                 ),
               ),
@@ -97,7 +106,7 @@ class ProdConfirmDialog extends StatelessWidget {
                       pinned ? 'pinned · must match to connect' : 'not pinned: connection will be refused',
                       color: pinned ? AppColors.successText : AppColors.dangerText,
                     ),
-                    row('Session log', logPath ?? 'off'),
+                    if (showSessionLog) row('Session log', logPath ?? 'off'),
                     if (readOnlyReminder)
                       row(
                         'Reminder',
@@ -124,7 +133,7 @@ class ProdConfirmDialog extends StatelessWidget {
                         foregroundColor: Colors.white,
                       ),
                       onPressed: () => Navigator.of(context).pop(true),
-                      child: const Text('Connect to prod'),
+                      child: Text(confirmLabel),
                     ),
                   ],
                 ),

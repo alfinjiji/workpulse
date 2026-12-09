@@ -33,8 +33,8 @@ class HostsTab extends ConsumerWidget {
           icon: Icons.dns_outlined,
           title: 'No runner hosts yet',
           text:
-              'Set up wp-agent on a machine (see infra/runners) and it shows here with its slots, '
-              'load and queue.',
+              'Add a machine in Settings → Pipelines → Hosts (from one of your server profiles) and it '
+              'shows here with its slots, load and queue.',
         );
       }
       final now = DateTime.now();
@@ -96,6 +96,9 @@ class HostCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = host.status;
+    final probe = host.probe;
+    final cpus = s != null && s.capability.cpus > 0 ? s.capability.cpus : probe?.cpus ?? 0;
+    final memoryMb = s != null && s.capability.memoryMb > 0 ? s.capability.memoryMb : probe?.memoryMb ?? 0;
     final health = host.health(now);
     final (healthLabel, healthColor) = switch (health) {
       HostHealth.online => ('Online', AppColors.success),
@@ -146,8 +149,8 @@ class HostCard extends StatelessWidget {
           Text(
             [
               if (s?.agentVersion case final v?) 'agent $v' else 'agent version unknown',
-              if (s != null && s.capability.cpus > 0) '${s.capability.cpus} CPUs',
-              if (s != null && s.capability.memoryMb > 0) '${(s.capability.memoryMb / 1024).round()} GB RAM',
+              if (cpus > 0) '$cpus CPUs',
+              if (memoryMb > 0) '${(memoryMb / 1024).round()} GB RAM',
               'last seen $lastSeen',
             ].join(' · '),
             key: Key('deploy.host.${host.id}.meta'),
@@ -161,7 +164,7 @@ class HostCard extends StatelessWidget {
               text: [
                 s == null
                     ? 'No status read yet.'
-                    : 'No status since $lastSeen: the agent is down or the machine is off.',
+                    : 'No status since $lastSeen: the agent is down or the machine is off or unreachable.',
                 ?host.readError,
               ].join('\n'),
             )

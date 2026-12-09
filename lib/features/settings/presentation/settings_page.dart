@@ -25,6 +25,7 @@ import '../../projects/presentation/project_dialogs.dart';
 import '../../servers/presentation/add_server_dialog.dart';
 import '../../servers/presentation/server_menu.dart';
 import 'deploy_secrets_section.dart';
+import 'runner_hosts_section.dart';
 
 enum SettingsTab {
   accounts('Accounts & projects'),
@@ -698,6 +699,8 @@ class _Pipelines extends ConsumerWidget {
                 ),
           ],
         ),
+        const SizedBox(height: 18),
+        const RunnerHostsSection(),
         const SizedBox(height: 18),
         const DeploySecretsSection(),
       ],

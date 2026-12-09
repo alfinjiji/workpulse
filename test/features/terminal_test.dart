@@ -246,6 +246,13 @@ class _DroppingConnector implements SshConnector {
   }
 
   @override
+  Future<AppResult<SshExecResult>> exec(
+    ServerProfile server,
+    String command, {
+    Duration timeout = const Duration(seconds: 20),
+  }) async => const Err(SshFailure('not used'));
+
+  @override
   Future<AppResult<HostKey>> probe(String host, int port) async =>
       const Ok(HostKey(type: 'ssh-ed25519', fingerprint: 'SHA256:x'));
 

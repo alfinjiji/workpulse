@@ -203,4 +203,4 @@ jobs:
       - name: Connect for real
         env:
           WORKPULSE_SSH_IT: '1'
-        run: flutter test test/integration/ssh_connect_test.dart
+        run: flutter test test/integration/ssh_connect_test.dart test/integration/runner_host_ssh_test.dart

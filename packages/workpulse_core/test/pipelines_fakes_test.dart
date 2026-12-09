@@ -145,6 +145,32 @@ void main() {
       expect(hosts.firstWhere((h) => h.id == 'home').isOnline(DateTime.now()), isTrue);
       expect(hosts.firstWhere((h) => h.id == 'office').isOnline(DateTime.now()), isFalse);
     });
+
+    test('probe, add (one host per server) and remove', () async {
+      final repo = FakeRunnerHostRepo(hosts: const []);
+      final probe = (await repo.probe('srv')).valueOrNull!;
+      expect(probe.suggestedSlots, 3);
+      repo.probes['down'] = const Err(SshFailure('No route to host'));
+      expect((await repo.probe('down')).errorOrNull?.message, 'No route to host');
+
+      final host = (await repo.add(serverId: 'srv', name: ' Home ', probe: probe)).valueOrNull!;
+      expect(host.name, 'Home');
+      expect(host.probe, probe);
+      expect((await repo.add(serverId: 'srv', name: 'Again')).isOk, isFalse);
+      expect((await repo.add(serverId: 'other', name: ' ')).isOk, isFalse);
+      expect(await repo.watchHosts().first, [host]);
+
+      expect((await repo.remove(host.id)).isOk, isTrue);
+      expect(await repo.watchHosts().first, isEmpty);
+      expect((await repo.remove(host.id)).errorOrNull, isA<NotFoundFailure>());
+    });
+
+    test('a host flagged offline is offline even with a fresh status', () {
+      final home = Seed.runnerHosts().first;
+      final now = home.status!.updatedAt;
+      expect(home.health(now), HostHealth.online);
+      expect(home.copyWith(offline: true).health(now), HostHealth.offline);
+    });
   });
 
   group('FakePipelineProjectStore', () {

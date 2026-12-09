@@ -13,6 +13,7 @@ import '../features/deployments/data/db_deploy_secret_binding_store.dart';
 import '../features/deployments/data/db_pipeline_project_store.dart';
 import '../features/deployments/data/github_actions_provider.dart';
 import '../features/deployments/data/file_deploy_recipe_source.dart';
+import '../features/deployments/data/ssh_runner_host_repo.dart';
 import '../features/docker/data/autostart_file.dart';
 import '../features/docker/data/compose_runner.dart';
 import '../features/docker/data/engine_client.dart';
@@ -433,11 +434,20 @@ final deployRecipeSourceProvider = Provider<DeployRecipeSource>(
   (ref) => ref.watch(githubDemoProvider) ? FakeDeployRecipeSource() : FileDeployRecipeSource(),
 );
 
-/// The runner hosts and their `status.json`. On the fake in every mode for
-/// now, until the agent status reader lands (#50).
-final runnerHostRepoProvider = Provider<RunnerHostRepo>(
-  (ref) => FakeRunnerHostRepo(latency: ref.watch(demoLatencyProvider)),
-);
+/// The runner hosts (added in Settings → Pipelines) and their `status.json`,
+/// read over SSH while shown; sample hosts in demo mode.
+final runnerHostRepoProvider = Provider<RunnerHostRepo>((ref) {
+  if (ref.watch(githubDemoProvider)) return FakeRunnerHostRepo(latency: ref.watch(demoLatencyProvider));
+  final repo = SshRunnerHostRepo(
+    db: ref.watch(databaseProvider),
+    servers: ref.watch(serverRepoProvider),
+    ssh: ref.watch(sshConnectorProvider),
+  );
+  repo.foreground = ref.read(appForegroundProvider);
+  ref.listen(appForegroundProvider, (_, shown) => repo.foreground = shown);
+  ref.onDispose(repo.dispose);
+  return repo;
+});
 
 /// Where SSH session logs go when Settings → Servers → Log sessions is on.
 String sshLogDir() => p.join(
@@ -446,15 +456,16 @@ String sshLogDir() => p.join(
   'ssh-logs',
 );
 
-final sshConnectorProvider = Provider<SshConnector>(
-  (ref) => ref.watch(githubDemoProvider)
-      ? FakeSshConnector(latency: ref.watch(demoLatencyProvider))
-      : DartSsh2Connector(
-          vault: ref.watch(vaultRepoProvider),
-          logSessions: () => ref.read(appSettingsProvider).sshSessionLog,
-          logDir: sshLogDir(),
-        ),
-);
+final sshConnectorProvider = Provider<SshConnector>((ref) {
+  if (ref.watch(githubDemoProvider)) return FakeSshConnector(latency: ref.watch(demoLatencyProvider));
+  final ssh = DartSsh2Connector(
+    vault: ref.watch(vaultRepoProvider),
+    logSessions: () => ref.read(appSettingsProvider).sshSessionLog,
+    logDir: sshLogDir(),
+  );
+  ref.onDispose(ssh.dispose);
+  return ssh;
+});
 
 final systemMonitorProvider = Provider<SystemMonitor>((ref) {
   if (ref.watch(githubDemoProvider)) return FakeSystemMonitor();

@@ -17,6 +17,7 @@ class DartSsh2Connector implements SshConnector {
     String? logDir,
     this.keepAlive = const Duration(seconds: 15),
     this.timeout = const Duration(seconds: 10),
+    this.execIdle = const Duration(minutes: 1),
   }) : _vault = vault,
        _logSessions = logSessions ?? (() => false),
        _logDir = logDir;
@@ -26,6 +27,110 @@ class DartSsh2Connector implements SshConnector {
   final String? _logDir;
   final Duration keepAlive;
   final Duration timeout;
+
+  /// How long an [exec] connection stays open for the next command (polls
+  /// every 15 s reuse one instead of signing in each time).
+  final Duration execIdle;
+  final _execClients = <String, _ExecClient>{};
+
+  @override
+  Future<AppResult<SshExecResult>> exec(
+    ServerProfile server,
+    String command, {
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
+    if (!_vault.isUnlocked) {
+      _dropExec(server.id);
+      return const Err(VaultFailure('Unlock the vault to reach the host: its SSH key is stored there'));
+    }
+    final key = _execKey(server);
+    final cached = _execClients[server.id];
+    if (cached != null && (cached.key != key || cached.client.isClosed)) _dropExec(server.id);
+    final reused = _execClients[server.id];
+    if (reused != null) {
+      final r = await _run(reused, command, timeout, server);
+      // A dropped connection gets one fresh try.
+      if (r case Err(error: SshFailure(message: final m)) when m.startsWith(_lostPrefix)) {
+        _dropExec(server.id);
+      } else {
+        return r;
+      }
+    }
+    // Concurrent commands share one login. (A block body: returning the
+    // removed future from whenComplete would make it wait for itself.)
+    final c = await (_execLogins[server.id] ??= _execLogin(server, key).whenComplete(() {
+      _execLogins.remove(server.id);
+    }));
+    return switch (c) {
+      Ok(:final value) => _run(value, command, timeout, server),
+      Err(:final error) => Err(error),
+    };
+  }
+
+  final _execLogins = <String, Future<AppResult<_ExecClient>>>{};
+
+  Future<AppResult<_ExecClient>> _execLogin(ServerProfile server, String key) async {
+    final secret = await _secret(server);
+    if (secret case Err(:final error)) return Err(error);
+    final login = await _login(server, secret.valueOrNull!, acceptUnpinned: false);
+    if (login case Err(:final error)) return Err(error);
+    _dropExec(server.id);
+    return Ok(_execClients[server.id] = _ExecClient(key, login.valueOrNull!));
+  }
+
+  static const _lostPrefix = 'Lost the connection';
+
+  Future<AppResult<SshExecResult>> _run(
+    _ExecClient c,
+    String command,
+    Duration timeout,
+    ServerProfile server,
+  ) async {
+    c.idle?.cancel();
+    c.busy++;
+    try {
+      final session = await c.client.execute(command);
+      final out = BytesBuilder(copy: false), err = BytesBuilder(copy: false);
+      final drained = Future.wait([
+        session.stdout.listen(out.add).asFuture<void>(),
+        session.stderr.listen(err.add).asFuture<void>(),
+      ]);
+      await Future.wait([session.done, drained]).timeout(timeout);
+      if (--c.busy == 0) c.idle = Timer(execIdle, () => _dropExec(server.id, only: c));
+      return Ok(
+        SshExecResult(
+          exitCode: session.exitCode,
+          stdout: utf8.decode(out.takeBytes(), allowMalformed: true),
+          stderr: utf8.decode(err.takeBytes(), allowMalformed: true),
+        ),
+      );
+    } on TimeoutException {
+      _dropExec(server.id, only: c);
+      return Err(SshFailure('${server.address} did not answer within ${timeout.inSeconds} s'));
+    } on Object catch (e) {
+      _dropExec(server.id, only: c);
+      return Err(SshFailure('$_lostPrefix to ${server.address}: ${_short(e)}'));
+    }
+  }
+
+  /// A cached connection is only reused for the same login and pinned key.
+  static String _execKey(ServerProfile s) =>
+      [s.host, s.port, s.user, s.authKind.name, s.vaultRef, s.hostKeyFingerprint].join('|');
+
+  void _dropExec(String serverId, {_ExecClient? only}) {
+    final c = _execClients[serverId];
+    if (c == null || (only != null && !identical(c, only))) return;
+    _execClients.remove(serverId);
+    c.idle?.cancel();
+    c.client.close();
+  }
+
+  /// Closes the connections kept for [exec].
+  void dispose() {
+    for (final id in [..._execClients.keys]) {
+      _dropExec(id);
+    }
+  }
 
   @override
   Future<AppResult<HostKey>> probe(String host, int port) async {
@@ -215,6 +320,16 @@ class DartSsh2Connector implements SshConnector {
     TimeoutException() => 'timed out',
     _ => '$e',
   };
+}
+
+class _ExecClient {
+  _ExecClient(this.key, this.client);
+  final String key;
+  final SSHClient client;
+  Timer? idle;
+
+  /// Commands running on it now; it only idles out at 0.
+  var busy = 0;
 }
 
 /// A shell channel on an SSH connection. Exits with [kConnectionLost] when

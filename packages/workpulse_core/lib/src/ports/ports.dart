@@ -214,6 +214,16 @@ abstract interface class SshConnector {
   /// [server] must match; an unpinned one is accepted (that's how it gets
   /// pinned).
   Future<AppResult<HostKey>> test(ServerProfile server, String secret);
+
+  /// Runs [command] on [server] without a PTY (like `ssh host 'command'`)
+  /// and returns its output once it exits. Same vault key and pinned host
+  /// key as [open]. Fails (instead of returning) on a connection problem or
+  /// after [timeout]; a non-zero exit is an [Ok] with that exit code.
+  Future<AppResult<SshExecResult>> exec(
+    ServerProfile server,
+    String command, {
+    Duration timeout = const Duration(seconds: 20),
+  });
 }
 
 abstract interface class SystemMonitor {
@@ -311,6 +321,23 @@ abstract interface class RunnerHostRepo {
 
   /// Reads every host's `status.json` now.
   Future<AppResult<void>> refresh();
+
+  /// What the server behind [serverId] (a `ServerProfile.id`) offers:
+  /// `wp-agent --probe` when the agent is installed, else the kernel's view
+  /// (`nproc`, `/proc/meminfo`, `df`). Read-only.
+  Future<AppResult<RunnerHostProbe>> probe(String serverId);
+
+  /// Adds the server behind [serverId] as a runner host named [name]
+  /// (one host per server profile). [probe] is what [probe] found.
+  Future<AppResult<RunnerHost>> add({
+    required String serverId,
+    required String name,
+    RunnerHostProbe? probe,
+    List<String> labels = const ['wp-ci', 'wp-deploy'],
+  });
+
+  /// Forgets the host (and its project pins). Nothing changes on the host.
+  Future<AppResult<void>> remove(String hostId);
 }
 
 /// Each project's pipeline settings (where its jobs run).
