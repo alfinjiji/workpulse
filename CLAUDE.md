@@ -10,6 +10,10 @@ Work = GitHub issues `01`–`16` on Project 10 (one PR per issue, branch `feat/<
 - `lib/core/providers.dart`: every port → provider (currently fakes). Swap an adapter here.
 - `lib/core/`: router (`router.dart`, `routes.dart`), shell (title bar, sidebar), theme tokens (`AppColors`, `AppText`), `app_settings.dart`, `settings_store.dart`, `link_opener.dart`, widgets (`atoms.dart`, `markdown_view.dart`).
 - `lib/features/<f>/presentation` (+ `data/` for adapters). `presentation/` must never import `data/` (test/architecture_test.dart).
+- Pipelines (behind `pipelinesEnabled`): `lib/features/deployments/` (`data/`: GitHub Actions `CiProvider`, `SshRunnerHostRepo` (install/drain/config over SSH), drift stores, `LocalDeployer`, `FileDeployRecipeSource`, `agent_bundle.dart`; `presentation/`: runs, deploy dialog, hosts tab, queue panel). Settings editors: `lib/features/settings/presentation/{runner_hosts_section,host_settings_dialog,project_pipeline_dialog,queue_policy_section,deploy_secrets_section}.dart`.
+- Pure pipeline logic in core `src/pipelines/` (capacity, queue `planDispatch`, overflow `decideOverflow`, `pipeline_settings` editors, host probe, `host_manage` (`buildAgentConfig`), deploy recipe); models in `models/pipelines.dart`.
+- Ports added: `CiProvider`, `RunnerHostRepo`, `PipelineProjectStore`, `PipelineQueueStore`, `LocalDeployer`, `DeploySecretBindingStore`, `DeployRecipeSource`, `SshConnector.exec`.
+- `packages/workpulse_runner_agent`: `wp_agent` (pure Dart, depends on core) run on runner hosts by `infra/runners` (compose, `make up`). Docs: `infra/runners/README.md`, `docs/pipelines/`, README → Pipelines.
 
 ## Gotchas
 - Import `package:material_ui/material_ui.dart`, NOT `package:flutter/material.dart` (deprecated, separate Theme). Packages built on the old one won't see our theme.
@@ -21,7 +25,11 @@ Work = GitHub issues `01`–`16` on Project 10 (one PR per issue, branch `feat/<
 ```
 dart format --set-exit-if-changed lib test packages/workpulse_core
 flutter analyze && (cd packages/workpulse_core && dart analyze --fatal-infos && dart test)
+(cd packages/workpulse_runner_agent && dart analyze --fatal-infos && dart test)
 flutter test --timeout 30s -r compact 2>&1 | tail -3
 flutter build linux --debug
 ```
 Keep output terse (grep failures); screenshot (Xvfb + xdotool) only for new screens.
+
+CI (`.github/workflows/ci.yml`): `static` (format, analyze, codegen, core + agent tests) ‖ `test-app` (2 shards) ‖ `build` → `check` (the required gate); plus docker/ssh integration. Keep the whole CI < 8 min: no real sleeps or long timers in tests (fake clocks).
+Jobs run on the runner host pool when repo variable `RUNS_ON` is set; WorkPulse is public → keep it unset. When hosts/CI are unavailable, run the checks above locally and say so in the PR.
