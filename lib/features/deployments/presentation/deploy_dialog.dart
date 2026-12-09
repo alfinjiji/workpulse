@@ -42,7 +42,7 @@ bool deployHostOnline(PipelineProject project, List<RunnerHost> hosts, DateTime 
       HostMode.pinned => hosts.any(
         (h) => project.pinnedHostIds.contains(h.id) && h.health(now) == HostHealth.online,
       ),
-      HostMode.pool => hosts.any(
+      HostMode.pool || HostMode.labels => hosts.any(
         (h) =>
             h.health(now) == HostHealth.online &&
             (h.labels.contains('wp-deploy') || (h.status?.capability.classes.contains('wp-deploy') ?? false)),

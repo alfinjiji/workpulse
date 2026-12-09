@@ -11,6 +11,7 @@ import '../features/auth/data/github_auth.dart';
 import '../features/board/data/github_board_repo.dart';
 import '../features/deployments/data/db_deploy_secret_binding_store.dart';
 import '../features/deployments/data/db_pipeline_project_store.dart';
+import '../features/deployments/data/db_pipeline_queue_store.dart';
 import '../features/deployments/data/file_deploy_recipe_source.dart';
 import '../features/deployments/data/github_actions_provider.dart';
 import '../features/deployments/data/local_deployer.dart';
@@ -385,6 +386,18 @@ final pipelineProjectsProvider = StreamProvider<List<PipelineProject>>(
   (ref) => ref.watch(pipelineProjectStoreProvider).watch(),
 );
 
+/// The queue policy every runner host shares (Settings → Pipelines).
+final pipelineQueueStoreProvider = Provider<PipelineQueueStore>(
+  (ref) => ref.watch(githubDemoProvider)
+      ? FakePipelineQueueStore()
+      : DbPipelineQueueStore(ref.watch(databaseProvider)),
+);
+
+/// Null until the user saves a queue policy.
+final pipelineQueueSettingsProvider = StreamProvider<PipelineQueueSettings?>(
+  (ref) => ref.watch(pipelineQueueStoreProvider).watch(),
+);
+
 /// Whether the app window is shown (not minimised or hidden); pollers slow
 /// down while it isn't. Kept up to date by the shell.
 class AppForeground extends Notifier<bool> {
@@ -468,6 +481,7 @@ final runnerHostRepoProvider = Provider<RunnerHostRepo>((ref) {
   if (ref.watch(githubDemoProvider)) return FakeRunnerHostRepo(latency: ref.watch(demoLatencyProvider));
   final pipelines = ref.watch(pipelineProjectStoreProvider);
   final registry = ref.watch(projectRegistryProvider);
+  final queue = ref.watch(pipelineQueueStoreProvider);
   final repo = SshRunnerHostRepo(
     db: ref.watch(databaseProvider),
     servers: ref.watch(serverRepoProvider),
@@ -476,6 +490,7 @@ final runnerHostRepoProvider = Provider<RunnerHostRepo>((ref) {
     vault: ref.watch(vaultRepoProvider),
     pipelineProjects: () => pipelines.watch().first,
     projects: () => registry.watchProjects().first,
+    queueSettings: () => queue.watch().first,
   );
   repo.foreground = ref.read(appForegroundProvider);
   ref.listen(appForegroundProvider, (_, shown) => repo.foreground = shown);

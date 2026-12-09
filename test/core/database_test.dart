@@ -118,7 +118,11 @@ void main() {
         now = now.add(const Duration(minutes: 1));
       }
       final saved = await store.watch().first;
-      expect([for (final p in saved) p.toJson()], [for (final p in Seed.pipelineProjects) p.toJson()]);
+      // Pins live in project_host_pins, which only takes hosts in runner_hosts (none here).
+      expect(
+        [for (final p in saved) p.toJson()],
+        [for (final p in Seed.pipelineProjects) p.copyWith(pinnedHostIds: const []).toJson()],
+      );
 
       final first = Seed.pipelineProjects.first;
       await store.save(first.copyWith(enabled: false));

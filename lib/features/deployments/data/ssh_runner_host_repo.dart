@@ -22,6 +22,12 @@ final _log = Logger('runner-hosts');
 /// detached on the host), config.json, drain, disable, remove. The runner
 /// PAT goes to the vault (the row keeps its id in `configJson.patVaultRef`)
 /// and to the host only on a command's stdin; never into the table or a log.
+///
+/// Settings → Pipelines (#60) stores each host's [HostSettings] in
+/// `configJson.settings`; saving them (or a project / the queue policy)
+/// pushes the affected hosts' config.json. A host that can't be reached
+/// gets `configJson.pushPending` and is pushed the next time a status read
+/// reaches it.
 class SshRunnerHostRepo implements RunnerHostRepo {
   SshRunnerHostRepo({
     required AppDatabase db,
@@ -30,6 +36,7 @@ class SshRunnerHostRepo implements RunnerHostRepo {
     VaultRepo? vault,
     Future<List<PipelineProject>> Function()? pipelineProjects,
     Future<List<Project>> Function()? projects,
+    Future<PipelineQueueSettings?> Function()? queueSettings,
     Future<List<int>> Function()? bundle,
     this.interval = const Duration(seconds: 15),
     this.offlineAfterMisses = 2,
@@ -42,6 +49,7 @@ class SshRunnerHostRepo implements RunnerHostRepo {
        _vault = vault,
        _pipelineProjects = pipelineProjects ?? (() async => const []),
        _projects = projects ?? (() async => const []),
+       _queueSettings = queueSettings ?? (() async => null),
        _bundle = bundle ?? loadAgentBundle,
        _clock = clock ?? DateTime.now;
 
@@ -51,6 +59,7 @@ class SshRunnerHostRepo implements RunnerHostRepo {
   final VaultRepo? _vault;
   final Future<List<PipelineProject>> Function() _pipelineProjects;
   final Future<List<Project>> Function() _projects;
+  final Future<PipelineQueueSettings?> Function() _queueSettings;
   final Future<List<int>> Function() _bundle;
   final DateTime Function() _clock;
 
@@ -210,6 +219,8 @@ class SshRunnerHostRepo implements RunnerHostRepo {
           agentStopped: stopped,
         );
         if (read.status case final status?) await _store(row, out.stdout, status);
+        // Reachable again: push the settings saved while it wasn't.
+        if (_config(row)['pushPending'] == true && _activity[row.id] == null) unawaited(_push(row.id));
     }
   }
 
@@ -248,6 +259,15 @@ class SshRunnerHostRepo implements RunnerHostRepo {
         _ => null,
       },
       hasRunnerPat: config is Map && config['patVaultRef'] is String,
+      settings: switch (config) {
+        {'settings': final Map<String, Object?> s} => HostSettings.fromJson(s),
+        _ => null,
+      },
+      configPushPending: config is Map && config['pushPending'] == true,
+      configPushError: switch (config) {
+        {'pushError': final String e} => e,
+        _ => null,
+      },
       activity: _activity[r.id],
       status: switch (_decode(r.lastStatusJson)) {
         final Map<String, Object?> j => _status(j),
@@ -396,7 +416,13 @@ class SshRunnerHostRepo implements RunnerHostRepo {
     final r = await _ssh.exec(t.server, shScript(script), stdin: stdin, timeout: timeout);
     switch (r) {
       case Err(:final error):
-        return Err(UnknownFailure(_mask(error.message, secret)));
+        // Keep "couldn't reach it" apart from "it said no" (pending pushes).
+        final m = _mask(error.message, secret);
+        return Err(switch (error) {
+          SshFailure() => SshFailure(m),
+          VaultFailure() => VaultFailure(m),
+          _ => UnknownFailure(m),
+        });
       case Ok(value: final out) when out.exitCode != 0:
         final detail = [
           out.stderr.trim(),
@@ -642,6 +668,14 @@ class SshRunnerHostRepo implements RunnerHostRepo {
         ].whereType<int>().fold(0, math.max) +
         1;
     final statusId = host.status?.hostId;
+    final overrides = agentConfigOverrides(
+      host: host.settings,
+      queue: await _queueSettings(),
+      currentQueue: switch (current?['queue']) {
+        final Map<String, Object?> q => q,
+        _ => null,
+      },
+    );
     final config = buildAgentConfig(
       current: current,
       hostId: statusId != null && RegExp(r'^[a-z0-9][a-z0-9-]*$').hasMatch(statusId)
@@ -651,6 +685,7 @@ class SshRunnerHostRepo implements RunnerHostRepo {
       configVersion: version,
       draining: (draining ?? row.draining) || !(enabled ?? row.enabled),
       repos: [for (final (_, r) in repos) r],
+      overrides: overrides,
     );
     if (runnerNameProblem(config) case final problem?) return Err(UnknownFailure(problem));
     final w = await _run(
@@ -660,8 +695,90 @@ class SshRunnerHostRepo implements RunnerHostRepo {
     );
     if (w case Err(:final error)) return Err(error);
     stored['configVersion'] = version;
+    stored
+      ..remove('pushPending')
+      ..remove('pushError');
     await _saveConfig(row.id, stored, draining: draining, enabled: enabled);
     return Ok(version);
+  }
+
+  // --- Settings → Pipelines (#60) ------------------------------------------------------
+
+  @override
+  Future<AppResult<int?>> saveSettings(
+    String hostId, {
+    required HostSettings settings,
+    required List<String> labels,
+    required bool enabled,
+    required bool draining,
+  }) async {
+    final row = await _row(hostId);
+    if (row == null) return const Err(NotFoundFailure('That runner host no longer exists'));
+    final host = _toHost(row);
+    final cores = host.status?.capability.cpus ?? host.probe?.cpus;
+    final ramMb = host.status?.capability.memoryMb ?? host.probe?.memoryMb;
+    final errors = validateHostSettings(
+      settings,
+      labels: labels,
+      cores: cores == 0 ? null : cores,
+      ramGb: ramMb == null || ramMb == 0 ? null : ramMb / 1024,
+    );
+    if (errors.isNotEmpty) return Err(UnknownFailure(errors.values.first));
+    // Refuse before storing anything: the repos the host would serve with the new classes.
+    final next = RunnerHost(id: host.id, name: host.name, serverId: host.serverId, labels: labels);
+    final repos = reposForHost(next, await _pipelineProjects());
+    if (publicRepoProblem(repos, await _projects()) case final problem?) return Err(UnknownFailure(problem));
+    final config = _config(row)
+      ..['settings'] = settings.toJson()
+      ..['pushPending'] = true
+      ..remove('pushError');
+    await (_db.update(_db.runnerHosts)..where((h) => h.id.equals(hostId))).write(
+      RunnerHostsCompanion(
+        configJson: Value(jsonEncode(config)),
+        labels: Value(jsonEncode(labels)),
+        enabled: Value(enabled),
+        draining: Value(draining),
+      ),
+    );
+    return _push(hostId);
+  }
+
+  @override
+  Future<AppResult<int?>> applyConfig(String hostId) async {
+    final row = await _row(hostId);
+    if (row == null) return const Err(NotFoundFailure('That runner host no longer exists'));
+    await _saveConfig(hostId, _config(row)..['pushPending'] = true);
+    return _push(hostId);
+  }
+
+  /// Pushes a host marked `pushPending`. Unreachable (SSH, a locked vault)
+  /// or busy: it stays pending, Ok(null). Refused: the reason is kept on the
+  /// host (`pushError`) and returned.
+  Future<AppResult<int?>> _push(String hostId) async {
+    if (_activity[hostId] != null) return const Ok(null);
+    final r = await _manage(hostId, 'Writing config.json…', (t) async {
+      final inspected = await _inspect(t);
+      if (inspected case Err(:final error)) return Err<int, AppFailure>(error);
+      return _pushConfig(t, inspected.valueOrNull!.config);
+    });
+    switch (r) {
+      case Ok(:final value):
+        _log.info('pushed config v$value to $hostId');
+        return Ok(value);
+      case Err(error: SshFailure() || VaultFailure()):
+        _log.info("couldn't reach $hostId: its config push is pending");
+        return const Ok(null);
+      case Err(:final error):
+        if (await _row(hostId) case final row?) {
+          await _saveConfig(
+            hostId,
+            _config(row)
+              ..remove('pushPending')
+              ..['pushError'] = error.message,
+          );
+        }
+        return Err(error);
+    }
   }
 }
 

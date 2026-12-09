@@ -8,16 +8,34 @@ import '../../../core/db/database.dart';
 /// Pipeline settings in the `pipeline_projects` table, one row per project.
 /// Enum and policy values are stored with the core model's own names and
 /// JSON, so the table and `PipelineProject.toJson` share one vocabulary.
+/// A pinned project's hosts are rows of `project_host_pins` (they go with a
+/// removed host); the `pinned_host_ids` column mirrors them.
 class DbPipelineProjectStore implements PipelineProjectStore {
   DbPipelineProjectStore(this._db, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
   final AppDatabase _db;
   final DateTime Function() _clock;
 
   @override
-  Stream<List<PipelineProject>> watch() =>
-      (_db.select(_db.pipelineProjects)..orderBy([(p) => OrderingTerm(expression: p.createdAt)])).watch().map(
-        (rows) => [for (final r in rows) ?_toModel(r)],
-      );
+  Stream<List<PipelineProject>> watch() {
+    final q = _db.select(_db.pipelineProjects).join([
+      leftOuterJoin(
+        _db.projectHostPins,
+        _db.projectHostPins.projectId.equalsExp(_db.pipelineProjects.projectId),
+      ),
+    ])..orderBy([OrderingTerm(expression: _db.pipelineProjects.createdAt)]);
+    return q.watch().map((rows) {
+      final projects = <String, PipelineProjectRow>{};
+      final pins = <String, List<String>>{};
+      for (final r in rows) {
+        final p = r.readTable(_db.pipelineProjects);
+        projects[p.projectId] = p;
+        if (r.readTableOrNull(_db.projectHostPins) case final pin?) {
+          (pins[p.projectId] ??= []).add(pin.hostId);
+        }
+      }
+      return [for (final p in projects.values) ?_toModel(p, pins[p.projectId] ?? const [])];
+    });
+  }
 
   @override
   Future<AppResult<PipelineProject>> save(PipelineProject p) async {
@@ -31,26 +49,43 @@ class DbPipelineProjectStore implements PipelineProjectStore {
       hostLabels: Value(jsonEncode(p.hostLabels)),
       pinnedHostIds: Value(jsonEncode(p.pinnedHostIds)),
       maxParallel: Value(p.maxParallel),
-      overflowJson: Value(jsonEncode(p.overflow.toJson())),
+      overflowJson: Value(jsonEncode({...p.overflow.toJson(), 'minutesReserve': ?p.overflowMinutesReserve})),
       createdAt: _clock(),
     );
-    // Replacing keeps the row's original created_at.
-    await _db
-        .into(_db.pipelineProjects)
-        .insert(row, onConflict: DoUpdate((_) => row.copyWith(createdAt: const Value.absent())));
+    final hosts = {for (final h in await _db.select(_db.runnerHosts).get()) h.id};
+    final pinned = p.hostMode == HostMode.pinned ? p.pinnedHostIds.where(hosts.contains).toSet() : <String>{};
+    await _db.transaction(() async {
+      // Replacing keeps the row's original created_at.
+      await _db
+          .into(_db.pipelineProjects)
+          .insert(row, onConflict: DoUpdate((_) => row.copyWith(createdAt: const Value.absent())));
+      await (_db.delete(_db.projectHostPins)..where((x) => x.projectId.equals(p.projectId))).go();
+      for (final h in pinned) {
+        await _db
+            .into(_db.projectHostPins)
+            .insert(ProjectHostPinsCompanion.insert(projectId: p.projectId, hostId: h));
+      }
+    });
     return Ok(p);
   }
 
   @override
   Future<AppResult<void>> delete(String projectId) async {
-    final n = await (_db.delete(_db.pipelineProjects)..where((p) => p.projectId.equals(projectId))).go();
+    final n = await _db.transaction(() async {
+      await (_db.delete(_db.projectHostPins)..where((p) => p.projectId.equals(projectId))).go();
+      return (_db.delete(_db.pipelineProjects)..where((p) => p.projectId.equals(projectId))).go();
+    });
     return n == 0 ? const Err(NotFoundFailure()) : const Ok(null);
   }
 
   /// Null for a row whose repo can't be parsed (skipped, never thrown).
-  static PipelineProject? _toModel(PipelineProjectRow r) {
+  static PipelineProject? _toModel(PipelineProjectRow r, List<String> pins) {
     final repo = RepoRef.parse(r.repo);
     if (repo == null) return null;
+    final overflow = switch (_decode(r.overflowJson)) {
+      final Map<String, Object?> m => m,
+      _ => const <String, Object?>{},
+    };
     return PipelineProject(
       projectId: r.projectId,
       repo: repo,
@@ -58,12 +93,13 @@ class DbPipelineProjectStore implements PipelineProjectStore {
       provider: CiProviderKind.parse(r.provider),
       hostMode: HostMode.parse(r.hostMode),
       hostLabels: _strings(r.hostLabels),
-      pinnedHostIds: _strings(r.pinnedHostIds),
+      pinnedHostIds: pins,
       maxParallel: r.maxParallel ?? 1,
-      overflow: OverflowPolicy.fromJson(switch (_decode(r.overflowJson)) {
-        final Map<String, Object?> m => m,
-        _ => const {},
-      }),
+      overflow: OverflowPolicy.fromJson(overflow),
+      overflowMinutesReserve: switch (overflow['minutesReserve']) {
+        final int v => v,
+        _ => null,
+      },
     );
   }
 

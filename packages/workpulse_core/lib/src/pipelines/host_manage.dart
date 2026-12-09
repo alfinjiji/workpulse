@@ -270,15 +270,26 @@ echo removed
 /// One repo of a pushed config.
 @immutable
 class AgentRepoSpec {
-  const AgentRepoSpec({required this.repo, required this.slots, this.maxParallel, this.overflow});
+  const AgentRepoSpec({
+    required this.repo,
+    required this.slots,
+    this.maxParallel,
+    this.overflow,
+    this.minutesReserve,
+  });
   final String repo;
 
   /// Runner class → most runners of it.
   final Map<String, int> slots;
   final int? maxParallel;
 
-  /// The project's overflow policy; null or never: whatever the host has.
+  /// The project's overflow policy; null, or never without
+  /// [minutesReserve]: whatever the host has.
   final OverflowPolicy? overflow;
+
+  /// Set once the project's overflow was edited in WorkPulse (#60): then
+  /// WorkPulse writes the repo's whole `overflow` block, `off` included.
+  final int? minutesReserve;
 }
 
 /// The repos [host] serves: projects with pipelines on that run on
@@ -290,7 +301,7 @@ List<(PipelineProject, AgentRepoSpec)> reposForHost(RunnerHost host, List<Pipeli
     if (p.enabled &&
         p.provider == CiProviderKind.githubActions &&
         switch (p.hostMode) {
-          HostMode.pool => true,
+          HostMode.pool || HostMode.labels => true,
           HostMode.pinned => p.pinnedHostIds.contains(host.id),
           HostMode.hostedOnly => false,
         })
@@ -302,6 +313,7 @@ List<(PipelineProject, AgentRepoSpec)> reposForHost(RunnerHost host, List<Pipeli
             slots: {for (final l in labels) l: l == 'wp-deploy' ? 1 : p.maxParallel.clamp(1, 16)},
             maxParallel: p.maxParallel < 1 ? null : p.maxParallel,
             overflow: p.overflow,
+            minutesReserve: p.overflowMinutesReserve,
           ),
         ),
 ];
@@ -342,6 +354,9 @@ String agentHostId(String name) {
 /// `capacity`, `dispatch`, `queue`, `overflow`, extra per-repo keys) is kept,
 /// so adopting a host doesn't rename its runners or change its tuning. A new
 /// host gets schema 2 with `capacity.slotsMode: auto`.
+///
+/// [overrides] (`agentConfigOverrides`: what the user set in Settings →
+/// Pipelines, #60) replace those top-level keys and make the file schema 2.
 Map<String, Object?> buildAgentConfig({
   required Map<String, Object?>? current,
   required String hostId,
@@ -349,9 +364,10 @@ Map<String, Object?> buildAgentConfig({
   required int configVersion,
   required bool draining,
   required List<AgentRepoSpec> repos,
+  Map<String, Object?> overrides = const {},
 }) {
   final cur = current ?? const <String, Object?>{};
-  final schema = cur['version'] == 1 ? 1 : 2;
+  final schema = cur['version'] == 1 && overrides.isEmpty ? 1 : 2;
   final id = cur['hostId'] is String && (cur['hostId']! as String).isNotEmpty
       ? cur['hostId']! as String
       : hostId;
@@ -370,12 +386,18 @@ Map<String, Object?> buildAgentConfig({
     'runnerImage': cur['runnerImage'] ?? 'workpulse-runner:22.04',
     'namePrefix': cur['namePrefix'] ?? 'wp-$id',
     if (schema == 2) 'capacity': cur['capacity'] ?? {'slotsMode': 'auto'},
+    ...overrides,
     'draining': draining,
     'repos': [
       for (final r in repos)
         () {
           final old = oldRepos[r.repo.toLowerCase()] ?? const <String, Object?>{};
           final overflow = switch (r.overflow) {
+            final p? when r.minutesReserve != null && schema == 2 => {
+              ...?(old['overflow'] as Map<String, Object?>?),
+              ..._overflowJson(p),
+              'minutesReserve': r.minutesReserve,
+            },
             null || NeverOverflow() => old['overflow'],
             final p when schema == 2 => {...?(old['overflow'] as Map<String, Object?>?), ..._overflowJson(p)},
             _ => null,

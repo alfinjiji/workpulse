@@ -3,6 +3,7 @@ import 'package:meta/meta.dart';
 import '../pipelines/capacity.dart';
 import '../pipelines/deploy_recipe.dart' show kDeployRecipePath;
 import '../pipelines/host_manage.dart' as manage;
+import '../pipelines/pipeline_settings.dart';
 import '../pipelines/queue.dart';
 import 'github.dart';
 import 'vault.dart';
@@ -463,8 +464,13 @@ enum CiProviderKind {
 
 /// Where a project's jobs run.
 enum HostMode {
-  /// On any WorkPulse host that serves the project's [PipelineProject.hostLabels].
+  /// On any capable WorkPulse host: one that serves a class in the project's
+  /// [PipelineProject.hostLabels] (all of them by default).
   pool,
+
+  /// Like [pool], but only for the runner classes the user picked in
+  /// [PipelineProject.hostLabels] (Settings → Pipelines → Hosts: Labels).
+  labels,
 
   /// Only on [PipelineProject.pinnedHostIds].
   pinned,
@@ -616,6 +622,7 @@ class PipelineProject {
     this.pinnedHostIds = const [],
     this.maxParallel = 1,
     this.overflow = const OverflowPolicy.never(),
+    this.overflowMinutesReserve,
   });
 
   /// The `Project.id` it belongs to.
@@ -639,6 +646,12 @@ class PipelineProject {
   final int maxParallel;
   final OverflowPolicy overflow;
 
+  /// Overflow stops while this many hosted minutes or fewer are left. Null
+  /// until edited in WorkPulse (#60): the hosts keep their own overflow
+  /// settings while [overflow] is never; once set, WorkPulse writes the
+  /// repo's whole `overflow` block.
+  final int? overflowMinutesReserve;
+
   PipelineProject copyWith({
     bool? enabled,
     CiProviderKind? provider,
@@ -647,6 +660,7 @@ class PipelineProject {
     List<String>? pinnedHostIds,
     int? maxParallel,
     OverflowPolicy? overflow,
+    int? Function()? overflowMinutesReserve,
   }) => PipelineProject(
     projectId: projectId,
     repo: repo,
@@ -657,6 +671,9 @@ class PipelineProject {
     pinnedHostIds: pinnedHostIds ?? this.pinnedHostIds,
     maxParallel: maxParallel ?? this.maxParallel,
     overflow: overflow ?? this.overflow,
+    overflowMinutesReserve: overflowMinutesReserve == null
+        ? this.overflowMinutesReserve
+        : overflowMinutesReserve(),
   );
 
   Map<String, Object?> toJson() => {
@@ -668,7 +685,7 @@ class PipelineProject {
     'hostLabels': hostLabels,
     'pinnedHostIds': pinnedHostIds,
     'maxParallel': maxParallel,
-    'overflow': overflow.toJson(),
+    'overflow': {...overflow.toJson(), 'minutesReserve': ?overflowMinutesReserve},
   };
 
   factory PipelineProject.fromJson(Map<String, Object?> j) => PipelineProject(
@@ -681,6 +698,7 @@ class PipelineProject {
     pinnedHostIds: [for (final h in _list(j['pinnedHostIds'])) ?_string(h)],
     maxParallel: _int(j['maxParallel']) ?? 1,
     overflow: OverflowPolicy.fromJson(_map(j['overflow'])),
+    overflowMinutesReserve: _int(_map(j['overflow'])['minutesReserve']),
   );
 }
 
@@ -1227,6 +1245,9 @@ class RunnerHost {
     this.configVersion,
     this.hasRunnerPat = false,
     this.activity,
+    this.settings,
+    this.configPushPending = false,
+    this.configPushError,
   });
 
   /// WorkPulse's id for the host (the agent's `hostId` for the samples).
@@ -1269,6 +1290,17 @@ class RunnerHost {
   /// when nothing.
   final String? activity;
 
+  /// Capacity, budgets, thresholds and reserved slots edited in Settings →
+  /// Pipelines (#60); null: never edited (its config.json keeps its own).
+  final HostSettings? settings;
+
+  /// Saved settings couldn't be pushed (the host was unreachable); WorkPulse
+  /// pushes them the next time it reaches the host.
+  final bool configPushPending;
+
+  /// Why the last push of saved settings failed for another reason.
+  final String? configPushError;
+
   bool get isLocal => serverId == null;
 
   /// The agent runs an older version than the one shipped with the app.
@@ -1295,6 +1327,10 @@ class RunnerHost {
     int? configVersion,
     bool? hasRunnerPat,
     String? Function()? activity,
+    HostSettings? settings,
+    List<String>? labels,
+    bool? configPushPending,
+    String? Function()? configPushError,
   }) => RunnerHost(
     id: id,
     name: name,
@@ -1302,13 +1338,16 @@ class RunnerHost {
     status: status ?? this.status,
     readError: readError == null ? this.readError : readError(),
     offline: offline ?? this.offline,
-    labels: labels,
+    labels: labels ?? this.labels,
     probe: probe,
     enabled: enabled ?? this.enabled,
     draining: draining ?? this.draining,
     configVersion: configVersion ?? this.configVersion,
     hasRunnerPat: hasRunnerPat ?? this.hasRunnerPat,
     activity: activity == null ? this.activity : activity(),
+    settings: settings ?? this.settings,
+    configPushPending: configPushPending ?? this.configPushPending,
+    configPushError: configPushError == null ? this.configPushError : configPushError(),
   );
 }
 
