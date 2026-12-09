@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/auth/presentation/login_page.dart';
 import '../../features/board/presentation/board_page.dart';
+import '../../features/deployments/presentation/deployments_page.dart';
 import '../../features/docker/presentation/local_projects_page.dart';
 import '../../features/pulls/presentation/pulls_page.dart';
 import '../../features/terminal/presentation/terminal_page.dart';
@@ -26,6 +27,8 @@ final routerProvider = Provider<GoRouter>((ref) {
   // Re-run the redirect whenever the signed-in account changes.
   final authChanged = ValueNotifier<int>(0);
   ref.listen(accountProvider, (_, _) => authChanged.value++);
+  // …and when the pipelines preview is turned off on a pipelines screen.
+  ref.listen(pipelinesEnabledProvider, (_, _) => authChanged.value++);
 
   final router = GoRouter(
     initialLocation: AppRoute.board.path,
@@ -37,6 +40,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       final atLogin = state.uri.path == AppRoute.login.path;
       if (!signedIn && !atLogin) return AppRoute.login.path;
       if (signedIn && atLogin) return AppRoute.board.path;
+      final route = AppRoute.fromLocation(state.uri.path);
+      if (route != null && route.needsPipelines && !ref.read(pipelinesEnabledProvider)) {
+        return AppRoute.board.path;
+      }
       return null;
     },
     routes: [
@@ -46,6 +53,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         routes: [
           _route(AppRoute.board, BoardPage.new),
           _route(AppRoute.pulls, PullsPage.new),
+          _route(AppRoute.deployments, DeploymentsPage.new),
           _route(AppRoute.local, LocalProjectsPage.new),
           _route(AppRoute.terminal, TerminalPage.new),
           _route(AppRoute.vault, VaultPage.new),

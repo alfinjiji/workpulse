@@ -1,0 +1,525 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:workpulse/core/app_settings.dart';
+import 'package:workpulse/core/link_opener.dart';
+import 'package:workpulse/core/platform/capabilities.dart';
+import 'package:workpulse/core/providers.dart';
+import 'package:workpulse/core/router/router.dart';
+import 'package:workpulse/core/router/routes.dart';
+import 'package:workpulse/core/settings_store.dart';
+import 'package:workpulse/core/shell/sidebar.dart';
+import 'package:workpulse/features/deployments/presentation/deployments_page.dart';
+import 'package:workpulse/features/deployments/presentation/deployments_providers.dart';
+import 'package:workpulse/features/deployments/presentation/host_thresholds.dart';
+import 'package:workpulse_core/workpulse_core.dart';
+
+import '../helpers/pump_app.dart';
+
+String location(ProviderContainer c) => c.read(routerProvider).state.uri.path;
+
+Future<void> tapKey(WidgetTester tester, String key) async {
+  await tester.ensureVisible(find.byKey(Key(key)));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(Key(key)));
+  await tester.pumpAndSettle();
+}
+
+/// Pumps the app with the pipelines preview on and opens Deployments.
+Future<ProviderContainer> openDeployments(
+  WidgetTester tester, {
+  List<dynamic> overrides = const [],
+  RecordingLinkOpener? links,
+  RunnerHostRepo? hosts,
+  bool settle = true,
+}) async {
+  final c = await pumpApp(
+    tester,
+    links: links,
+    overrides: [
+      pipelinesEnabledProvider.overrideWithValue(true),
+      runnerHostRepoProvider.overrideWithValue(hosts ?? FakeRunnerHostRepo(hosts: freshHosts())),
+      ...overrides,
+    ],
+  );
+  await tester.tap(find.byKey(const Key('nav.deployments')));
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+    await tester.pump();
+  }
+  return c;
+}
+
+Future<void> openTab(WidgetTester tester, DeploymentsTab tab) async {
+  await tester.tap(find.descendant(of: find.byKey(const Key('deploy.tabs')), matching: find.text(tab.label)));
+  await tester.pumpAndSettle();
+}
+
+/// A [CiProvider] whose streams the test scripts; each watch is counted.
+class ScriptedCi implements CiProvider {
+  ScriptedCi({required this.runs, Stream<List<Deployment>> Function(String id, int call)? deployments})
+    : deployments = deployments ?? ((id, _) => Stream.value(Seed.deployments(id)));
+
+  final Stream<List<WorkflowRun>> Function(String projectId, int call) runs;
+  final Stream<List<Deployment>> Function(String projectId, int call) deployments;
+  final runCalls = <String, int>{};
+  final deployCalls = <String, int>{};
+
+  @override
+  Stream<List<WorkflowRun>> watchRuns(String projectId) {
+    final n = runCalls[projectId] = (runCalls[projectId] ?? 0) + 1;
+    return runs(projectId, n);
+  }
+
+  @override
+  Stream<List<Deployment>> watchDeployments(String projectId) {
+    final n = deployCalls[projectId] = (deployCalls[projectId] ?? 0) + 1;
+    return deployments(projectId, n);
+  }
+
+  @override
+  Future<AppResult<void>> refresh(String projectId) async => const Ok(null);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
+}
+
+/// A repo whose host stream the test scripts.
+class ScriptedHosts implements RunnerHostRepo {
+  ScriptedHosts(this.hosts);
+
+  final Stream<List<RunnerHost>> Function(int call) hosts;
+  var calls = 0;
+
+  @override
+  Stream<List<RunnerHost>> watchHosts() => hosts(++calls);
+
+  @override
+  Future<AppResult<void>> refresh() async => const Ok(null);
+}
+
+/// [stream] emits [data], then fails with [error] (a refresh that failed).
+Stream<T> dataThenError<T>(T data, Object error) async* {
+  yield data;
+  throw error;
+}
+
+/// The seed hosts as of now: `home` fresh, `office` last seen 2 hours ago
+/// (the seed's times are fixed when the test isolate starts).
+List<RunnerHost> freshHosts() {
+  final now = DateTime.now();
+  final [home, office] = Seed.runnerHosts();
+  return [
+    home.copyWith(status: home.status!.copyWith(updatedAt: now)),
+    office.copyWith(status: office.status!.copyWith(updatedAt: now.subtract(const Duration(hours: 2)))),
+  ];
+}
+
+RunnerHost gatedHome() {
+  final home = freshHosts().first;
+  return home.copyWith(status: home.status!.copyWith(gate: () => 'memory 92% > 85%'));
+}
+
+void main() {
+  group('flag', () {
+    testWidgets('off (the default): no sidebar item and the route sends you to the board', (tester) async {
+      final c = await pumpApp(tester);
+      expect(c.read(pipelinesEnabledProvider), isFalse);
+      expect(find.byKey(const Key('nav.deployments')), findsNothing);
+      c.read(routerProvider).go(AppRoute.deployments.path);
+      await tester.pumpAndSettle();
+      expect(location(c), AppRoute.board.path);
+      expect(find.byType(DeploymentsPage), findsNothing);
+    });
+
+    testWidgets('on: the item sits after Pull requests and shortcuts follow the visible items', (
+      tester,
+    ) async {
+      final store = MemorySettingsStore()..values[AppSettingsController.key] = {'pipelinesEnabled': true};
+      final c = await pumpApp(tester, settings: store);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(c.read(pipelinesEnabledProvider), isTrue);
+      expect(find.byKey(const Key('nav.deployments')), findsOneWidget);
+
+      final off = sidebarRoutes(Capabilities.linux);
+      final on = sidebarRoutes(Capabilities.linux, pipelines: true);
+      expect(off, isNot(contains(AppRoute.deployments)));
+      expect(on.indexOf(AppRoute.deployments), on.indexOf(AppRoute.pulls) + 1);
+
+      // Ctrl+3 is Deployments while it shows…
+      Future<void> ctrl3() async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+      }
+
+      await ctrl3();
+      expect(location(c), AppRoute.deployments.path);
+
+      // …and turning the preview off hides it, leaves the screen and renumbers the keys.
+      c.read(appSettingsProvider.notifier).update((s) => s.copyWith(pipelinesEnabled: false));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('nav.deployments')), findsNothing);
+      expect(location(c), AppRoute.board.path);
+      await ctrl3();
+      expect(location(c), off[2].path);
+    });
+
+    testWidgets('signed out: the route lands on Sign in', (tester) async {
+      final c = await pumpApp(
+        tester,
+        signedIn: false,
+        overrides: [pipelinesEnabledProvider.overrideWithValue(true)],
+      );
+      c.read(routerProvider).go(AppRoute.deployments.path);
+      await tester.pumpAndSettle();
+      expect(location(c), AppRoute.login.path);
+    });
+  });
+
+  group('Runs', () {
+    testWidgets('project list with last run and environment → sha; runs table with every column', (
+      tester,
+    ) async {
+      final links = RecordingLinkOpener();
+      await openDeployments(tester, links: links);
+      expect(find.text('Deployments'), findsWidgets);
+
+      for (final p in Seed.pipelineProjects) {
+        expect(find.byKey(Key('deploy.project.${p.projectId}')), findsOneWidget);
+      }
+      // nestofar's last run is queued; production runs 2aac8a2.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('deploy.project.nestofar.lastRun')),
+          matching: find.text('Queued'),
+        ),
+        findsOneWidget,
+      );
+      final prod = find.byKey(const Key('deploy.project.nestofar.env.production'));
+      expect(find.descendant(of: prod, matching: find.text('2aac8a2')), findsOneWidget);
+      expect(find.byKey(const Key('deploy.project.nestofar.env.staging')), findsOneWidget);
+
+      for (final h in ['RESULT', 'WORKFLOW', 'BRANCH', 'COMMIT', 'TRIGGERED BY', 'DURATION', 'ACTIONS']) {
+        expect(find.text(h), findsOneWidget, reason: h);
+      }
+      final runs = Seed.runs('nestofar');
+      for (final r in runs.take(5)) {
+        expect(find.byKey(Key('deploy.run.${r.id}')), findsOneWidget);
+      }
+      // Notes: queued on a host (from its queue), where it ran, approval.
+      String note(WorkflowRun r) => tester.widget<Text>(find.byKey(Key('deploy.run.${r.id}.note'))).data!;
+      expect(note(runs[0]), 'queued on home');
+      expect(note(runs[1]), 'on home');
+      expect(note(runs[2]), 'waiting for approval');
+      expect(find.text('Running'), findsWidgets);
+      expect(find.text('feat/58-multipart'), findsOneWidget);
+      expect(find.text(runs[0].shortSha), findsOneWidget);
+
+      await tapKey(tester, 'deploy.run.${runs[0].id}.open');
+      expect(links.opened, [runs[0].htmlUrl]);
+
+      // Deploy is there but disabled until deploys land.
+      final deploy = tester.widget<FilledButton>(find.byKey(const Key('deploy.deploy')));
+      expect(deploy.onPressed, isNull);
+      expect(find.byTooltip(kDeployComingSoon), findsOneWidget);
+    });
+
+    testWidgets('picking a project shows its runs', (tester) async {
+      await openDeployments(tester);
+      await tapKey(tester, 'deploy.project.core-be');
+      final coreRuns = Seed.runs('core-be');
+      expect(find.byKey(Key('deploy.run.${coreRuns.first.id}')), findsOneWidget);
+      expect(find.byKey(Key('deploy.run.${Seed.runs('nestofar').first.id}')), findsNothing);
+      expect(find.text('alfinjiji/core-be'), findsWidgets);
+    });
+
+    testWidgets('a project without runs says so', (tester) async {
+      final ci = ScriptedCi(runs: (id, _) => Stream.value(const []));
+      await openDeployments(tester, overrides: [ciProviderProvider.overrideWithValue(ci)]);
+      expect(find.byKey(const Key('deploy.runs.empty')), findsOneWidget);
+      expect(find.text('No runs yet'), findsWidgets);
+    });
+
+    testWidgets('loading until the first data', (tester) async {
+      final pending = StreamController<List<WorkflowRun>>();
+      addTearDown(pending.close);
+      final ci = ScriptedCi(runs: (id, _) => pending.stream);
+      await openDeployments(tester, overrides: [ciProviderProvider.overrideWithValue(ci)], settle: false);
+      expect(find.byKey(const Key('deploy.loading')), findsOneWidget);
+      pending.add(Seed.runs('nestofar'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('deploy.loading')), findsNothing);
+      expect(find.byKey(const Key('deploy.runs')), findsOneWidget);
+    });
+
+    testWidgets('error with Retry', (tester) async {
+      final ci = ScriptedCi(
+        runs: (id, call) => call == 1 ? Stream.error(const NetworkFailure()) : Stream.value(Seed.runs(id)),
+      );
+      await openDeployments(tester, overrides: [ciProviderProvider.overrideWithValue(ci)]);
+      expect(find.byKey(const Key('deploy.error.failed')), findsOneWidget);
+      // The project list says so too, rather than "No runs yet".
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('deploy.project.nestofar')),
+          matching: find.text("Couldn't load runs"),
+        ),
+        findsOneWidget,
+      );
+      await tapKey(tester, 'deploy.retry');
+      expect(find.byKey(const Key('deploy.error.failed')), findsNothing);
+      expect(find.byKey(Key('deploy.run.${Seed.runs('nestofar').first.id}')), findsOneWidget);
+    });
+
+    testWidgets('rate limited: a page before any data, a banner over the cached runs', (tester) async {
+      final reset = DateTime(2026, 12, 8, 14, 5);
+      final ci = ScriptedCi(
+        runs: (id, _) => id == 'nestofar'
+            ? Stream.error(RateLimitedFailure(reset))
+            : dataThenError(Seed.runs(id), RateLimitedFailure(reset)),
+      );
+      await openDeployments(tester, overrides: [ciProviderProvider.overrideWithValue(ci)]);
+      expect(find.byKey(const Key('deploy.error.rateLimited')), findsOneWidget);
+      expect(find.text('GitHub rate limit reached'), findsOneWidget);
+      expect(find.textContaining('14:05'), findsOneWidget);
+
+      await tapKey(tester, 'deploy.project.core-be');
+      expect(find.byKey(const Key('deploy.staleBanner')), findsOneWidget);
+      expect(find.byKey(Key('deploy.run.${Seed.runs('core-be').first.id}')), findsOneWidget);
+    });
+
+    testWidgets('an expired sign-in offers Sign in, which goes to the login screen', (tester) async {
+      final ci = ScriptedCi(runs: (id, _) => Stream.error(const AuthFailure('GitHub sign-in expired')));
+      final c = await openDeployments(tester, overrides: [ciProviderProvider.overrideWithValue(ci)]);
+      expect(find.text('Sign in to GitHub again'), findsOneWidget);
+      await tapKey(tester, 'deploy.signIn');
+      expect(location(c), AppRoute.login.path);
+    });
+
+    testWidgets('no projects with pipelines: says where to turn them on', (tester) async {
+      final c = await openDeployments(
+        tester,
+        overrides: [pipelineProjectStoreProvider.overrideWithValue(FakePipelineProjectStore(const []))],
+      );
+      expect(find.byKey(const Key('deploy.noProjects')), findsOneWidget);
+      await openTab(tester, DeploymentsTab.deployments);
+      expect(find.byKey(const Key('deploy.noProjects')), findsOneWidget);
+      await tapKey(tester, 'deploy.openSettings');
+      expect(location(c), AppRoute.settings.path);
+    });
+
+    testWidgets('projects with pipelines off are not listed', (tester) async {
+      final store = FakePipelineProjectStore([
+        Seed.pipelineProjects[0],
+        Seed.pipelineProjects[1].copyWith(enabled: false),
+      ]);
+      await openDeployments(tester, overrides: [pipelineProjectStoreProvider.overrideWithValue(store)]);
+      expect(find.byKey(const Key('deploy.project.nestofar')), findsOneWidget);
+      expect(find.byKey(const Key('deploy.project.core-be')), findsNothing);
+    });
+  });
+
+  group('Deployments', () {
+    testWidgets('table of environment, version, source and time', (tester) async {
+      await openDeployments(tester);
+      await openTab(tester, DeploymentsTab.deployments);
+      for (final h in ['RESULT', 'ENVIRONMENT', 'VERSION DEPLOYED', 'DEPLOYED FROM', 'WHEN']) {
+        expect(find.text(h), findsOneWidget, reason: h);
+      }
+      for (final d in Seed.deployments('nestofar')) {
+        expect(find.byKey(Key('deploy.deployment.${d.id}')), findsOneWidget);
+      }
+      final failed = find.byKey(const Key('deploy.deployment.470'));
+      expect(find.descendant(of: failed, matching: find.text('Failed')), findsOneWidget);
+      expect(find.descendant(of: failed, matching: find.text('This machine')), findsOneWidget);
+      expect(find.descendant(of: failed, matching: find.text('by alfinjiji · exit code 1')), findsOneWidget);
+      final prod = find.byKey(const Key('deploy.deployment.498'));
+      expect(find.descendant(of: prod, matching: find.text('Deployed')), findsOneWidget);
+      expect(find.descendant(of: prod, matching: find.text('WorkPulse runner')), findsOneWidget);
+      expect(find.descendant(of: prod, matching: find.text('2aac8a2')), findsOneWidget);
+      expect(find.text('Deploying'), findsOneWidget);
+    });
+
+    testWidgets('empty and error states', (tester) async {
+      final ci = ScriptedCi(
+        runs: (id, _) => Stream.value(Seed.runs(id)),
+        deployments: (id, call) => switch (id) {
+          'nestofar' when call == 1 => Stream.error(const NetworkFailure()),
+          _ => Stream.value(const []),
+        },
+      );
+      await openDeployments(tester, overrides: [ciProviderProvider.overrideWithValue(ci)]);
+      await openTab(tester, DeploymentsTab.deployments);
+      expect(find.text("Couldn't load deployments"), findsOneWidget);
+      await tapKey(tester, 'deploy.retry');
+      expect(find.byKey(const Key('deploy.deployments.empty')), findsOneWidget);
+    });
+  });
+
+  group('Hosts', () {
+    testWidgets('host cards: health, slots, resources, agent, last seen; unreachable with the read error', (
+      tester,
+    ) async {
+      await openDeployments(tester);
+      await openTab(tester, DeploymentsTab.hosts);
+
+      Finder inHost(String id, Finder f) =>
+          find.descendant(of: find.byKey(Key('deploy.host.$id')), matching: f);
+      String text(String key) => tester.widget<Text>(find.byKey(Key(key))).data!;
+
+      expect(text('deploy.host.home.health'), 'Online');
+      expect(text('deploy.host.home.meta'), contains('agent 0.1.0'));
+      expect(text('deploy.host.home.meta'), contains('last seen just now'));
+      expect(inHost('home', find.text('this machine')), findsOneWidget);
+      // 2 CI slots both busy, the deploy slot free and reserved.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('deploy.slots.home.wp-ci')),
+          matching: find.text('2 used · 0 free'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('deploy.slots.home.wp-deploy')),
+          matching: find.text('0 used · 1 free · reserved for deploys'),
+        ),
+        findsOneWidget,
+      );
+      expect(inHost('home', find.text('load 2.4 · 8 cores')), findsOneWidget);
+      expect(inHost('home', find.text('gate at 6.4')), findsOneWidget);
+      expect(inHost('home', find.text('62% used of 31 GB')), findsOneWidget);
+      expect(inHost('home', find.text('182 GB free of 468 GB')), findsOneWidget);
+      expect(inHost('home', find.textContaining("Won't serve alfinjiji/workpulse")), findsOneWidget);
+
+      expect(text('deploy.host.office.health'), 'Unreachable');
+      expect(text('deploy.host.office.meta'), contains('last seen 2h ago'));
+      final unreachable = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const Key('deploy.host.office.unreachable')),
+          matching: find.byType(Text),
+        ),
+      );
+      expect(unreachable.data, contains('No status since 2h ago'));
+      expect(unreachable.data, contains('No route to host'));
+      // office doesn't report disk.
+      expect(inHost('office', find.text('not reported')), findsOneWidget);
+    });
+
+    testWidgets('queue: waiting jobs by class with repo, wait and allowed hosts', (tester) async {
+      await openDeployments(tester);
+      await openTab(tester, DeploymentsTab.hosts);
+      final queue = find.byKey(const Key('deploy.queue'));
+      expect(find.descendant(of: queue, matching: find.text('2 waiting')), findsOneWidget);
+      expect(find.descendant(of: queue, matching: find.text('wp-ci · 2')), findsOneWidget);
+      final job = find.byKey(const Key('deploy.queue.90081401'));
+      expect(find.descendant(of: job, matching: find.text('nestofar · check')), findsOneWidget);
+      expect(find.descendant(of: job, matching: find.textContaining('waiting ')), findsOneWidget);
+      expect(find.descendant(of: job, matching: find.text('Home server')), findsOneWidget);
+      // core-be has CI slots on both hosts.
+      final core = find.byKey(const Key('deploy.queue.90071402'));
+      expect(find.descendant(of: core, matching: find.text('Office desktop')), findsOneWidget);
+    });
+
+    testWidgets('gate closed shows the reason', (tester) async {
+      await openDeployments(tester, hosts: FakeRunnerHostRepo(hosts: [gatedHome()]));
+      await openTab(tester, DeploymentsTab.hosts);
+      expect(tester.widget<Text>(find.byKey(const Key('deploy.host.home.health'))).data, 'Not taking jobs');
+      expect(find.byKey(const Key('deploy.host.home.gate')), findsOneWidget);
+      expect(find.textContaining('Gate closed: memory 92% > 85%'), findsOneWidget);
+    });
+
+    testWidgets('no hosts', (tester) async {
+      await openDeployments(tester, hosts: FakeRunnerHostRepo(hosts: const []));
+      await openTab(tester, DeploymentsTab.hosts);
+      expect(find.byKey(const Key('deploy.hosts.empty')), findsOneWidget);
+      expect(find.text('No runner hosts yet'), findsOneWidget);
+    });
+
+    testWidgets('an empty queue says so', (tester) async {
+      final home = freshHosts().first;
+      await openDeployments(
+        tester,
+        hosts: FakeRunnerHostRepo(
+          hosts: [home.copyWith(status: home.status!.copyWith(queuedJobs: const []))],
+        ),
+      );
+      await openTab(tester, DeploymentsTab.hosts);
+      expect(find.byKey(const Key('deploy.queue.empty')), findsOneWidget);
+    });
+
+    testWidgets('error with Retry, and a banner when a later read fails', (tester) async {
+      final hosts = ScriptedHosts(
+        (call) => switch (call) {
+          1 => Stream.error(const NetworkFailure()),
+          _ => dataThenError(freshHosts(), const NetworkFailure()),
+        },
+      );
+      await openDeployments(tester, hosts: hosts);
+      await openTab(tester, DeploymentsTab.hosts);
+      expect(find.text("Couldn't load runner hosts"), findsOneWidget);
+      await tapKey(tester, 'deploy.retry');
+      expect(find.byKey(const Key('deploy.host.home')), findsOneWidget);
+      expect(find.byKey(const Key('deploy.staleBanner')), findsOneWidget);
+    });
+  });
+
+  group('logic', () {
+    test('resource bars go red past the default thresholds', () {
+      final s = Seed.runnerHosts().first.status!;
+      final calm = resourceReadings(s, HostThresholds.of(s));
+      expect(calm.map((r) => r.over), [false, false, false]);
+      expect(calm[0].threshold, .8);
+      expect(calm[1].threshold, .85);
+
+      final busy = HostStatus(
+        hostId: 'h',
+        hostName: 'h',
+        updatedAt: DateTime(2026),
+        capability: const HostCapability(cpus: 4, diskTotalGb: 100),
+        load: const HostLoad(load1: 3.5, memoryUsedPercent: 90, diskFreeGb: 10),
+      );
+      final r = resourceReadings(busy, HostThresholds.defaults);
+      expect(r.map((x) => x.over), [true, true, true]);
+      expect(r[2].fraction, closeTo(.9, 1e-9));
+      expect(r[2].threshold, closeTo(.85, 1e-9));
+    });
+
+    test('a waiting job is listed once, deploys first', () {
+      final at = DateTime(2026, 12, 8, 10);
+      QueuedJob job(int id, String cls, int minAgo) => QueuedJob(
+        repo: 'o/r',
+        runId: id,
+        jobId: id,
+        name: 'j$id',
+        runnerClass: cls,
+        queuedAt: at.subtract(Duration(minutes: minAgo)),
+      );
+      RunnerHost host(String id, List<QueuedJob> q) => RunnerHost(
+        id: id,
+        name: id,
+        status: HostStatus(
+          hostId: id,
+          hostName: id,
+          updatedAt: at,
+          capability: const HostCapability(classes: ['wp-ci', 'wp-deploy']),
+          queuedJobs: q,
+        ),
+      );
+      final jobs = waitingJobs([
+        host('a', [job(1, 'wp-ci', 5), job(2, 'wp-deploy', 1)]),
+        host('b', [job(1, 'wp-ci', 5)]),
+      ]);
+      expect(jobs.map((j) => j.job.jobId), [2, 1]);
+      expect(jobs.last.hosts, ['a', 'b']);
+    });
+  });
+}

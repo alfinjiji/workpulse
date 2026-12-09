@@ -93,7 +93,11 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// App-wide keys: Ctrl+1…9 the sidebar screens, Ctrl+, Settings,
   /// Ctrl+Shift+N notifications, F5 / Ctrl+R refresh GitHub data.
   Map<ShortcutActivator, VoidCallback> _shortcuts() {
-    final items = sidebarRoutes(ref.read(capabilitiesProvider));
+    final items = sidebarRoutes(
+      ref.read(capabilitiesProvider),
+      // Watched: turning the preview on or off renumbers the keys.
+      pipelines: ref.watch(pipelinesEnabledProvider),
+    );
     void refresh() {
       final id = ref.read(selectedProjectProvider);
       if (id.isNotEmpty) unawaited(ref.read(boardRepoProvider).refresh(id));

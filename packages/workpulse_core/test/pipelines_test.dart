@@ -183,6 +183,8 @@ void main() {
       expect(s.appliedConfigVersion, isNull);
       expect(s.capability.classes, isEmpty);
       expect(s.load.load1, isNull);
+      expect(s.load.diskFreeGb, isNull);
+      expect(s.capability.diskTotalGb, isNull);
       expect(s.slots, isEmpty);
       expect(s.runners, isEmpty);
       expect(s.queuedJobs, isEmpty);
@@ -226,6 +228,17 @@ void main() {
       });
       expect(fixed.capacity!.slotsMode, SlotsMode.fixed);
       expect(fixed.capacity!.slotLimit, isNull);
+    });
+
+    test('disk figures are read when the agent reports them', () {
+      final s = HostStatus.fromJson({
+        'hostId': 'h',
+        'updatedAt': '2026-12-08T10:00:00Z',
+        'capability': {'diskTotalGb': 468},
+        'load': {'diskFreeGb': 12.5},
+      });
+      expect(s.capability.diskTotalGb, 468);
+      expect(s.load.diskFreeGb, 12.5);
     });
 
     test('unknown runner states read as unknown', () {
