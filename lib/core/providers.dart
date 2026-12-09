@@ -562,6 +562,33 @@ final notificationSourcesProvider = Provider<void>((ref) {
   }, fireImmediately: true);
 });
 
+/// Pipeline notifications for the projects with pipelines on, while
+/// pipelines and their notification category are on (off: nothing is
+/// watched, and turning it back on starts from a fresh first snapshot).
+final pipelineNotificationsProvider = Provider<void>((ref) {
+  if (ref.watch(githubDemoProvider)) return;
+  final feed = PipelineNotifications(
+    center: ref.watch(notificationCenterProvider),
+    ci: ref.watch(ciProviderProvider),
+    hostRepo: ref.watch(runnerHostRepoProvider),
+    queueWait: () => Duration(minutes: ref.read(appSettingsProvider).queueWaitMinutes),
+  );
+  ref.onDispose(feed.dispose);
+  feed.live = ref.read(appForegroundProvider);
+  ref.listen(appForegroundProvider, (_, shown) => feed.live = shown);
+  bool on() {
+    final s = ref.read(appSettingsProvider);
+    return s.pipelinesEnabled && s.notifies(NotificationCategory.pipelines);
+  }
+
+  void apply() => feed.setProjects(on() ? ref.read(pipelineProjectsProvider).value ?? const [] : const []);
+  ref.listen(
+    appSettingsProvider.select((s) => s.pipelinesEnabled && s.notifies(NotificationCategory.pipelines)),
+    (_, _) => apply(),
+  );
+  ref.listen(pipelineProjectsProvider, (_, _) => apply(), fireImmediately: true);
+});
+
 /// The last release version announced in the bell / on the desktop.
 const _notifiedUpdateKey = 'update.notified';
 

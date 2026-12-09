@@ -212,5 +212,188 @@ void main() {
       ]);
       await sources.dispose();
     });
+    group('PipelineNotifications', () {
+      test('posts a failed default-branch run, a deploy, an offline host and a long queue', () async {
+        var now = t0;
+        final ci = _Ci();
+        final hosts = StreamController<List<RunnerHost>>.broadcast();
+        final feed = PipelineNotifications(
+          center: center,
+          ci: ci,
+          hostRepo: _Hosts(hosts.stream),
+          queueWait: () => const Duration(minutes: 15),
+          clock: () => now,
+          tick: const Duration(hours: 1),
+        );
+        addTearDown(feed.dispose);
+        const project = PipelineProject(projectId: 'shop', repo: RepoRef('o', 'shop'), enabled: true);
+        feed.setProjects([project, const PipelineProject(projectId: 'off', repo: RepoRef('o', 'off'))]);
+        await pumpEventQueue();
+        expect(ci.watched, {'shop'});
+
+        WorkflowRun run(RunConclusion? c, DateTime updated) => WorkflowRun(
+          id: 1,
+          name: 'CI',
+          runNumber: 7,
+          headBranch: 'trunk',
+          headSha: 'abcdef123',
+          event: 'push',
+          actor: 'alfin',
+          status: c == null ? RunStatus.inProgress : RunStatus.completed,
+          conclusion: c,
+          createdAt: t0,
+          updatedAt: updated,
+          htmlUrl: Uri.parse('https://github.com/o/shop/actions/runs/1'),
+        );
+        Deployment deploy(DeploymentState s) => Deployment(
+          id: 9,
+          sha: 'abcdef123',
+          ref: 'trunk',
+          environment: 'prod',
+          creator: 'alfin',
+          state: s,
+          source: DeploySource.runner,
+          createdAt: t0,
+          updatedAt: now,
+        );
+        RunnerHost host(DateTime seen, {List<QueuedJob> queued = const []}) => RunnerHost(
+          id: 'h1',
+          name: 'box',
+          serverId: 's1',
+          status: HostStatus(hostId: 'h1', hostName: 'box', updatedAt: seen, queuedJobs: queued),
+        );
+        final job = QueuedJob(
+          repo: 'o/shop',
+          runId: 1,
+          jobId: 2,
+          name: 'build',
+          runnerClass: 'wp-ci',
+          queuedAt: t0,
+        );
+
+        // First snapshots only seed.
+        ci.runs.add([run(null, t0)]);
+        ci.deploys.add([deploy(DeploymentState.inProgress)]);
+        hosts.add([
+          host(t0, queued: [job]),
+        ]);
+        await pumpEventQueue();
+        expect(await center.watch().first, isEmpty);
+
+        now = t0.add(const Duration(minutes: 20));
+        ci.runs.add([run(RunConclusion.failure, now)]);
+        ci.deploys.add([deploy(DeploymentState.failure)]);
+        feed.checkHosts();
+        await pumpEventQueue();
+        final titles = (await center.watch().first).map((n) => n.title).toSet();
+        expect(titles, {
+          'CI failed on trunk',
+          'Deploy of abcdef1 to prod failed',
+          'Runner host box is offline',
+        });
+        expect(ci.branchReads, 1);
+
+        // Back online with the job still waiting: the queue warning.
+        hosts.add([
+          host(now, queued: [job]),
+        ]);
+        await pumpEventQueue();
+        final all = await center.watch().first;
+        expect(all.map((n) => n.title), contains('build has been queued for 20 min'));
+        expect(all, hasLength(4));
+        expect(all.every((n) => n.category == NotificationCategory.pipelines), isTrue);
+
+        // Everything off: unsubscribed.
+        feed.setProjects(const []);
+        await pumpEventQueue();
+        expect(ci.watched, isEmpty);
+        expect(hosts.hasListener, isFalse);
+        await hosts.close();
+      });
+
+      test('hosts are not judged in the background or right after coming back', () async {
+        var now = t0;
+        final hosts = StreamController<List<RunnerHost>>.broadcast();
+        final feed = PipelineNotifications(
+          center: center,
+          ci: _Ci(),
+          hostRepo: _Hosts(hosts.stream),
+          queueWait: () => const Duration(minutes: 15),
+          clock: () => now,
+          tick: const Duration(hours: 1),
+        );
+        addTearDown(feed.dispose);
+        feed.setProjects(const [
+          PipelineProject(projectId: 'shop', repo: RepoRef('o', 'shop'), enabled: true),
+        ]);
+        final h = RunnerHost(
+          id: 'h1',
+          name: 'box',
+          serverId: 's1',
+          status: HostStatus(hostId: 'h1', hostName: 'box', updatedAt: t0),
+        );
+        hosts.add([h]);
+        await pumpEventQueue();
+        feed.live = false;
+        now = t0.add(const Duration(minutes: 30));
+        feed.checkHosts();
+        feed.live = true;
+        feed.checkHosts();
+        await pumpEventQueue();
+        expect(await center.watch().first, isEmpty);
+        now = now.add(const Duration(minutes: 1));
+        feed.checkHosts();
+        await pumpEventQueue();
+        expect((await center.watch().first).single.title, 'Runner host box is offline');
+        await hosts.close();
+      });
+    });
   });
+}
+
+class _Ci implements CiProvider {
+  final runs = StreamController<List<WorkflowRun>>.broadcast();
+  final deploys = StreamController<List<Deployment>>.broadcast();
+  final watched = <String>{};
+  var branchReads = 0;
+
+  @override
+  Stream<List<WorkflowRun>> watchRuns(String projectId) {
+    watched.add(projectId);
+    return runs.stream;
+  }
+
+  @override
+  Stream<List<Deployment>> watchDeployments(String projectId) {
+    late final StreamController<List<Deployment>> out;
+    StreamSubscription<List<Deployment>>? sub;
+    out = StreamController(
+      onListen: () => sub = deploys.stream.listen(out.add),
+      onCancel: () async {
+        watched.remove(projectId);
+        await sub?.cancel();
+      },
+    );
+    return out.stream;
+  }
+
+  @override
+  Future<AppResult<String>> defaultBranch(String projectId) async {
+    branchReads++;
+    return const Ok('trunk');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Hosts implements RunnerHostRepo {
+  _Hosts(this.stream);
+  final Stream<List<RunnerHost>> stream;
+
+  @override
+  Stream<List<RunnerHost>> watchHosts() => stream;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

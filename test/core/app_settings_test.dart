@@ -9,8 +9,12 @@ void main() {
       autoLockMinutes: 60,
       notify: {...const AppSettings().notify, NotificationCategory.board: false},
       dnd: true,
+      queueWaitMinutes: 30,
     );
     final back = AppSettings.fromJson(s.toJson());
+    expect(back.queueWaitMinutes, 30);
+    expect(const AppSettings().queueWaitMinutes, 15);
+    expect(back.notifies(NotificationCategory.pipelines), isTrue);
     expect(back.confirmProd, isFalse);
     expect(back.autoLockMinutes, 60);
     expect(back.notifies(NotificationCategory.board), isFalse);

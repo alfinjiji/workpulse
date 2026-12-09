@@ -53,6 +53,9 @@ Future<void> runNotificationAction(
       router.go(AppRoute.notes.path);
     case 'update':
       router.go(AppRoute.update.path);
+    case 'deployments':
+      selectProject();
+      router.go(AppRoute.deployments.path);
     default:
       switch (n.category) {
         case NotificationCategory.pullRequests:
@@ -66,6 +69,9 @@ Future<void> runNotificationAction(
           router.go(AppRoute.notifications.path);
         case NotificationCategory.updates:
           router.go(AppRoute.update.path);
+        case NotificationCategory.pipelines:
+          selectProject();
+          router.go(AppRoute.deployments.path);
       }
   }
 }
