@@ -17,8 +17,11 @@ Future<void> tapKey(WidgetTester tester, String key) async {
 
 void main() {
   group('Settings → Pipelines', () {
-    testWidgets('hidden while the preview is off (the default)', (tester) async {
-      final c = await pumpApp(tester);
+    testWidgets('hidden while pipelines are off', (tester) async {
+      final store = MemorySettingsStore()..values[AppSettingsController.key] = {'pipelinesEnabled': false};
+      final c = await pumpApp(tester, settings: store);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
       expect(c.read(appSettingsProvider).pipelinesEnabled, isFalse);
       await tapKey(tester, 'nav.settings');
       expect(find.byKey(const Key('settings.tab.pipelines')), findsNothing);
@@ -26,8 +29,10 @@ void main() {
     });
 
     testWidgets('the preview switch shows the tab and persists', (tester) async {
-      final store = MemorySettingsStore();
+      final store = MemorySettingsStore()..values[AppSettingsController.key] = {'pipelinesEnabled': false};
       final c = await pumpApp(tester, settings: store);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
       await tapKey(tester, 'nav.settings');
       await tapKey(tester, 'settings.tab.updates');
       await tapKey(tester, 'switch.Pipelines preview');

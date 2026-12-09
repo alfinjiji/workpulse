@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import '../features/auth/data/github_auth.dart';
 import '../features/board/data/github_board_repo.dart';
 import '../features/deployments/data/db_pipeline_project_store.dart';
+import '../features/deployments/data/github_actions_provider.dart';
 import '../features/docker/data/autostart_file.dart';
 import '../features/docker/data/compose_runner.dart';
 import '../features/docker/data/engine_client.dart';
@@ -363,8 +364,8 @@ final serverRepoProvider = Provider<ServerRepo>(
       : DbServerRepo(ref.watch(databaseProvider), SshKeyScanner()),
 );
 
-/// Pipelines are a preview: hidden unless Settings turns them on, or in a
-/// demo build (`WORKPULSE_DEMO`), which always shows them.
+/// Pipelines (Deployments screen, Settings → Pipelines): on unless Settings
+/// turns them off; a demo build (`WORKPULSE_DEMO`) always shows them.
 final pipelinesEnabledProvider = Provider<bool>(
   (ref) => kDemoBuild || ref.watch(appSettingsProvider.select((s) => s.pipelinesEnabled)),
 );
@@ -380,12 +381,35 @@ final pipelineProjectsProvider = StreamProvider<List<PipelineProject>>(
   (ref) => ref.watch(pipelineProjectStoreProvider).watch(),
 );
 
-/// Workflow runs and deployments. On the fake in every mode for now: the
-/// Deployments screen is a preview built on sample data until the GitHub
-/// Actions adapter lands (#47).
-final ciProviderProvider = Provider<CiProvider>(
-  (ref) => FakeCiProvider(latency: ref.watch(demoLatencyProvider)),
-);
+/// Whether the app window is shown (not minimised or hidden); pollers slow
+/// down while it isn't. Kept up to date by the shell.
+class AppForeground extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void set(bool shown) => state = shown;
+}
+
+final appForegroundProvider = NotifierProvider<AppForeground, bool>(AppForeground.new);
+
+/// Workflow runs and deployments of the projects with pipelines on: GitHub
+/// Actions, or sample data in demo mode.
+final ciProviderProvider = Provider<CiProvider>((ref) {
+  if (ref.watch(githubDemoProvider)) return FakeCiProvider(latency: ref.watch(demoLatencyProvider));
+  final store = ref.watch(pipelineProjectStoreProvider);
+  final hosts = ref.watch(runnerHostRepoProvider);
+  final ci = GitHubActionsProvider(
+    client: ref.watch(githubClientProvider),
+    cache: ref.watch(apiCacheProvider),
+    repoOf: (id) async =>
+        (await store.watch().first).where((p) => p.projectId == id && p.enabled).firstOrNull?.repo,
+    hosts: () => hosts.watchHosts().first,
+  );
+  ci.foreground = ref.read(appForegroundProvider);
+  ref.listen(appForegroundProvider, (_, shown) => ci.foreground = shown);
+  ref.onDispose(ci.dispose);
+  return ci;
+});
 
 /// The runner hosts and their `status.json`. On the fake in every mode for
 /// now, until the agent status reader lands (#50).

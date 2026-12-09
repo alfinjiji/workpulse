@@ -41,6 +41,10 @@ class _AppShellState extends ConsumerState<AppShell> {
         final id = ref.read(selectedProjectProvider);
         if (id.isNotEmpty) ref.read(boardRepoProvider).refresh(id);
       },
+      // Hidden or minimised: pollers slow down (an unfocused window is still shown).
+      onStateChange: (s) => ref
+          .read(appForegroundProvider.notifier)
+          .set(s == AppLifecycleState.resumed || s == AppLifecycleState.inactive),
     );
     ref.read(autostartSyncProvider);
     ref.read(notificationSourcesProvider);

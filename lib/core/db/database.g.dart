@@ -392,8 +392,17 @@ class $ApiCacheEntriesTable extends ApiCacheEntries with TableInfo<$ApiCacheEntr
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _etagMeta = const VerificationMeta('etag');
   @override
-  List<GeneratedColumn> get $columns => [key, json, fetchedAt];
+  late final GeneratedColumn<String> etag = GeneratedColumn<String>(
+    'etag',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [key, json, fetchedAt, etag];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -418,6 +427,9 @@ class $ApiCacheEntriesTable extends ApiCacheEntries with TableInfo<$ApiCacheEntr
     } else if (isInserting) {
       context.missing(_fetchedAtMeta);
     }
+    if (data.containsKey('etag')) {
+      context.handle(_etagMeta, etag.isAcceptableOrUnknown(data['etag']!, _etagMeta));
+    }
     return context;
   }
 
@@ -433,6 +445,7 @@ class $ApiCacheEntriesTable extends ApiCacheEntries with TableInfo<$ApiCacheEntr
         DriftSqlType.dateTime,
         data['${effectivePrefix}fetched_at'],
       )!,
+      etag: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}etag']),
     );
   }
 
@@ -446,18 +459,29 @@ class ApiCacheEntry extends DataClass implements Insertable<ApiCacheEntry> {
   final String key;
   final String json;
   final DateTime fetchedAt;
-  const ApiCacheEntry({required this.key, required this.json, required this.fetchedAt});
+
+  /// The response's `ETag`, sent back as `If-None-Match` (REST reads, v9).
+  final String? etag;
+  const ApiCacheEntry({required this.key, required this.json, required this.fetchedAt, this.etag});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['key'] = Variable<String>(key);
     map['json'] = Variable<String>(json);
     map['fetched_at'] = Variable<DateTime>(fetchedAt);
+    if (!nullToAbsent || etag != null) {
+      map['etag'] = Variable<String>(etag);
+    }
     return map;
   }
 
   ApiCacheEntriesCompanion toCompanion(bool nullToAbsent) {
-    return ApiCacheEntriesCompanion(key: Value(key), json: Value(json), fetchedAt: Value(fetchedAt));
+    return ApiCacheEntriesCompanion(
+      key: Value(key),
+      json: Value(json),
+      fetchedAt: Value(fetchedAt),
+      etag: etag == null && nullToAbsent ? const Value.absent() : Value(etag),
+    );
   }
 
   factory ApiCacheEntry.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
@@ -466,6 +490,7 @@ class ApiCacheEntry extends DataClass implements Insertable<ApiCacheEntry> {
       key: serializer.fromJson<String>(json['key']),
       json: serializer.fromJson<String>(json['json']),
       fetchedAt: serializer.fromJson<DateTime>(json['fetchedAt']),
+      etag: serializer.fromJson<String?>(json['etag']),
     );
   }
   @override
@@ -475,16 +500,27 @@ class ApiCacheEntry extends DataClass implements Insertable<ApiCacheEntry> {
       'key': serializer.toJson<String>(key),
       'json': serializer.toJson<String>(json),
       'fetchedAt': serializer.toJson<DateTime>(fetchedAt),
+      'etag': serializer.toJson<String?>(etag),
     };
   }
 
-  ApiCacheEntry copyWith({String? key, String? json, DateTime? fetchedAt}) =>
-      ApiCacheEntry(key: key ?? this.key, json: json ?? this.json, fetchedAt: fetchedAt ?? this.fetchedAt);
+  ApiCacheEntry copyWith({
+    String? key,
+    String? json,
+    DateTime? fetchedAt,
+    Value<String?> etag = const Value.absent(),
+  }) => ApiCacheEntry(
+    key: key ?? this.key,
+    json: json ?? this.json,
+    fetchedAt: fetchedAt ?? this.fetchedAt,
+    etag: etag.present ? etag.value : this.etag,
+  );
   ApiCacheEntry copyWithCompanion(ApiCacheEntriesCompanion data) {
     return ApiCacheEntry(
       key: data.key.present ? data.key.value : this.key,
       json: data.json.present ? data.json.value : this.json,
       fetchedAt: data.fetchedAt.present ? data.fetchedAt.value : this.fetchedAt,
+      etag: data.etag.present ? data.etag.value : this.etag,
     );
   }
 
@@ -493,37 +529,42 @@ class ApiCacheEntry extends DataClass implements Insertable<ApiCacheEntry> {
     return (StringBuffer('ApiCacheEntry(')
           ..write('key: $key, ')
           ..write('json: $json, ')
-          ..write('fetchedAt: $fetchedAt')
+          ..write('fetchedAt: $fetchedAt, ')
+          ..write('etag: $etag')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(key, json, fetchedAt);
+  int get hashCode => Object.hash(key, json, fetchedAt, etag);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is ApiCacheEntry &&
           other.key == this.key &&
           other.json == this.json &&
-          other.fetchedAt == this.fetchedAt);
+          other.fetchedAt == this.fetchedAt &&
+          other.etag == this.etag);
 }
 
 class ApiCacheEntriesCompanion extends UpdateCompanion<ApiCacheEntry> {
   final Value<String> key;
   final Value<String> json;
   final Value<DateTime> fetchedAt;
+  final Value<String?> etag;
   final Value<int> rowid;
   const ApiCacheEntriesCompanion({
     this.key = const Value.absent(),
     this.json = const Value.absent(),
     this.fetchedAt = const Value.absent(),
+    this.etag = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ApiCacheEntriesCompanion.insert({
     required String key,
     required String json,
     required DateTime fetchedAt,
+    this.etag = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : key = Value(key),
        json = Value(json),
@@ -532,12 +573,14 @@ class ApiCacheEntriesCompanion extends UpdateCompanion<ApiCacheEntry> {
     Expression<String>? key,
     Expression<String>? json,
     Expression<DateTime>? fetchedAt,
+    Expression<String>? etag,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (key != null) 'key': key,
       if (json != null) 'json': json,
       if (fetchedAt != null) 'fetched_at': fetchedAt,
+      if (etag != null) 'etag': etag,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -546,12 +589,14 @@ class ApiCacheEntriesCompanion extends UpdateCompanion<ApiCacheEntry> {
     Value<String>? key,
     Value<String>? json,
     Value<DateTime>? fetchedAt,
+    Value<String?>? etag,
     Value<int>? rowid,
   }) {
     return ApiCacheEntriesCompanion(
       key: key ?? this.key,
       json: json ?? this.json,
       fetchedAt: fetchedAt ?? this.fetchedAt,
+      etag: etag ?? this.etag,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -568,6 +613,9 @@ class ApiCacheEntriesCompanion extends UpdateCompanion<ApiCacheEntry> {
     if (fetchedAt.present) {
       map['fetched_at'] = Variable<DateTime>(fetchedAt.value);
     }
+    if (etag.present) {
+      map['etag'] = Variable<String>(etag.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -580,6 +628,7 @@ class ApiCacheEntriesCompanion extends UpdateCompanion<ApiCacheEntry> {
           ..write('key: $key, ')
           ..write('json: $json, ')
           ..write('fetchedAt: $fetchedAt, ')
+          ..write('etag: $etag, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3830,12 +3879,14 @@ typedef $$ApiCacheEntriesTableCreateCompanionBuilder = ApiCacheEntriesCompanion 
   required String key,
   required String json,
   required DateTime fetchedAt,
+  Value<String?> etag,
   Value<int> rowid,
 });
 typedef $$ApiCacheEntriesTableUpdateCompanionBuilder = ApiCacheEntriesCompanion Function({
   Value<String> key,
   Value<String> json,
   Value<DateTime> fetchedAt,
+  Value<String?> etag,
   Value<int> rowid,
 });
 
@@ -3855,6 +3906,9 @@ class $$ApiCacheEntriesTableFilterComposer extends Composer<_$AppDatabase, $ApiC
 
   ColumnFilters<DateTime> get fetchedAt =>
       $composableBuilder(column: $table.fetchedAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get etag =>
+      $composableBuilder(column: $table.etag, builder: (column) => ColumnFilters(column));
 }
 
 class $$ApiCacheEntriesTableOrderingComposer extends Composer<_$AppDatabase, $ApiCacheEntriesTable> {
@@ -3873,6 +3927,9 @@ class $$ApiCacheEntriesTableOrderingComposer extends Composer<_$AppDatabase, $Ap
 
   ColumnOrderings<DateTime> get fetchedAt =>
       $composableBuilder(column: $table.fetchedAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get etag =>
+      $composableBuilder(column: $table.etag, builder: (column) => ColumnOrderings(column));
 }
 
 class $$ApiCacheEntriesTableAnnotationComposer extends Composer<_$AppDatabase, $ApiCacheEntriesTable> {
@@ -3889,6 +3946,8 @@ class $$ApiCacheEntriesTableAnnotationComposer extends Composer<_$AppDatabase, $
 
   GeneratedColumn<DateTime> get fetchedAt =>
       $composableBuilder(column: $table.fetchedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get etag => $composableBuilder(column: $table.etag, builder: (column) => column);
 }
 
 class $$ApiCacheEntriesTableTableManager
@@ -3914,18 +3973,34 @@ class $$ApiCacheEntriesTableTableManager
           createFilteringComposer: () => $$ApiCacheEntriesTableFilterComposer($db: db, $table: table),
           createOrderingComposer: () => $$ApiCacheEntriesTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () => $$ApiCacheEntriesTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback: ({
-            Value<String> key = const Value.absent(),
-            Value<String> json = const Value.absent(),
-            Value<DateTime> fetchedAt = const Value.absent(),
-            Value<int> rowid = const Value.absent(),
-          }) => ApiCacheEntriesCompanion(key: key, json: json, fetchedAt: fetchedAt, rowid: rowid),
-          createCompanionCallback: ({
-            required String key,
-            required String json,
-            required DateTime fetchedAt,
-            Value<int> rowid = const Value.absent(),
-          }) => ApiCacheEntriesCompanion.insert(key: key, json: json, fetchedAt: fetchedAt, rowid: rowid),
+          updateCompanionCallback:
+              ({
+                Value<String> key = const Value.absent(),
+                Value<String> json = const Value.absent(),
+                Value<DateTime> fetchedAt = const Value.absent(),
+                Value<String?> etag = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ApiCacheEntriesCompanion(
+                key: key,
+                json: json,
+                fetchedAt: fetchedAt,
+                etag: etag,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String key,
+                required String json,
+                required DateTime fetchedAt,
+                Value<String?> etag = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ApiCacheEntriesCompanion.insert(
+                key: key,
+                json: json,
+                fetchedAt: fetchedAt,
+                etag: etag,
+                rowid: rowid,
+              ),
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (

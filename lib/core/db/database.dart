@@ -29,6 +29,9 @@ class ApiCacheEntries extends Table {
   TextColumn get json => text()();
   DateTimeColumn get fetchedAt => dateTime()();
 
+  /// The response's `ETag`, sent back as `If-None-Match` (REST reads, v9).
+  TextColumn get etag => text().nullable()();
+
   @override
   Set<Column<Object>> get primaryKey => {key};
 }
@@ -184,7 +187,7 @@ class AppDatabase extends _$AppDatabase {
   );
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -202,6 +205,8 @@ class AppDatabase extends _$AppDatabase {
       // v4–6 created `servers` without it.
       if (from >= 4 && from < 7) await m.addColumn(servers, servers.startupCommand);
       if (from < 8) await m.createTable(pipelineProjects);
+      // v2–8 created `api_cache_entries` without it.
+      if (from >= 2 && from < 9) await m.addColumn(apiCacheEntries, apiCacheEntries.etag);
     },
   );
 
@@ -227,7 +232,14 @@ class AppDatabase extends _$AppDatabase {
   Future<String?> getCache(String key) async =>
       (await (select(apiCacheEntries)..where((c) => c.key.equals(key))).getSingleOrNull())?.json;
 
-  Future<void> setCache(String key, String json) => into(
-    apiCacheEntries,
-  ).insertOnConflictUpdate(ApiCacheEntriesCompanion.insert(key: key, json: json, fetchedAt: DateTime.now()));
+  Future<void> setCache(String key, String json, {String? etag}) => into(apiCacheEntries)
+      .insertOnConflictUpdate(
+        ApiCacheEntriesCompanion.insert(key: key, json: json, fetchedAt: DateTime.now(), etag: Value(etag)),
+      );
+
+  /// A cached REST response with its `ETag` (null when it had none).
+  Future<({String json, String? etag})?> getCacheEntry(String key) async {
+    final row = await (select(apiCacheEntries)..where((c) => c.key.equals(key))).getSingleOrNull();
+    return row == null ? null : (json: row.json, etag: row.etag);
+  }
 }
