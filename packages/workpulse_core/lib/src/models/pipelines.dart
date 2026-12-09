@@ -644,40 +644,77 @@ class DeployRecipe {
     'env': env,
   };
 
-  /// Throws a [FormatException] saying what's wrong with the file.
-  factory DeployRecipe.fromJson(Map<String, Object?> j) {
+  /// Throws a [FormatException] saying what's wrong with the file; its
+  /// message starts with [file].
+  factory DeployRecipe.fromJson(Map<String, Object?> j, {String file = 'deploy.yml'}) {
     if (j['version'] != version) {
-      throw FormatException('deploy.yml: "version" must be $version, got ${j['version']}');
+      throw FormatException('$file: "version" must be $version, got ${j['version']}');
     }
     final command = j['command'];
     if (command is! String || command.trim().isEmpty) {
-      throw const FormatException('deploy.yml: "command" must be a non-empty string');
+      throw FormatException('$file: "command" must be a non-empty string');
     }
     final envs = j['environments'];
     if (envs is! List || envs.isEmpty) {
-      throw const FormatException('deploy.yml: "environments" must list staging and/or prod');
+      throw FormatException('$file: "environments" must list staging and/or prod');
     }
     final environments = <VaultEnv>[];
     for (final e in envs) {
       final env = switch (e) {
         'staging' => VaultEnv.staging,
         'prod' => VaultEnv.prod,
-        _ => throw FormatException('deploy.yml: unknown environment "$e" (use staging or prod)'),
+        _ => throw FormatException('$file: unknown environment "$e" (use staging or prod)'),
       };
       if (!environments.contains(env)) environments.add(env);
     }
     final names = j['env'] ?? const <Object?>[];
-    if (names is! List) throw const FormatException('deploy.yml: "env" must be a list of names');
+    if (names is! List) throw FormatException('$file: "env" must be a list of names');
     final env = <String>[];
     for (final n in names) {
       if (n is! String || !envNamePattern.hasMatch(n)) {
-        throw FormatException('deploy.yml: "$n" is not a valid variable name (A-Z, 0-9, _)');
+        throw FormatException('$file: "$n" is not a valid variable name (A-Z, 0-9, _)');
       }
-      if (env.contains(n)) throw FormatException('deploy.yml: "$n" is listed twice');
+      if (env.contains(n)) throw FormatException('$file: "$n" is listed twice');
       env.add(n);
     }
     return DeployRecipe(command: command.trim(), environments: environments, env: env);
   }
+}
+
+/// Which vault entry supplies [envVar] when [projectId] deploys to
+/// [environment] from this machine. Only the entry's id is kept (like
+/// `ServerProfile.vaultRef`); the value is read from the vault at deploy time.
+@immutable
+class DeploySecretBinding {
+  const DeploySecretBinding({
+    required this.projectId,
+    required this.environment,
+    required this.envVar,
+    required this.vaultEntryId,
+  });
+
+  final String projectId;
+
+  /// `staging` or `prod`; WorkPulse never deploys `dev`.
+  final VaultEnv environment;
+
+  /// A name from the recipe's `env` ([DeployRecipe.envNamePattern]).
+  final String envVar;
+  final String vaultEntryId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is DeploySecretBinding &&
+      other.projectId == projectId &&
+      other.environment == environment &&
+      other.envVar == envVar &&
+      other.vaultEntryId == vaultEntryId;
+
+  @override
+  int get hashCode => Object.hash(projectId, environment, envVar, vaultEntryId);
+
+  @override
+  String toString() => 'DeploySecretBinding($projectId/${environment.name}/$envVar → $vaultEntryId)';
 }
 
 // --- Runner hosts (wp-agent status.json) ----------------------------------------

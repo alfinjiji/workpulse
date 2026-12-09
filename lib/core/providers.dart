@@ -9,8 +9,10 @@ import 'package:path/path.dart' as p;
 
 import '../features/auth/data/github_auth.dart';
 import '../features/board/data/github_board_repo.dart';
+import '../features/deployments/data/db_deploy_secret_binding_store.dart';
 import '../features/deployments/data/db_pipeline_project_store.dart';
 import '../features/deployments/data/github_actions_provider.dart';
+import '../features/deployments/data/file_deploy_recipe_source.dart';
 import '../features/docker/data/autostart_file.dart';
 import '../features/docker/data/compose_runner.dart';
 import '../features/docker/data/engine_client.dart';
@@ -410,6 +412,23 @@ final ciProviderProvider = Provider<CiProvider>((ref) {
   ref.onDispose(ci.dispose);
   return ci;
 });
+
+/// Which vault entry feeds each variable of a local deploy.
+final deploySecretBindingStoreProvider = Provider<DeploySecretBindingStore>(
+  (ref) => ref.watch(githubDemoProvider)
+      ? FakeDeploySecretBindingStore()
+      : DbDeploySecretBindingStore(ref.watch(databaseProvider)),
+);
+
+/// A project's local deploy bindings (every environment).
+final deploySecretBindingsProvider = StreamProvider.family<List<DeploySecretBinding>, String>(
+  (ref, projectId) => ref.watch(deploySecretBindingStoreProvider).watch(projectId),
+);
+
+/// Reads `.workpulse/deploy.yml` from a project's local clone.
+final deployRecipeSourceProvider = Provider<DeployRecipeSource>(
+  (ref) => ref.watch(githubDemoProvider) ? FakeDeployRecipeSource() : FileDeployRecipeSource(),
+);
 
 /// The runner hosts and their `status.json`. On the fake in every mode for
 /// now, until the agent status reader lands (#50).
