@@ -8,6 +8,7 @@ import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import '../../../core/widgets/status_dot.dart';
+import 'deployments_providers.dart';
 
 /// Laptop deploys arrive with #53.
 const kLaptopDeployLater = 'Deploying from this machine is coming soon';
@@ -33,8 +34,8 @@ class DeployDialog extends ConsumerStatefulWidget {
   final PipelineProject project;
   final String? projectName;
 
-  /// The environments offered (the repo's recipe's, once it can be read);
-  /// null: staging and prod.
+  /// The environments offered; null: the local recipe's
+  /// (`.workpulse/deploy.yml`), else staging and prod.
   final List<VaultEnv>? environments;
 
   @override
@@ -46,7 +47,9 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
   late final bool _confirmProd;
   final _ref = TextEditingController();
   final _confirm = TextEditingController();
-  late VaultEnv _env;
+
+  /// The picked environment (null: the first offered).
+  VaultEnv? _picked;
   var _runOn = DeployTarget.pool;
 
   /// The looked-up head of [_ref] (null while looking or before).
@@ -58,7 +61,28 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
   var _busy = false;
   String? _error;
 
-  List<VaultEnv> get _envs => widget.environments ?? const [VaultEnv.staging, VaultEnv.prod];
+  static const _defaultEnvs = [VaultEnv.staging, VaultEnv.prod];
+
+  /// The local recipe of the project, if one was read (null while loading,
+  /// without one, or when it doesn't parse).
+  DeployRecipe? get _recipe => ref.read(deployRecipeProvider(_id)).value?.valueOrNull;
+
+  /// Why the local recipe couldn't be used, shown as a hint.
+  String? get _recipeError => switch (ref.read(deployRecipeProvider(_id))) {
+    AsyncData(value: Err(:final error)) => error.message,
+    AsyncError(:final error) => '$error',
+    _ => null,
+  };
+
+  List<VaultEnv> get _envs {
+    final fromRecipe = [
+      for (final e in _recipe?.environments ?? const <VaultEnv>[])
+        if (_defaultEnvs.contains(e)) e,
+    ];
+    return widget.environments ?? (fromRecipe.isEmpty ? _defaultEnvs : fromRecipe);
+  }
+
+  VaultEnv get _env => _envs.contains(_picked) ? _picked! : _envs.first;
   bool get _hostedAllowed => widget.project.overflow is! NeverOverflow;
   bool get _needsTypedProd => _env == VaultEnv.prod && _confirmProd;
   String get _id => widget.project.projectId;
@@ -68,7 +92,6 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
     super.initState();
     _ci = ref.read(ciProviderProvider);
     _confirmProd = ref.read(confirmProdProvider);
-    _env = _envs.first;
     unawaited(_loadDefaultBranch());
   }
 
@@ -145,6 +168,8 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
 
   @override
   Widget build(BuildContext context) {
+    // Rebuilds once the recipe is read; the getters read it.
+    ref.watch(deployRecipeProvider(_id));
     final prod = _env == VaultEnv.prod;
     final name = widget.projectName ?? widget.project.repo.name;
     return Semantics(
@@ -178,11 +203,29 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
                 onChanged: _busy
                     ? (_) {}
                     : (e) => setState(() {
-                        _env = e;
+                        _picked = e;
                         _error = null;
                       }),
               ),
             ),
+            if (_recipeError case final e?)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  "Couldn't read the deploy recipe, offering staging and prod: $e",
+                  key: const Key('deploy.dialog.recipeError'),
+                  style: const TextStyle(fontSize: 12, color: AppColors.textFaint),
+                ),
+              )
+            else if (widget.environments == null && _recipe != null)
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text(
+                  'Environments from .workpulse/deploy.yml',
+                  key: Key('deploy.dialog.recipeHint'),
+                  style: TextStyle(fontSize: 12, color: AppColors.textFaint),
+                ),
+              ),
             const SizedBox(height: 18),
             const FieldLabel('Ref'),
             TextField(

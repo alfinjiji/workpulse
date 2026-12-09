@@ -427,6 +427,40 @@ void main() {
       expect(find.byKey(const Key('deploy.dialog.confirm')), findsNothing);
     });
 
+    testWidgets('environments come from the local recipe; a broken one falls back with a hint', (
+      tester,
+    ) async {
+      Finder env(String name) =>
+          find.descendant(of: find.byKey(const Key('deploy.dialog.env')), matching: find.text(name));
+      await openDeployments(
+        tester,
+        overrides: [
+          deployRecipeSourceProvider.overrideWithValue(
+            FakeDeployRecipeSource({
+              'nestofar': 'version: 1\ncommand: make deploy\nenvironments: [prod]\n',
+              'core-be': 'version: 1\ncommand: make deploy\nenvironments: [qa]\n',
+            }),
+          ),
+        ],
+      );
+      await openDialog(tester);
+      expect(env('prod'), findsOneWidget);
+      expect(env('staging'), findsNothing);
+      expect(find.byKey(const Key('deploy.dialog.recipeHint')), findsOneWidget);
+      expect(find.text('Deploy to prod'), findsOneWidget);
+      expect(find.byKey(const Key('deploy.dialog.confirm')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('dialog.close')));
+      await tester.pumpAndSettle();
+
+      // core-be's recipe doesn't parse: staging and prod, with the reason, not blocked.
+      await tapKey(tester, 'deploy.project.core-be');
+      await openDialog(tester);
+      expect(env('staging'), findsOneWidget);
+      expect(env('prod'), findsOneWidget);
+      expect(find.byKey(const Key('deploy.dialog.recipeError')), findsOneWidget);
+      expect(submit(tester).onPressed, isNotNull);
+    });
+
     testWidgets('with Confirm prod off, prod deploys without typing', (tester) async {
       final store = MemorySettingsStore()..values[AppSettingsController.key] = {'confirmProd': false};
       await pumpApp(
