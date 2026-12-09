@@ -34,7 +34,31 @@ Files on the host:
 | `~/.config/workpulse-agent/config.json` | you (WorkPulse later) | repos, classes, slot counts, capacity. Schema 2 (1 still loads), see `config.example.json` |
 | `~/.local/state/workpulse-agent/status.json` | the agent, atomically, every ~5 s | runners and their state, capability, load, `gate`, `capacity`, `dispatch`, `classSlots`, `queuedJobs`, `overflow`, errors / `lastError` |
 | `~/.local/state/workpulse-agent/state.json` | the agent | overflow: repos it flipped (with the previous values), counted hosted minutes, flip history. Survives restarts |
+| `~/.config/workpulse-agent/github.token` | WorkPulse | the runner PAT (`0600`); preferred over `.env` |
 | `infra/runners/.env` | you | `WP_RUNNER_PAT`. Git-ignored, must be `0600` |
+
+## Managed from WorkPulse
+
+Deployments → Hosts can do all of the setup below over SSH (the server profile's key, pinned host
+key); the host keeps working while the laptop is off.
+
+- **Install / Update agent**: WorkPulse uploads this directory and the agent's sources (shipped as
+  app assets, ~130 KB; base images pinned by digest) to `~/.local/share/workpulse-agent/stack`,
+  writes `config.json` and runs `make up` there **detached** (log: `~/.local/state/workpulse-agent/install.log`).
+  Images build on the host. A stack set up by hand (compose project `workpulse-runners`) is
+  adopted: same project, so its agent is replaced, not duplicated; its `.env` is copied over.
+  "Update agent" shows when `status.json` → `agentVersion` is older than the app's.
+- **Runner PAT**: stored in the WorkPulse vault (the host row keeps only the entry id) and written
+  over SSH stdin to `~/.config/workpulse-agent/github.token` (0600, tmp + `mv`). The agent prefers
+  it over `WP_RUNNER_PAT` and rereads it when it changes (rotation without a restart).
+- **Config**: WorkPulse owns `configVersion`, `repos` and `draining`, keeps everything else of an
+  existing `config.json` (hostId, namePrefix, capacity, dispatch …). Public repos, and repos whose
+  visibility WorkPulse doesn't know, are refused before anything is written.
+- **Drain** (`"draining": true`): no new runner registers, idle ones are deregistered, busy ones
+  finish and aren't replaced; `status.json` → `draining`. **Disable** = drain + WorkPulse stops
+  reading the host. **Remove** runs `docker compose -p workpulse-runners down --timeout 120`
+  (the agent deregisters its runners on SIGTERM), sweeps labelled leftovers, deletes
+  `github.token` and the uploaded stack (config and state stay).
 
 ## Setup on the home server
 

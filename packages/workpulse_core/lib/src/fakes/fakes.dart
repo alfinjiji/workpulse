@@ -884,14 +884,19 @@ class FakeSshConnector implements SshConnector {
   /// Commands passed to [exec], oldest first.
   final execLog = <String>[];
 
+  /// What each [exec] got on stdin (null: nothing), same order as [execLog].
+  final execStdin = <List<int>?>[];
+
   @override
   Future<AppResult<SshExecResult>> exec(
     ServerProfile server,
     String command, {
     Duration timeout = const Duration(seconds: 20),
+    List<int>? stdin,
   }) async {
     await Future<void>.delayed(latency);
     execLog.add(command);
+    execStdin.add(stdin);
     final handler = onExec;
     if (handler == null) {
       return Err(SshFailure('Running commands on ${server.name} is not available in demo mode'));

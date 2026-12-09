@@ -130,7 +130,10 @@ class HttpGitHubApi implements GitHubApi {
       _base = baseUri ?? Uri.parse('https://api.github.com'),
       _client = client ?? (HttpClient()..connectionTimeout = const Duration(seconds: 20));
 
-  final String _token;
+  String _token;
+
+  /// A rotated PAT (github.token changed on the host) is used from the next request on.
+  set token(String value) => _token = value;
   final Uri _base;
   final HttpClient _client;
   static const _timeout = Duration(seconds: 30);
@@ -333,6 +336,9 @@ class HttpGitHubApi implements GitHubApi {
       path: '${_base.path.replaceAll(RegExp(r'/$'), '')}$path',
       queryParameters: query,
     );
+    if (_token.isEmpty) {
+      throw GitHubException('$what: no runner PAT (github.token in the config directory, or WP_RUNNER_PAT)');
+    }
     try {
       final req = await _client.openUrl(method, uri).timeout(_timeout);
       req.headers

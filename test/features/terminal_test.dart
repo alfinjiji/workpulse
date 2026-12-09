@@ -250,6 +250,7 @@ class _DroppingConnector implements SshConnector {
     ServerProfile server,
     String command, {
     Duration timeout = const Duration(seconds: 20),
+    List<int>? stdin,
   }) async => const Err(SshFailure('not used'));
 
   @override

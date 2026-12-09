@@ -5,7 +5,8 @@
 #
 # Started by wp-agent next to a per-slot docker:dind; never run it with host bind mounts.
 #   docker build -f runner.Dockerfile -t workpulse-runner:22.04 .
-FROM ubuntu:22.04
+# Pinned by digest (multi-arch index); bump with `docker buildx imagetools inspect ubuntu:22.04`.
+FROM ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
 
 # Bump both together: https://github.com/actions/runner/releases (sha256 of actions-runner-linux-x64-*.tar.gz).
 # Runners are started with --disableupdate, and GitHub stops accepting runners that are too old,

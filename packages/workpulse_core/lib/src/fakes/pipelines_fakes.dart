@@ -4,6 +4,7 @@ import '../failures.dart';
 import '../models/pipelines.dart';
 import '../models/project.dart';
 import '../pipelines/deploy_recipe.dart';
+import '../pipelines/host_manage.dart';
 import '../models/vault.dart';
 import '../ports/ports.dart';
 import '../result.dart';
@@ -249,16 +250,124 @@ class FakeRunnerHostRepo implements RunnerHostRepo {
     return Ok(host);
   }
 
+  /// What each management call did, oldest first (`install host-x`, `drain host-x`, …).
+  final actions = <String>[];
+
+  /// When set, every management call fails with it.
+  AppFailure? actionError;
+
   @override
-  Future<AppResult<void>> remove(String hostId) async {
+  Future<AppResult<void>> remove(String hostId, {bool stopAgent = false}) async {
     await Future<void>.delayed(latency);
     final list = _hosts.value;
     if (!list.any((h) => h.id == hostId)) return const Err(NotFoundFailure());
+    if (stopAgent) {
+      if (actionError case final e?) return Err(e);
+      actions.add('stop $hostId');
+    }
     _hosts.value = [
       for (final h in list)
         if (h.id != hostId) h,
     ];
     return const Ok(null);
+  }
+
+  Future<AppResult<RunnerHost>> _act(
+    String hostId,
+    String action,
+    RunnerHost Function(RunnerHost h) change,
+  ) async {
+    await Future<void>.delayed(latency);
+    final host = _hosts.value.where((h) => h.id == hostId).firstOrNull;
+    if (host == null) return const Err(NotFoundFailure());
+    if (actionError case final e?) return Err(e);
+    actions.add('$action $hostId');
+    final next = change(host);
+    _hosts.value = [for (final h in _hosts.value) h.id == hostId ? next : h];
+    return Ok(next);
+  }
+
+  /// A running agent at the shipped version, its status fresh.
+  RunnerHost _installed(RunnerHost h) {
+    final now = DateTime.now();
+    final s =
+        h.status ??
+        HostStatus(hostId: h.id, hostName: h.name, updatedAt: now, slots: {for (final l in h.labels) l: 1});
+    return h.copyWith(
+      status: HostStatus.fromJson({
+        ..._statusJson(s),
+        'agentVersion': kAgentVersion,
+        'updatedAt': now.toUtc().toIso8601String(),
+      }),
+      readError: () => null,
+      offline: false,
+    );
+  }
+
+  static Map<String, Object?> _statusJson(HostStatus s) => {
+    'hostId': s.hostId,
+    'hostName': s.hostName,
+    'appliedConfigVersion': s.appliedConfigVersion,
+    'updatedAt': s.updatedAt.toUtc().toIso8601String(),
+    'gate': s.gate,
+    'draining': s.draining,
+    'slots': s.slots,
+  };
+
+  @override
+  Future<AppResult<String>> install(String hostId, {String? runnerPat}) async {
+    final r = await _act(
+      hostId,
+      'install',
+      (h) => _installed(h).copyWith(
+        hasRunnerPat: h.hasRunnerPat || runnerPat != null,
+        configVersion: (h.configVersion ?? 0) + 1,
+      ),
+    );
+    return r.map((h) => 'wp-agent $kAgentVersion is up on ${h.name}');
+  }
+
+  @override
+  Future<AppResult<String>> update(String hostId) async {
+    final r = await _act(hostId, 'update', _installed);
+    return r.map((h) => 'wp-agent $kAgentVersion is up on ${h.name}');
+  }
+
+  @override
+  Future<AppResult<int>> pushConfig(String hostId) async {
+    final r = await _act(hostId, 'config', (h) => h.copyWith(configVersion: (h.configVersion ?? 0) + 1));
+    return r.map((h) => h.configVersion!);
+  }
+
+  @override
+  Future<AppResult<void>> setRunnerPat(String hostId, String pat) async {
+    if (pat.trim().isEmpty) return const Err(UnknownFailure('Paste the runner PAT'));
+    final r = await _act(hostId, 'pat', (h) => h.copyWith(hasRunnerPat: true));
+    return r.map((_) {});
+  }
+
+  RunnerHost _drained(RunnerHost h, bool draining) => h.copyWith(
+    draining: draining,
+    status: switch (h.status) {
+      final s? => HostStatus.fromJson({..._statusJson(s), 'draining': draining || !h.enabled}),
+      null => null,
+    },
+  );
+
+  @override
+  Future<AppResult<void>> setDraining(String hostId, bool draining) async {
+    final r = await _act(hostId, draining ? 'drain' : 'resume', (h) => _drained(h, draining));
+    return r.map((_) {});
+  }
+
+  @override
+  Future<AppResult<void>> setEnabled(String hostId, bool enabled) async {
+    final r = await _act(
+      hostId,
+      enabled ? 'enable' : 'disable',
+      (h) => _drained(h.copyWith(enabled: enabled), h.draining),
+    );
+    return r.map((_) {});
   }
 }
 

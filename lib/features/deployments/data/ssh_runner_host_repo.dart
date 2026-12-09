@@ -1,34 +1,63 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:drift/drift.dart';
+import 'package:logging/logging.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/db/database.dart';
+import 'agent_bundle.dart';
+
+final _log = Logger('runner-hosts');
 
 /// Runner hosts reached over SSH through their server profile (vault key,
 /// pinned host key). The list lives in the `runner_hosts` table; each host's
 /// `status.json` is read with `cat` every [interval] while a Hosts or Runs
 /// view is on screen and the app is in the foreground, and kept in the table
-/// so an offline host still shows when it was last seen. Read-only: nothing
-/// is installed or changed on the hosts.
+/// so an offline host still shows when it was last seen.
+///
+/// Managing a host (#51) runs the scripts of core's `host_manage.dart` over
+/// the same connection: install / update (upload the stack, `make up`
+/// detached on the host), config.json, drain, disable, remove. The runner
+/// PAT goes to the vault (the row keeps its id in `configJson.patVaultRef`)
+/// and to the host only on a command's stdin; never into the table or a log.
 class SshRunnerHostRepo implements RunnerHostRepo {
   SshRunnerHostRepo({
     required AppDatabase db,
     required ServerRepo servers,
     required SshConnector ssh,
+    VaultRepo? vault,
+    Future<List<PipelineProject>> Function()? pipelineProjects,
+    Future<List<Project>> Function()? projects,
+    Future<List<int>> Function()? bundle,
     this.interval = const Duration(seconds: 15),
     this.offlineAfterMisses = 2,
+    this.installPoll = const Duration(seconds: 5),
+    this.installTimeout = const Duration(minutes: 45),
     DateTime Function()? clock,
   }) : _db = db,
        _servers = servers,
        _ssh = ssh,
+       _vault = vault,
+       _pipelineProjects = pipelineProjects ?? (() async => const []),
+       _projects = projects ?? (() async => const []),
+       _bundle = bundle ?? loadAgentBundle,
        _clock = clock ?? DateTime.now;
 
   final AppDatabase _db;
   final ServerRepo _servers;
   final SshConnector _ssh;
+  final VaultRepo? _vault;
+  final Future<List<PipelineProject>> Function() _pipelineProjects;
+  final Future<List<Project>> Function() _projects;
+  final Future<List<int>> Function() _bundle;
   final DateTime Function() _clock;
+
+  /// How often a running install is checked, and how long it may take
+  /// (the first runner image build downloads a few hundred MB).
+  final Duration installPoll;
+  final Duration installTimeout;
 
   /// How often `status.json` is read while shown.
   final Duration interval;
@@ -199,6 +228,7 @@ class SshRunnerHostRepo implements RunnerHostRepo {
 
   RunnerHost _toHost(RunnerHostRow r) {
     final read = _reads[r.id];
+    final config = _decode(r.configJson);
     return RunnerHost(
       id: r.id,
       name: r.name,
@@ -207,10 +237,18 @@ class SshRunnerHostRepo implements RunnerHostRepo {
         final List<Object?> l => l.whereType<String>().toList(),
         _ => const [],
       },
-      probe: switch (_decode(r.configJson)) {
+      probe: switch (config) {
         {'probe': final Map<String, Object?> p} => RunnerHostProbe.fromJson(p),
         _ => null,
       },
+      enabled: r.enabled,
+      draining: r.draining,
+      configVersion: switch (config) {
+        {'configVersion': final int v} => v,
+        _ => null,
+      },
+      hasRunnerPat: config is Map && config['patVaultRef'] is String,
+      activity: _activity[r.id],
       status: switch (_decode(r.lastStatusJson)) {
         final Map<String, Object?> j => _status(j),
         _ => null,
@@ -292,7 +330,17 @@ class SshRunnerHostRepo implements RunnerHostRepo {
   }
 
   @override
-  Future<AppResult<void>> remove(String hostId) async {
+  Future<AppResult<void>> remove(String hostId, {bool stopAgent = false}) async {
+    if (stopAgent) {
+      final r = await _manage<void>(hostId, 'Stopping wp-agent…', (t) async {
+        // The agent deregisters its runners on SIGTERM; give compose its 2 min grace and some.
+        final out = await _run(t, removeHostScript, timeout: const Duration(minutes: 4));
+        if (out case Err(:final error)) return Err<void, AppFailure>(error);
+        _log.info('stopped wp-agent on ${t.row.name} and removed the runner PAT file');
+        return const Ok(null);
+      });
+      if (r case Err(:final error)) return Err(error);
+    }
     final n = await _db.transaction(() async {
       await (_db.delete(_db.projectHostPins)..where((p) => p.hostId.equals(hostId))).go();
       return (_db.delete(_db.runnerHosts)..where((h) => h.id.equals(hostId))).go();
@@ -300,6 +348,328 @@ class SshRunnerHostRepo implements RunnerHostRepo {
     _reads.remove(hostId);
     return n == 0 ? const Err(NotFoundFailure()) : const Ok(null);
   }
+
+  // --- Managing (#51) ---------------------------------------------------------------
+
+  final _activity = <String, String>{};
+
+  void _setActivity(String hostId, String? text) {
+    if (text == null) {
+      _activity.remove(hostId);
+    } else {
+      _activity[hostId] = text;
+    }
+    _emit();
+  }
+
+  /// Runs [body] for [hostId] with [activity] on its card; one operation per
+  /// host at a time.
+  Future<AppResult<T>> _manage<T>(
+    String hostId,
+    String activity,
+    Future<AppResult<T>> Function(_Target t) body,
+  ) async {
+    if (_activity[hostId] case final busy?) return Err(UnknownFailure('Busy with the host: $busy'));
+    _setActivity(hostId, activity);
+    try {
+      final row = await _row(hostId);
+      if (row == null) return const Err(NotFoundFailure('That runner host no longer exists'));
+      final server = await _server(row.serverId);
+      if (server == null) {
+        return const Err(NotFoundFailure('Its server profile is gone: remove the host and add it again'));
+      }
+      return await body(_Target(row, server));
+    } finally {
+      _setActivity(hostId, null);
+    }
+  }
+
+  /// Runs [script] with `sh`; a non-zero exit is an error with its (masked)
+  /// stderr. [secret] is masked too.
+  Future<AppResult<String>> _run(
+    _Target t,
+    String script, {
+    List<int>? stdin,
+    String? secret,
+    Duration timeout = const Duration(seconds: 60),
+  }) async {
+    final r = await _ssh.exec(t.server, shScript(script), stdin: stdin, timeout: timeout);
+    switch (r) {
+      case Err(:final error):
+        return Err(UnknownFailure(_mask(error.message, secret)));
+      case Ok(value: final out) when out.exitCode != 0:
+        final detail = [
+          out.stderr.trim(),
+          out.stdout.trim(),
+        ].firstWhere((s) => s.isNotEmpty, orElse: () => '');
+        return Err(
+          UnknownFailure(
+            _mask(
+              '${t.row.name}: the command failed (exit ${out.exitCode})${detail.isEmpty ? '' : ': $detail'}',
+              secret,
+            ),
+          ),
+        );
+      case Ok(value: final out):
+        return Ok(out.stdout);
+    }
+  }
+
+  static String _mask(String s, String? secret) =>
+      maskSecrets(secret == null || secret.isEmpty ? s : s.replaceAll(secret, '***'));
+
+  Future<AppResult<HostInspection>> _inspect(_Target t) async {
+    final r = await _run(t, hostInspectScript);
+    return r.map(parseHostInspection);
+  }
+
+  Future<RunnerHostRow?> _row(String id) =>
+      (_db.select(_db.runnerHosts)..where((h) => h.id.equals(id))).getSingleOrNull();
+
+  Map<String, Object?> _config(RunnerHostRow row) => switch (_decode(row.configJson)) {
+    final Map<String, Object?> m => Map.of(m),
+    _ => <String, Object?>{},
+  };
+
+  Future<void> _saveConfig(String hostId, Map<String, Object?> config, {bool? draining, bool? enabled}) =>
+      (_db.update(_db.runnerHosts)..where((h) => h.id.equals(hostId))).write(
+        RunnerHostsCompanion(
+          configJson: Value(jsonEncode(config)),
+          draining: draining == null ? const Value.absent() : Value(draining),
+          enabled: enabled == null ? const Value.absent() : Value(enabled),
+        ),
+      );
+
+  @override
+  Future<AppResult<String>> install(String hostId, {String? runnerPat}) =>
+      _manage(hostId, 'Checking the host…', (t) => _install(t, runnerPat: runnerPat?.trim(), update: false));
+
+  @override
+  Future<AppResult<String>> update(String hostId) =>
+      _manage(hostId, 'Checking the host…', (t) => _install(t, update: true));
+
+  Future<AppResult<String>> _install(_Target t, {String? runnerPat, required bool update}) async {
+    final id = t.row.id;
+    final inspected = await _inspect(t);
+    if (inspected case Err(:final error)) return Err(error);
+    final host = inspected.valueOrNull!;
+    if (host.missing case final m?) return Err(UnknownFailure(m));
+
+    // 1. The runner PAT: a new one goes to the vault, then the host; else the host keeps its own.
+    if (runnerPat != null && runnerPat.isNotEmpty) {
+      _setActivity(id, 'Storing the runner PAT…');
+      final r = await _storePat(t, runnerPat);
+      if (r case Err(:final error)) return Err(error);
+    } else if (!host.hasPat) {
+      final ref = _config(t.row)['patVaultRef'];
+      if (ref is! String) {
+        return const Err(
+          UnknownFailure(
+            'The host has no runner PAT yet: paste one (fine-grained, the private repos only, Administration '
+            'read & write)',
+          ),
+        );
+      }
+      final pat = await _vault?.reveal(ref);
+      if (pat == null) return const Err(VaultFailure('No vault to read the runner PAT from'));
+      if (pat case Err(:final error)) {
+        return Err(VaultFailure("Couldn't open the runner PAT: ${error.message}"));
+      }
+      final w = await _writePat(t, pat.valueOrNull!);
+      if (w case Err(:final error)) return Err(error);
+    }
+
+    // 2. config.json (refuses public repos before anything runs on the host).
+    _setActivity(id, 'Writing config.json…');
+    final pushed = await _pushConfig(t, host.config);
+    if (pushed case Err(:final error)) return Err(error);
+
+    // 3. Upload the stack and start `make up` detached.
+    _setActivity(id, 'Uploading the stack…');
+    final List<int> bundle;
+    try {
+      bundle = await _bundle();
+    } on Object catch (e) {
+      return Err(UnknownFailure("Couldn't read the wp-agent stack shipped with WorkPulse: $e"));
+    }
+    final adopt = host.handSetUp ? host.projectDir : null;
+    final started = await _run(
+      t,
+      installScript(adoptDir: adopt),
+      stdin: bundle,
+      timeout: const Duration(minutes: 3),
+    );
+    if (started case Err(:final error)) return Err(error);
+    _log.info(
+      '${update ? 'updating' : 'installing'} wp-agent $kAgentVersion on ${t.row.name}'
+      '${adopt == null ? '' : ' (adopting the stack set up by hand in $adopt)'}',
+    );
+
+    // 4. Follow the build; it carries on if WorkPulse quits.
+    final deadline = _clock().add(installTimeout);
+    InstallProgress? progress;
+    while (true) {
+      await Future<void>.delayed(installPoll);
+      final r = await _run(t, installProgressScript);
+      if (r case Ok(:final value)) {
+        progress = parseInstallProgress(value);
+        if (progress.done) break;
+        _setActivity(id, 'Installing: ${_mask(progress.lastLine ?? 'building the images', null)}');
+      }
+      if (_clock().isAfter(deadline)) {
+        return Err(
+          UnknownFailure(
+            '`make up` is still running on ${t.row.name} after ${installTimeout.inMinutes} min; it carries on '
+            'there (~/$kAgentInstallLog)',
+          ),
+        );
+      }
+    }
+    if (progress.exitCode != 0) {
+      final tail = const LineSplitter().convert(progress.log).where((l) => l.trim().isNotEmpty).toList();
+      return Err(
+        UnknownFailure(
+          _mask(
+            '`make up` failed on ${t.row.name} (exit ${progress.exitCode}):\n'
+            '${tail.skip(math.max(0, tail.length - 8)).join('\n')}',
+            runnerPat,
+          ),
+        ),
+      );
+    }
+    _reads.remove(id);
+    unawaited(refresh());
+    final what = adopt != null
+        ? 'adopted the stack set up by hand in $adopt'
+        : update
+        ? 'updated'
+        : 'installed';
+    return Ok('wp-agent $kAgentVersion is up on ${t.row.name} ($what; config v${pushed.valueOrNull})');
+  }
+
+  /// Into the vault (by id on the row), then the host's github.token.
+  Future<AppResult<void>> _storePat(_Target t, String pat) async {
+    final vault = _vault;
+    if (vault == null || !vault.isUnlocked) {
+      return const Err(VaultFailure('Unlock the vault to store the runner PAT'));
+    }
+    final config = _config(await _row(t.row.id) ?? t.row);
+    final secret = NewSecret(
+      env: t.server.env,
+      label: 'Runner PAT · ${t.row.name}',
+      kind: SecretKind.apiKey,
+      secret: pat,
+      notes: 'GitHub PAT wp-agent on ${t.row.name} registers runners with (written to ~/$kAgentTokenPath)',
+    );
+    final existing = config['patVaultRef'];
+    var stored = existing is String ? await vault.update(existing, secret) : null;
+    if (stored == null || stored is Err) stored = await vault.add(t.server.projectId, secret);
+    if (stored case Err(:final error)) {
+      return Err(VaultFailure(_mask("Couldn't store the runner PAT: ${error.message}", pat)));
+    }
+    final w = await _writePat(t, pat);
+    if (w case Err(:final error)) return Err(error);
+    config['patVaultRef'] = stored.valueOrNull!.id;
+    await _saveConfig(t.row.id, config);
+    return const Ok(null);
+  }
+
+  /// `~/.config/workpulse-agent/github.token` (0600, atomic) from stdin.
+  Future<AppResult<void>> _writePat(_Target t, String pat) async {
+    final r = await _run(t, writeHomeFileScript(kAgentTokenPath), stdin: utf8.encode(pat), secret: pat);
+    if (r case Err(:final error)) return Err(error);
+    _log.info('wrote the runner PAT to ${t.row.name}:~/$kAgentTokenPath');
+    return const Ok(null);
+  }
+
+  @override
+  Future<AppResult<void>> setRunnerPat(String hostId, String pat) {
+    final p = pat.trim();
+    if (p.isEmpty) return Future.value(const Err(UnknownFailure('Paste the runner PAT')));
+    return _manage(hostId, 'Rotating the runner PAT…', (t) => _storePat(t, p));
+  }
+
+  @override
+  Future<AppResult<int>> pushConfig(String hostId) => _manage(hostId, 'Writing config.json…', (t) async {
+    final inspected = await _inspect(t);
+    if (inspected case Err(:final error)) return Err(error);
+    return _pushConfig(t, inspected.valueOrNull!.config);
+  });
+
+  @override
+  Future<AppResult<void>> setDraining(String hostId, bool draining) =>
+      _manage(hostId, draining ? 'Draining…' : 'Resuming…', (t) async {
+        final inspected = await _inspect(t);
+        if (inspected case Err(:final error)) return Err(error);
+        final r = await _pushConfig(t, inspected.valueOrNull!.config, draining: draining);
+        if (r case Err(:final error)) return Err(error);
+        _log.info('${draining ? 'draining' : 'resumed'} ${t.row.name} (config v${r.valueOrNull})');
+        return const Ok(null);
+      });
+
+  @override
+  Future<AppResult<void>> setEnabled(String hostId, bool enabled) =>
+      _manage(hostId, enabled ? 'Enabling…' : 'Disabling…', (t) async {
+        final inspected = await _inspect(t);
+        if (inspected case Err(:final error)) return Err(error);
+        final r = await _pushConfig(t, inspected.valueOrNull!.config, enabled: enabled);
+        if (r case Err(:final error)) return Err(error);
+        _reads.remove(hostId);
+        _log.info('${enabled ? 'enabled' : 'disabled'} ${t.row.name} (config v${r.valueOrNull})');
+        if (enabled && _active) unawaited(refresh());
+        return const Ok(null);
+      });
+
+  /// Writes config.json with the next `configVersion`, then stores it (and
+  /// [draining] / [enabled]) on the row.
+  Future<AppResult<int>> _pushConfig(
+    _Target t,
+    Map<String, Object?>? current, {
+    bool? draining,
+    bool? enabled,
+  }) async {
+    // Fresh: an earlier step (the PAT) may have changed the row.
+    final row = await _row(t.row.id) ?? t.row;
+    final host = _toHost(row);
+    final repos = reposForHost(host, await _pipelineProjects());
+    if (publicRepoProblem(repos, await _projects()) case final problem?) return Err(UnknownFailure(problem));
+    final stored = _config(row);
+    final version =
+        [
+          stored['configVersion'],
+          current?['configVersion'],
+          host.status?.appliedConfigVersion,
+        ].whereType<int>().fold(0, math.max) +
+        1;
+    final statusId = host.status?.hostId;
+    final config = buildAgentConfig(
+      current: current,
+      hostId: statusId != null && RegExp(r'^[a-z0-9][a-z0-9-]*$').hasMatch(statusId)
+          ? statusId
+          : agentHostId(row.name),
+      hostName: row.name,
+      configVersion: version,
+      draining: (draining ?? row.draining) || !(enabled ?? row.enabled),
+      repos: [for (final (_, r) in repos) r],
+    );
+    if (runnerNameProblem(config) case final problem?) return Err(UnknownFailure(problem));
+    final w = await _run(
+      t,
+      writeHomeFileScript(kAgentConfigPath),
+      stdin: utf8.encode(encodeAgentConfig(config)),
+    );
+    if (w case Err(:final error)) return Err(error);
+    stored['configVersion'] = version;
+    await _saveConfig(row.id, stored, draining: draining, enabled: enabled);
+    return Ok(version);
+  }
+}
+
+/// A host row and the server profile it is reached through.
+class _Target {
+  const _Target(this.row, this.server);
+  final RunnerHostRow row;
+  final ServerProfile server;
 }
 
 /// The last read of one host.

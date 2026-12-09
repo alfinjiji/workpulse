@@ -228,10 +228,13 @@ abstract interface class SshConnector {
   /// and returns its output once it exits. Same vault key and pinned host
   /// key as [open]. Fails (instead of returning) on a connection problem or
   /// after [timeout]; a non-zero exit is an [Ok] with that exit code.
+  /// [stdin] is sent to the command, then end-of-file (uploads, and secrets
+  /// that must not show up in a command line).
   Future<AppResult<SshExecResult>> exec(
     ServerProfile server,
     String command, {
     Duration timeout = const Duration(seconds: 20),
+    List<int>? stdin,
   });
 }
 
@@ -345,8 +348,41 @@ abstract interface class RunnerHostRepo {
     List<String> labels = const ['wp-ci', 'wp-deploy'],
   });
 
-  /// Forgets the host (and its project pins). Nothing changes on the host.
-  Future<AppResult<void>> remove(String hostId);
+  /// Forgets the host (and its project pins). With [stopAgent], first stops
+  /// the stack on the host (`docker compose down`: the agent deregisters its
+  /// runners) and deletes the runner PAT file and WorkPulse's stack
+  /// directory there; without it nothing changes on the host.
+  Future<AppResult<void>> remove(String hostId, {bool stopAgent = false});
+
+  /// Installs wp-agent on the host, or reinstalls it: uploads the stack
+  /// (`infra/runners` and the agent's sources, shipped with the app), pushes
+  /// the config and starts `make up` there (the images build on the host).
+  /// A `workpulse-runners` stack set up by hand is adopted (same compose
+  /// project), not duplicated. [runnerPat] is stored in the vault (the host
+  /// keeps only its id) and written to the host's `github.token`; null keeps
+  /// the PAT already there. Returns a summary for the user.
+  Future<AppResult<String>> install(String hostId, {String? runnerPat});
+
+  /// [install] without a new PAT: the agent version shipped with the app.
+  Future<AppResult<String>> update(String hostId);
+
+  /// Writes the host's `config.json` (the repos of the projects that run
+  /// on it) with a new `configVersion`, which it returns; the agent applies
+  /// it without a restart. Refuses public repos and repos whose visibility
+  /// is unknown.
+  Future<AppResult<int>> pushConfig(String hostId);
+
+  /// Rotates the runner PAT: into the vault and the host's `github.token`
+  /// (the agent rereads it). Never stored in the database or logged.
+  Future<AppResult<void>> setRunnerPat(String hostId, String pat);
+
+  /// Drain: the agent registers no new runners and removes idle ones;
+  /// running jobs finish. False lifts it.
+  Future<AppResult<void>> setDraining(String hostId, bool draining);
+
+  /// Disable: drained on the host, and WorkPulse stops reading it until it
+  /// is enabled again (which lifts the drain unless Drain was on).
+  Future<AppResult<void>> setEnabled(String hostId, bool enabled);
 }
 
 /// Each project's pipeline settings (where its jobs run).

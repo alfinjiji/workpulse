@@ -38,6 +38,7 @@ class DartSsh2Connector implements SshConnector {
     ServerProfile server,
     String command, {
     Duration timeout = const Duration(seconds: 20),
+    List<int>? stdin,
   }) async {
     if (!_vault.isUnlocked) {
       _dropExec(server.id);
@@ -48,7 +49,7 @@ class DartSsh2Connector implements SshConnector {
     if (cached != null && (cached.key != key || cached.client.isClosed)) _dropExec(server.id);
     final reused = _execClients[server.id];
     if (reused != null) {
-      final r = await _run(reused, command, timeout, server);
+      final r = await _run(reused, command, timeout, server, stdin);
       // A dropped connection gets one fresh try.
       if (r case Err(error: SshFailure(message: final m)) when m.startsWith(_lostPrefix)) {
         _dropExec(server.id);
@@ -62,7 +63,7 @@ class DartSsh2Connector implements SshConnector {
       _execLogins.remove(server.id);
     }));
     return switch (c) {
-      Ok(:final value) => _run(value, command, timeout, server),
+      Ok(:final value) => _run(value, command, timeout, server, stdin),
       Err(:final error) => Err(error),
     };
   }
@@ -85,11 +86,17 @@ class DartSsh2Connector implements SshConnector {
     String command,
     Duration timeout,
     ServerProfile server,
+    List<int>? stdin,
   ) async {
     c.idle?.cancel();
     c.busy++;
     try {
       final session = await c.client.execute(command);
+      if (stdin != null) {
+        // Then end-of-file, so `cat > file` / `tar x` finish.
+        session.stdin.add(Uint8List.fromList(stdin));
+        unawaited(session.stdin.close());
+      }
       final out = BytesBuilder(copy: false), err = BytesBuilder(copy: false);
       final drained = Future.wait([
         session.stdout.listen(out.add).asFuture<void>(),

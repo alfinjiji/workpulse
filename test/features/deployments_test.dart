@@ -871,6 +871,74 @@ void main() {
       expect(find.textContaining('over SSH'), findsOneWidget);
     });
 
+    testWidgets('host actions over SSH: update agent, drain / resume, disable / enable, remove', (
+      tester,
+    ) async {
+      final repo = FakeRunnerHostRepo(hosts: freshHosts());
+      await openDeployments(tester, hosts: repo);
+      await openTab(tester, DeploymentsTab.hosts);
+      // The local host has no SSH actions; office runs an outdated agent.
+      expect(find.byKey(const Key('host.home.drain')), findsNothing);
+      expect(find.text('Update agent to $kAgentVersion'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('deploy.host.office.meta'))).data,
+        contains('agent 0.1.0 ($kAgentVersion available)'),
+      );
+
+      await tapKey(tester, 'host.office.update');
+      expect(repo.actions, ['update office']);
+      expect(find.text('Update agent to $kAgentVersion'), findsNothing);
+
+      await tapKey(tester, 'host.office.drain');
+      await tapKey(tester, 'host.action.confirm');
+      expect(repo.actions.last, 'drain office');
+      expect(find.byKey(const Key('deploy.host.office.draining')), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const Key('deploy.host.office.health'))).data, 'Draining');
+      await tapKey(tester, 'host.office.resume');
+      expect(repo.actions.last, 'resume office');
+
+      await tapKey(tester, 'host.office.disable');
+      await tapKey(tester, 'host.action.confirm');
+      expect(repo.actions.last, 'disable office');
+      expect(tester.widget<Text>(find.byKey(const Key('deploy.host.office.health'))).data, 'Disabled');
+      await tapKey(tester, 'host.office.enable');
+      expect(repo.actions.last, 'enable office');
+
+      await tapKey(tester, 'host.office.remove');
+      expect(tester.widget<CheckboxListTile>(find.byKey(const Key('host.remove.stop'))).value, isTrue);
+      await tapKey(tester, 'host.remove.confirm');
+      expect(repo.actions.last, 'stop office');
+      expect(find.byKey(const Key('deploy.host.office')), findsNothing);
+    });
+
+    testWidgets('install asks for the runner PAT; a failure shows its reason', (tester) async {
+      final repo = FakeRunnerHostRepo(
+        hosts: const [
+          RunnerHost(id: 'host-srv', name: 'Home server', serverId: 'srv', probe: Seed.hostProbe),
+        ],
+      );
+      final vault = FakeVaultRepo();
+      final c = await openDeployments(
+        tester,
+        hosts: repo,
+        overrides: [vaultRepoProvider.overrideWithValue(vault)],
+      );
+      await tester.runAsync(() => c.read(vaultSessionProvider.notifier).unlock(vault.passphrase));
+      await openTab(tester, DeploymentsTab.hosts);
+      repo.actionError = const UnknownFailure('alfinjiji/site is public');
+      await tapKey(tester, 'host.host-srv.install');
+      expect(find.text('Install wp-agent on Home server'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('host.pat')), 'github_pat_x');
+      await tester.pump();
+      await tapKey(tester, 'host.pat.confirm');
+      expect(find.text('alfinjiji/site is public'), findsOneWidget);
+      repo.actionError = null;
+      await tapKey(tester, 'host.host-srv.install');
+      await tapKey(tester, 'host.pat.confirm');
+      expect(repo.actions, ['install host-srv']);
+      expect(find.byKey(const Key('host.host-srv.install')), findsNothing);
+    });
+
     testWidgets('gate closed shows the reason', (tester) async {
       await openDeployments(tester, hosts: FakeRunnerHostRepo(hosts: [gatedHome()]));
       await openTab(tester, DeploymentsTab.hosts);

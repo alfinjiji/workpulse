@@ -24,7 +24,9 @@ Usage: wp_agent [--config PATH] [--status PATH]
   --probe       print this host's CPUs, RAM, arch, Docker data-root disk, load and the slot count
                 the capacity rules give (from config.json's capacity block if it has one) as JSON
 
-The runner PAT is read from the WP_RUNNER_PAT environment variable. WP_GITHUB_API_URL overrides
+The runner PAT is read from github.token next to config.json (\$WP_RUNNER_PAT_FILE overrides the
+path; WorkPulse writes it, mode 0600) and reread when it changes; without that file, from the
+WP_RUNNER_PAT environment variable (infra/runners/.env). WP_GITHUB_API_URL overrides
 the API base (default https://api.github.com; for GitHub Enterprise Server or local testing).
 SIGTERM / SIGINT deregisters every runner and removes its containers before exiting.''';
 
@@ -67,15 +69,14 @@ Future<void> main(List<String> args) async {
     exitCode = await smokeTest(docker: CliDocker(), log: log, runnerImage: image);
     return;
   }
-  final pat = (Platform.environment['WP_RUNNER_PAT'] ?? '').trim();
-  final GitHubApi github;
-  if (pat.isEmpty) {
-    github = _NoTokenGitHubApi();
-  } else {
-    log.addSecret(pat, pinned: true);
-    final api = Platform.environment['WP_GITHUB_API_URL'];
-    github = HttpGitHubApi(token: pat, baseUri: api == null || api.isEmpty ? null : Uri.parse(api));
-  }
+  final pats = PatSource(
+    file: File(Platform.environment['WP_RUNNER_PAT_FILE'] ?? '${File(configPath).parent.path}/github.token'),
+    env: Platform.environment['WP_RUNNER_PAT'],
+  );
+  final pat = pats.poll() ?? '';
+  if (pat.isNotEmpty) log.addSecret(pat, pinned: true);
+  final api = Platform.environment['WP_GITHUB_API_URL'];
+  final github = HttpGitHubApi(token: pat, baseUri: api == null || api.isEmpty ? null : Uri.parse(api));
 
   final sup = Supervisor(
     github: github,
@@ -87,7 +88,14 @@ Future<void> main(List<String> args) async {
     stateStore: FileStateStore('${File(statusPath).parent.path}/state.json'),
     log: log,
   )..fallbackHostId = Platform.localHostname;
-  if (pat.isEmpty) sup.recordError('WP_RUNNER_PAT is not set (put it in infra/runners/.env)');
+  if (pat.isEmpty) {
+    sup.recordError(
+      'no runner PAT: install the host from WorkPulse (it writes ${pats.file.path}) or put WP_RUNNER_PAT in '
+      'infra/runners/.env',
+    );
+  } else {
+    log.info('runner PAT from ${pats.source}');
+  }
 
   final configFile = File(configPath);
   DateTime? configMtime;
@@ -120,6 +128,16 @@ Future<void> main(List<String> args) async {
   await sup.startup(load(initial: true));
   await sup.run(
     beforeTick: () async {
+      // A rotated PAT (WorkPulse rewrote github.token) is used from now on, no restart.
+      if (pats.poll() case final p?) {
+        if (p.isNotEmpty) log.addSecret(p, pinned: true);
+        github.token = p;
+        if (p.isEmpty) {
+          sup.recordError('the runner PAT is gone (${pats.file.path} and WP_RUNNER_PAT are empty)');
+        } else {
+          log.info('runner PAT changed (${pats.source}); using the new one');
+        }
+      }
       final next = load(initial: false);
       if (next != null) await sup.applyConfig(next);
     },
@@ -127,7 +145,7 @@ Future<void> main(List<String> args) async {
   for (final s in subs) {
     await s.cancel();
   }
-  if (github is HttpGitHubApi) github.close();
+  github.close();
 }
 
 Future<int> _probe(String configPath) async {
@@ -156,31 +174,4 @@ Future<int> _probe(String configPath) async {
   );
   stdout.writeln(const JsonEncoder.withIndent('  ').convert(report));
   return 0;
-}
-
-class _NoTokenGitHubApi implements GitHubApi {
-  Never _fail(String what) => throw GitHubException('$what: WP_RUNNER_PAT is not set');
-  @override
-  Future<RepoInfo> getRepo(String repo) async => _fail('read repo $repo');
-  @override
-  Future<String> registrationToken(String repo) async => _fail('registration token for $repo');
-  @override
-  Future<List<RunnerInfo>> listRunners(String repo) async => _fail('list runners of $repo');
-  @override
-  Future<void> deleteRunner(String repo, int id) async => _fail('delete runner of $repo');
-  @override
-  Future<Conditional<List<QueueRun>>> listRuns(String repo, {required String status, String? etag}) async =>
-      _fail('$status runs of $repo');
-  @override
-  Future<Conditional<List<QueueJob>>> listRunJobs(String repo, int runId, {String? etag}) async =>
-      _fail('jobs of run $runId of $repo');
-  @override
-  Future<String?> getVariable(String repo, String name) async => _fail('read $name of $repo');
-  @override
-  Future<void> putVariable(String repo, String name, String value) async => _fail('update $name of $repo');
-  @override
-  Future<void> deleteVariable(String repo, String name) async => _fail('delete $name of $repo');
-  @override
-  Future<int> actionsMinutesUsed(String account, {required int year, required int month}) async =>
-      _fail('billing usage of $account');
 }
