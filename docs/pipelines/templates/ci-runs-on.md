@@ -39,6 +39,14 @@ gh variable delete RUNS_ON_DEPLOY -R alfinjiji/<repo>
 
 With the variables unset the jobs behave exactly as before.
 
+## Overflow to GitHub-hosted
+
+With `overflow` on for the repo in a runner host's `config.json`, the host agent
+itself sets `RUNS_ON` to `"ubuntu-24.04"` and `RUNS_ON_DEPLOY` to `"ubuntu-22.04"`
+(JSON strings) while no host can take the repo's jobs, and puts the exact previous
+values back afterwards. It records who flipped in a `WP_OVERFLOW_OWNER` variable;
+don't edit that one. See *Overflow* in `infra/runners/README.md`.
+
 ## Public repositories
 
 Never set these variables on a public repo. A pull request from a fork could

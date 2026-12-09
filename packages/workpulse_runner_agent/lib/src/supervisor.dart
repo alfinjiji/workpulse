@@ -21,6 +21,7 @@ import 'config.dart';
 import 'docker.dart';
 import 'github_api.dart';
 import 'log.dart';
+import 'overflow.dart';
 import 'queue_poller.dart';
 import 'status.dart';
 
@@ -93,6 +94,7 @@ class Supervisor {
     required this.hostProbe,
     required this.log,
     this.diskProbe,
+    StateStore? stateStore,
     DateTime Function()? clock,
     this.tickInterval = const Duration(seconds: 5),
     this.githubPollInterval = const Duration(seconds: 15),
@@ -102,7 +104,17 @@ class Supervisor {
     this.diskProbeInterval = const Duration(seconds: 60),
   }) : _clock = clock ?? DateTime.now {
     _startedAt = _clock();
+    overflow = OverflowController(
+      github: github,
+      log: log,
+      store: stateStore,
+      clock: _clock,
+      onError: recordError,
+    );
   }
+
+  /// Overflow to GitHub-hosted runners (#59).
+  late final OverflowController overflow;
 
   final GitHubApi github;
   final Docker docker;
@@ -150,6 +162,13 @@ class Supervisor {
   /// The last priority-dispatch plan (for status.json); null in simple mode.
   DispatchPlan? _plan;
 
+  /// The last `docker ps` worked (overflow counts a dead Docker as offline).
+  bool _dockerOk = true;
+
+  /// Queued jobs priority dispatch read this tick (overflow reuses them).
+  List<DispatchJob>? _queuedThisTick;
+  final Map<String, DateTime> _othersPolledAt = {};
+
   bool get _priority => _config?.dispatch == DispatchMode.priority;
 
   bool get stopping => _stop.isCompleted;
@@ -173,6 +192,7 @@ class Supervisor {
   Future<void> startup(AgentConfig? config) async {
     log.info('wp-agent $agentVersion starting');
     await _sweep(config);
+    await overflow.load();
     if (config != null) await applyConfig(config);
     await writeStatus();
   }
@@ -213,9 +233,13 @@ class Supervisor {
       containers = await docker.listContainers();
     } on DockerException catch (e) {
       recordError('docker: $e');
+      _dockerOk = false;
+      await _overflowTick();
       await writeStatus();
       return;
     }
+    _dockerOk = true;
+    _queuedThisTick = null;
     final byName = {for (final c in containers) c.name: c};
 
     await _pollGitHub(now);
@@ -240,6 +264,7 @@ class Supervisor {
     }
     if (_priority) {
       await _dispatch(now);
+      await _overflowTick();
       await writeStatus();
       return;
     }
@@ -253,7 +278,84 @@ class Supervisor {
       await _create(slot);
       if (slot.active) active++;
     }
+    await _overflowTick();
     await writeStatus();
+  }
+
+  /// Overflow (#59): what this host sees of every repo with overflow on, then the controller
+  /// decides and flips / restores. In simple dispatch the queue is polled here (ETags: an
+  /// unchanged queue costs nothing); priority dispatch has polled it already this tick.
+  Future<void> _overflowTick() async {
+    final config = _config;
+    if (config == null || stopping) return;
+    final enabled = {
+      for (final r in config.repos)
+        if (r.overflow.enabled) r.repo,
+    };
+    final allowed = <String>{};
+    for (final repo in enabled) {
+      if (await _checkVisibility(repo) == null) allowed.add(repo);
+    }
+    var queued = _queuedThisTick;
+    if (queued == null && allowed.isNotEmpty) {
+      queued = await queuePoller.poll(allowed.toList(), (r) => _defaultBranch[r], trackHosted: allowed);
+    }
+    final views = {
+      for (final repo in enabled) repo: _overflowView(repo, allowed.contains(repo), queued ?? const []),
+    };
+    await overflow.tick(
+      config: config,
+      views: views,
+      otherRunnerOnline: _otherRunnerOnline,
+      finished: queuePoller.drainFinishedHosted(),
+    );
+  }
+
+  OverflowRepoView _overflowView(String repo, bool allowed, List<DispatchJob> queued) {
+    final slots = _slots.values.where((s) => s.spec.repo == repo).toList();
+    final limit = _slotLimit;
+    final online =
+        _dockerOk &&
+        allowed &&
+        _gate == null &&
+        (limit == null || limit > 0) &&
+        slots.any((s) => s.state != RunnerState.error);
+    final active = _slots.values.where((s) => s.active).length;
+    final waitingRunner = slots.any(
+      (s) => s.active && s.job == null && (s.state == RunnerState.idle || s.state == RunnerState.starting),
+    );
+    final freeSlot = slots.any((s) => !s.active) && (limit == null || active < limit);
+    DateTime? oldest;
+    for (final j in queued) {
+      if (j.repo == repo && (oldest == null || j.createdAt.isBefore(oldest))) oldest = j.createdAt;
+    }
+    return OverflowRepoView(
+      allowed: allowed,
+      online: online,
+      hasRoom: online && (waitingRunner || freeSlot),
+      oldestQueuedAt: oldest,
+      hostedActive: queuePoller.hostedActive(repo),
+    );
+  }
+
+  /// A runner of another host (not our name prefix) is online for [repo]; the runner list is
+  /// read at most once a minute, only while this host is offline for a `no-host-online` repo.
+  Future<bool> _otherRunnerOnline(String repo) async {
+    final now = _clock();
+    final last = _othersPolledAt[repo];
+    if (last == null || now.difference(last) >= visibilityRecheckInterval) {
+      _othersPolledAt[repo] = now;
+      try {
+        final list = await github.listRunners(repo);
+        _ghRunners[repo] = {for (final r in list) r.name: r};
+      } on GitHubException catch (e) {
+        log.warn('runner list of $repo: ${e.message}');
+      }
+    }
+    final prefix = '${_config!.namePrefix}-';
+    return (_ghRunners[repo]?.values ?? const <RunnerInfo>[]).any(
+      (r) => r.online && !r.name.startsWith(prefix),
+    );
   }
 
   /// Priority dispatch (#58): removes runners idle for too long, reads the queued jobs of the
@@ -267,7 +369,15 @@ class Supervisor {
       final problem = await _checkVisibility(r.repo);
       if (problem == null) repos.add(r.repo);
     }
-    final queued = await queuePoller.poll(repos, (r) => _defaultBranch[r]);
+    final queued = await queuePoller.poll(
+      repos,
+      (r) => _defaultBranch[r],
+      trackHosted: {
+        for (final r in config.repos)
+          if (r.overflow.enabled && repos.contains(r.repo)) r.repo,
+      },
+    );
+    _queuedThisTick = queued;
     final slotLimit = _slotLimit ?? config.slotTotals.values.fold<int>(0, (a, b) => a + b);
     final active = _slots.values.where((s) => s.active).toList();
     final plan = planDispatch(
@@ -561,6 +671,7 @@ class Supervisor {
       errors: List.of(_errors),
       dispatch: (c?.dispatch ?? DispatchMode.simple).name,
       classSlots: _plan?.classSlots ?? const [],
+      overflow: overflow.statusJson(_clock()),
       queuedJobs: [
         for (final j in _plan?.jobs ?? const <PlannedJob>[])
           QueuedJobStatus(j.job, dispatched: j.dispatched, reason: j.reason),

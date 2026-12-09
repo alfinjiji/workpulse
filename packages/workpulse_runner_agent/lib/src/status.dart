@@ -168,7 +168,12 @@ class AgentStatus {
     this.dispatch = 'simple',
     this.classSlots = const [],
     this.queuedJobs = const [],
+    this.overflow,
   });
+
+  /// Overflow to GitHub-hosted runners (#59): minutes, per-repo state and the flip history; null
+  /// when no repo has overflow configured.
+  final Map<String, Object?>? overflow;
 
   /// `simple` or `priority`.
   final String dispatch;
@@ -223,6 +228,7 @@ class AgentStatus {
     'dispatch': dispatch,
     'classSlots': [for (final c in classSlots) c.toJson()],
     'queuedJobs': [for (final q in queuedJobs) q.toJson(updatedAt)],
+    'overflow': overflow,
     'refusedRepos': [
       for (final e in refusedRepos.entries) {'repo': e.key, 'reason': e.value},
     ],

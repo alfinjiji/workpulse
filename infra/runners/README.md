@@ -32,7 +32,8 @@ Files on the host:
 | path | written by | |
 |---|---|---|
 | `~/.config/workpulse-agent/config.json` | you (WorkPulse later) | repos, classes, slot counts, capacity. Schema 2 (1 still loads), see `config.example.json` |
-| `~/.local/state/workpulse-agent/status.json` | the agent, atomically, every ~5 s | runners and their state, capability, load, `gate`, `capacity`, `dispatch`, `classSlots`, `queuedJobs`, errors / `lastError` |
+| `~/.local/state/workpulse-agent/status.json` | the agent, atomically, every ~5 s | runners and their state, capability, load, `gate`, `capacity`, `dispatch`, `classSlots`, `queuedJobs`, `overflow`, errors / `lastError` |
+| `~/.local/state/workpulse-agent/state.json` | the agent | overflow: repos it flipped (with the previous values), counted hosted minutes, flip history. Survives restarts |
 | `infra/runners/.env` | you | `WP_RUNNER_PAT`. Git-ignored, must be `0600` |
 
 ## Setup on the home server
@@ -45,8 +46,10 @@ workpulse/infra/runners`).
    - Resource owner: you. Repository access: **Only select repositories** → the private repos from
      `config.json`. Never a public repo.
    - Repository permissions: **Administration: Read and write** (runner registration tokens, list
-     and delete runners), **Variables: Read and write** (for the routing variables used by later
-     issues), **Metadata: Read** (added automatically).
+     and delete runners), **Variables: Read and write** (overflow flips `RUNS_ON` /
+     `RUNS_ON_DEPLOY` and writes `WP_OVERFLOW_OWNER`), **Actions: Read** (queued runs and jobs),
+     **Metadata: Read** (added automatically).
+   - Account permissions (only for overflow): **Plan: Read** (billing usage, see *Overflow*).
    - Expiry: as short as you can live with; see *PAT rotation*.
 2. `make init` creates `~/.config/workpulse-agent/config.json` from `config.example.json` and
    `.env` (mode `0600`) from `.env.example`.
@@ -256,6 +259,109 @@ optional for readers):
 
 Everything is updated in the tick that changes it.
 
+## Overflow to GitHub-hosted runners
+
+When no host can take a repo's jobs, the agent can send its **new** jobs to GitHub-hosted
+runners, as long as enough hosted minutes are left this month. It does this by changing the
+repo's `RUNS_ON` / `RUNS_ON_DEPLOY` variables (see `docs/pipelines/`), so it works while the
+laptop is off. Off for every repo unless configured (schema 2):
+
+```json
+{
+  "overflow": { "monthlyMinutes": 2000, "billingAccount": "alfinjiji" },
+  "repos": [
+    {
+      "repo": "alfinjiji/nestofar-be",
+      "slots": { "wp-ci": 1, "wp-deploy": 1 },
+      "overflow": {
+        "mode": "no-host-online",
+        "waitMinutes": 10,
+        "minutesReserve": 500,
+        "image": "ubuntu-24.04",
+        "deployImage": "ubuntu-22.04"
+      }
+    }
+  ]
+}
+```
+
+| key | default | meaning |
+|---|---|---|
+| `repos[].overflow.mode` | `off` | `off`; `no-host-online`: this host hasn't been able to take the repo's jobs for `waitMinutes` and no other host's runner is online for it; `wait` (wait-over-N-min): the oldest queued job a WorkPulse runner could take has waited `waitMinutes` (also when the hosts are just busy) |
+| `repos[].overflow.waitMinutes` | `10` | the N above |
+| `repos[].overflow.minutesReserve` | `500` | never flip while this many hosted minutes or fewer are left; a flipped repo is restored when the minutes drop to it |
+| `repos[].overflow.image` / `deployImage` | `ubuntu-24.04` / `ubuntu-22.04` | what `RUNS_ON` / `RUNS_ON_DEPLOY` are set to (release jobs build on 22.04) |
+| `overflow.monthlyMinutes` | `2000` | hosted minutes per month: the plan's included minutes (Free 2000, Pro 3000) or a lower budget of your own |
+| `overflow.billingAccount` | repo owner | the user whose usage is read |
+
+"Can't take the repo's jobs" (offline) means: the live-load gate is closed, Docker is not
+reachable, the repo is refused, or every slot of the repo is failing. A busy host is online; use
+`wait` for that.
+
+**Flip.** All conditions held: the agent claims the repo (below), reads `RUNS_ON` and
+`RUNS_ON_DEPLOY`, stores their self-hosted values (in `WP_OVERFLOW_OWNER` and `state.json`),
+then sets them to `"ubuntu-24.04"` / `"ubuntu-22.04"` (`PATCH
+/repos/{o}/{r}/actions/variables/{name}`). Only variables that hold self-hosted labels are
+changed: if `RUNS_ON` is unset the repo already runs GitHub-hosted (or isn't onboarded) and
+nothing happens (`reason` says so; checked again after 15 min). Public repos never flip.
+Jobs that were queued before the flip keep their self-hosted labels and stay queued (GitHub
+resolves `runs-on` when a run starts); WorkPulse's "Re-run on GitHub-hosted" (#48) is for those.
+
+**Restore.** Once this host is online with a free slot and no job of the repo is queued for
+WorkPulse runners, for 2 minutes in a row (no flapping), it puts back exactly the values it
+stored and deletes `WP_OVERFLOW_OWNER`. Also when the minutes reach the reserve, when overflow
+is turned off for the repo, or the repo is removed from the config. A variable somebody changed
+in the meantime is left alone (logged, noted in the flip record). `make down` while a repo is
+flipped leaves it on GitHub-hosted (jobs keep running there); the next start reads the lease
+and `state.json` and restores it when the conditions hold.
+
+**Minutes.** `GET /users/{account}/settings/billing/usage?year=&month=` (GitHub's enhanced
+billing platform; the PAT needs the account permission **Plan: Read**), at most every 15
+minutes and only while some repo has overflow on. Used = the `quantity` of every `actions`
+item measured in minutes, all repos of the account, every OS counted 1:1 (on the safe side for
+Linux-only use). Remaining = `monthlyMinutes` − used. When the endpoint is unavailable (no
+permission, an account on the old billing platform, an error) the agent counts instead: every
+finished GitHub-hosted job of the overflow repos, each rounded up to the minute like GitHub
+does, per calendar month (UTC), kept in `state.json`. Unknown minutes never flip.
+
+**Several hosts.** Hosts don't talk to each other; they coordinate through the repo variable
+`WP_OVERFLOW_OWNER` = `{"host", "at", "state", "prev", "set"}`:
+
+1. Before flipping, a host reads it. A fresh lease of another host: it only observes (`state:
+   observing`, re-read every 5 min). Free, expired, or a fresh *claim* of a host with a higher
+   id: it writes its own claim.
+2. It waits 20 s (longer than a tick, so a racing host has written by then) and reads the
+   variable again. Only if it still holds its own claim does it flip. A lower host id may
+   overwrite a higher one's claim, so of racing hosts the lowest id wins.
+3. The owner renews `at` every 10 min while flipped. A flipped lease older than 30 min (the owner
+   died) is taken over by the next host that sees GitHub-hosted jobs in the repo or wants to
+   flip itself; that host restores `prev` when its own conditions say so.
+
+Limitation: overflow needs **at least one agent running**. If every host is off, nobody flips;
+the laptop-side fallback is WorkPulse's "Re-run on GitHub-hosted" (#48). With `dispatch:
+priority`, an idle healthy host has no registered runners, so another host in `no-host-online`
+can't see it; use `wait` there, or `no-host-online` on one host only.
+
+**API budget.** Variables are only read or written when a decision changes: one lease read per
+repo at start, ~5 calls per flip, ~5 per restore, plus a renewal (read + write) every 10 min
+while flipped and a lease read every 5 min while another host owns the repo. Billing: 4/h. In
+`simple` dispatch the queue of overflow repos is polled like priority dispatch does (ETags,
+unchanged = free), and while the host is offline the runner list once a minute (other hosts).
+
+**status.json** → `overflow` (null when no repo has overflow on):
+
+- `monthlyMinutes`, `countedMinutes`, `hostedMinutes[]`: per account `used`, `remaining`,
+  `source` (`billing` / `counted`), `checkedAt`, `error`.
+- `repos[]`: `repo`, the settings, `state` (`self-hosted`, `claiming`, `hosted`, `observing`),
+  `since`, `reason` (e.g. `no host online for 4m; overflow after 10m`, `no host online for
+  31m, but only 400 hosted minutes left (reserve 500)`), `owner`, `minutesRemaining`, and while
+  hosted `previous` / `hostedValues`.
+- `flips[]` (last 20; `state.json` keeps 50): `at`, `repo`, `host`, `action` (`flip`, `restore`,
+  `adopt`), `reason`, `variables` (`from` / `to` per variable).
+
+The decision is pure Dart in core (`decideOverflow`, lease rules in
+`packages/workpulse_core/lib/src/pipelines/overflow.dart`), so the app can preview it.
+
 ## Make targets
 
 | target | does |
@@ -327,6 +433,23 @@ Everything is updated in the tick that changes it.
      shows `idle for 120s without a job; removing it` and the runner is gone from GitHub's list.
    - `gh api rate_limit -q .resources.core` before and after a quiet hour: the agent uses about
      60 requests/h per repo plus 240/h per repo while runners are up.
+
+9. Overflow: one repo with `RUNS_ON` / `RUNS_ON_DEPLOY` set and `"overflow": {"mode":
+   "no-host-online", "waitMinutes": 5}`, PAT with Variables write (and Plan read).
+   - `make status`: `overflow.hostedMinutes[0].source` is `billing` with `used` close to
+     GitHub → Settings → Billing → Usage (Actions minutes this month). `counted` plus an
+     `error` means the PAT lacks Plan: Read or the account isn't on enhanced billing.
+   - Take the host offline for the agent: close the gate (e.g. `"loadFactor": 0.01` in
+     `capacity`, bump `configVersion`). Stopping the agent won't do: then nobody flips.
+     About 5 min later `make logs` shows `overflow: claimed ...` and 20 s later
+     `... -> GitHub-hosted`; `gh variable list -R <repo>` shows `RUNS_ON "ubuntu-24.04"`,
+     `RUNS_ON_DEPLOY "ubuntu-22.04"` and `WP_OVERFLOW_OWNER`. Push a commit: the run starts on a
+     GitHub-hosted runner.
+   - Undo the gate change: once the queue is empty for 2 minutes, `make logs` shows `-> self-hosted
+     again` and `gh variable list` the exact previous values, no `WP_OVERFLOW_OWNER`.
+     `make status` → `overflow.flips` has both.
+   - Reserve: set `minutesReserve` above what's left: no flip, `overflow.repos[0].reason` ends
+     with `only N hosted minutes left (reserve M)`.
 
 ## Start on boot
 

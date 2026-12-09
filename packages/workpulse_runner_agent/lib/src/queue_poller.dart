@@ -1,4 +1,5 @@
-import 'package:workpulse_core/workpulse_core.dart' show DispatchJob, classifyJob, runnerLabelFor;
+import 'package:workpulse_core/workpulse_core.dart'
+    show DispatchJob, classifyJob, jobBilledMinutes, runnerLabelFor;
 
 import 'github_api.dart';
 import 'log.dart';
@@ -39,9 +40,35 @@ class QueuePoller {
   /// Rate-limited until then (null: not paused).
   DateTime? get pausedUntil => _pausedUntil;
 
+  /// Repos whose GitHub-hosted jobs are tracked (overflow, #59).
+  Set<String> _trackHosted = const {};
+  final List<FinishedHostedJob> _finishedHosted = [];
+
+  /// GitHub-hosted jobs of tracked repos that finished since the last call (may repeat a job
+  /// after a restart; callers dedupe by job id).
+  List<FinishedHostedJob> drainFinishedHosted() {
+    final out = List.of(_finishedHosted);
+    _finishedHosted.clear();
+    return out;
+  }
+
+  /// [repo] has a GitHub-hosted job queued or running (seen in the last poll).
+  bool hostedActive(String repo) => (_jobs[repo] ?? const <int, _Jobs>{}).values.any(
+    (c) => c.jobs.any((j) => j.hosted && j.status != 'completed'),
+  );
+
   /// Queued jobs of [repos] that a WorkPulse runner can take, classified. [defaultBranch] gives
   /// a repo's default branch (for `ci-main`), null when unknown.
-  Future<List<DispatchJob>> poll(List<String> repos, String? Function(String repo) defaultBranch) async {
+  ///
+  /// For repos in [trackHosted] it also reports finished GitHub-hosted jobs
+  /// ([drainFinishedHosted]): from every jobs listing it fetches anyway, plus one more listing of a
+  /// run that left the queued / in-progress listings while a hosted job of it was unfinished.
+  Future<List<DispatchJob>> poll(
+    List<String> repos,
+    String? Function(String repo) defaultBranch, {
+    Set<String> trackHosted = const {},
+  }) async {
+    _trackHosted = trackHosted;
     final now = _clock();
     _runs.removeWhere((r, _) => !repos.contains(r));
     _jobs.removeWhere((r, _) => !repos.contains(r));
@@ -88,7 +115,15 @@ class QueuePoller {
         for (final r in l.runs) r.id: r,
     };
     final cache = _jobs.putIfAbsent(repo, () => {});
-    cache.removeWhere((id, _) => !live.containsKey(id));
+    final track = _trackHosted.contains(repo);
+    for (final gone in cache.entries.where((e) => !live.containsKey(e.key)).toList()) {
+      cache.remove(gone.key);
+      if (!track || !gone.value.jobs.any((j) => j.hosted && j.status != 'completed')) continue;
+      // The run finished (or was cancelled) between polls: one more listing for its hosted minutes.
+      final res = await github.listRunJobs(repo, gone.key);
+      billable++;
+      _collectHosted(repo, res.value ?? const []);
+    }
     for (final run in live.values) {
       final cached = cache[run.id];
       final hasQueued = cached?.jobs.any((j) => j.status == 'queued') ?? false;
@@ -100,6 +135,17 @@ class QueuePoller {
       }
       billable++;
       cache[run.id] = _Jobs(res.etag, res.value ?? const []);
+      if (track) _collectHosted(repo, res.value ?? const []);
+    }
+  }
+
+  void _collectHosted(String repo, List<QueueJob> jobs) {
+    for (final j in jobs) {
+      if (!j.hosted || j.status != 'completed') continue;
+      final s = j.startedAt;
+      final c = j.completedAt;
+      if (s == null || c == null) continue;
+      _finishedHosted.add(FinishedHostedJob(repo: repo, jobId: j.id, minutes: jobBilledMinutes(s, c)));
     }
   }
 
@@ -139,6 +185,14 @@ class QueuePoller {
     }
     return out;
   }
+}
+
+/// A GitHub-hosted job that finished, with its billed minutes.
+class FinishedHostedJob {
+  FinishedHostedJob({required this.repo, required this.jobId, required this.minutes});
+  final String repo;
+  final int jobId;
+  final int minutes;
 }
 
 class _Listing {

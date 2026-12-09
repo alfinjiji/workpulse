@@ -15,7 +15,8 @@ Usage: wp_agent [--config PATH] [--status PATH]
        wp_agent --probe [--config PATH]
 
   --config  config.json (default: \$WP_AGENT_CONFIG or ~/.config/workpulse-agent/config.json)
-  --status  status.json (default: \$WP_AGENT_STATUS or ~/.local/state/workpulse-agent/status.json)
+  --status  status.json (default: \$WP_AGENT_STATUS or ~/.local/state/workpulse-agent/status.json);
+            the agent keeps its own state.json (overflow) in the same directory
 
   --smoke-test  start one dind + runner pair without GitHub, run hello-world through dind,
                 check there are no host mounts and the job limits, clean up
@@ -82,6 +83,8 @@ Future<void> main(List<String> args) async {
     statusSink: FileStatusSink(statusPath),
     hostProbe: ProcHostProbe(),
     diskProbe: DockerDiskProbe(),
+    // Overflow (#59): minutes counter, flipped repos and flip history survive restarts.
+    stateStore: FileStateStore('${File(statusPath).parent.path}/state.json'),
     log: log,
   )..fallbackHostId = Platform.localHostname;
   if (pat.isEmpty) sup.recordError('WP_RUNNER_PAT is not set (put it in infra/runners/.env)');
@@ -171,4 +174,13 @@ class _NoTokenGitHubApi implements GitHubApi {
   @override
   Future<Conditional<List<QueueJob>>> listRunJobs(String repo, int runId, {String? etag}) async =>
       _fail('jobs of run $runId of $repo');
+  @override
+  Future<String?> getVariable(String repo, String name) async => _fail('read $name of $repo');
+  @override
+  Future<void> putVariable(String repo, String name, String value) async => _fail('update $name of $repo');
+  @override
+  Future<void> deleteVariable(String repo, String name) async => _fail('delete $name of $repo');
+  @override
+  Future<int> actionsMinutesUsed(String account, {required int year, required int month}) async =>
+      _fail('billing usage of $account');
 }

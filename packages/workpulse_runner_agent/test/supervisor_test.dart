@@ -336,6 +336,7 @@ void main() {
       'dispatch',
       'classSlots',
       'queuedJobs',
+      'overflow',
       'refusedRepos',
       'errors',
       'lastError',
