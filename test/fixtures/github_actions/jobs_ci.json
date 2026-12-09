@@ -1,0 +1,32 @@
+{
+  "total_count": 1,
+  "jobs": [
+    {
+      "id": 147656426115,
+      "run_id": 48116834988,
+      "workflow_name": "CI",
+      "head_branch": "main",
+      "run_url": "https://api.github.com/repos/alfinjiji/wp-pipeline-sandbox/actions/runs/48116834988",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOWL0tSM8AAAAiYQJCgw",
+      "head_sha": "b39f975d05ca68716892eb304ed529912b9013e5",
+      "url": "https://api.github.com/repos/alfinjiji/wp-pipeline-sandbox/actions/jobs/147656426115",
+      "html_url": "https://github.com/alfinjiji/wp-pipeline-sandbox/actions/runs/48116834988/job/147656426115",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-08T17:19:18Z",
+      "started_at": "2026-12-08T17:19:18Z",
+      "completed_at": "2026-12-08T17:19:20Z",
+      "name": "check",
+      "steps": [],
+      "check_run_url": "https://api.github.com/repos/alfinjiji/wp-pipeline-sandbox/check-runs/147656426115",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "runner_id": 0,
+      "runner_name": "",
+      "runner_group_id": 0,
+      "runner_group_name": ""
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:workpulse/core/github/api_cache.dart';
 import 'package:workpulse/core/github/github_client.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
@@ -81,5 +82,66 @@ void main() {
   test('network errors are NetworkFailure', () async {
     final c = client(MockClient((_) async => throw const SocketException('down')));
     expect((await c.graphql('q')).errorOrNull, isA<NetworkFailure>());
+  });
+
+  test('REST budget from the headers (core only), apart from GraphQL', () async {
+    var resource = 'core';
+    final c = client(
+      MockClient(
+        (_) async => json(
+          {},
+          headers: {
+            'x-ratelimit-remaining': '42',
+            'x-ratelimit-reset': '1800000000',
+            'x-ratelimit-resource': resource,
+          },
+        ),
+      ),
+    );
+    await c.get('/user');
+    expect(c.restBudget!.remaining, 42);
+    expect(c.restBudget!.isLow, isTrue);
+    expect(c.budget, isNull);
+    resource = 'search';
+    c.restBudget = null;
+    await c.get('/search/issues');
+    expect(c.restBudget, isNull);
+  });
+
+  test('getCached: If-None-Match with the cached ETag; 304 serves the cached body', () async {
+    final sent = <String?>[];
+    var status = 200;
+    final c = client(
+      MockClient((r) async {
+        sent.add(r.headers['If-None-Match']);
+        return status == 304
+            ? http.Response('', 304)
+            : json(
+                [
+                  {'id': 1},
+                ],
+                headers: {'etag': 'W/"v1"'},
+              );
+      }),
+    );
+    final cache = MemoryApiCache();
+    expect((await c.getCached('/repos/o/r/deployments', cache)).valueOrNull, [
+      {'id': 1},
+    ]);
+    status = 304;
+    expect((await c.getCached('/repos/o/r/deployments', cache)).valueOrNull, [
+      {'id': 1},
+    ]);
+    expect(sent, [null, 'W/"v1"']);
+  });
+
+  test('403: secondary limits (retry-after) are rate limits, others are no access', () async {
+    var res = http.Response('{}', 403, headers: {'retry-after': '30'});
+    final c = client(MockClient((_) async => res));
+    expect((await c.get('/x')).errorOrNull, isA<RateLimitedFailure>());
+    res = http.Response('{}', 403, headers: {'x-ratelimit-remaining': '10'});
+    final f = (await c.get('/x')).errorOrNull;
+    expect(f, isA<UnknownFailure>());
+    expect(f!.message, contains('403'));
   });
 }

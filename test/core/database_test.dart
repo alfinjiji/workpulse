@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' show Variable, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:workpulse/core/db/database.dart';
+import 'package:workpulse/core/github/api_cache.dart';
 import 'package:workpulse/core/sync/db_outbox_store.dart';
 import 'package:workpulse/features/deployments/data/db_pipeline_project_store.dart';
 import 'package:workpulse_core/workpulse_core.dart';
@@ -78,6 +79,7 @@ void main() {
       final v7 = AppDatabase(NativeDatabase(file));
       await v7.setSetting('theme', 'dark');
       await v7.customStatement('DROP TABLE pipeline_projects');
+      await v7.customStatement('ALTER TABLE api_cache_entries DROP COLUMN etag');
       await v7.customStatement('PRAGMA user_version = 7');
       await v7.close();
 
@@ -85,7 +87,7 @@ void main() {
       addTearDown(db.close);
       expect(await db.getSetting('theme'), 'dark');
       final version = await db.customSelect('PRAGMA user_version').getSingle();
-      expect(version.data.values.single, 8);
+      expect(version.data.values.single, 9);
       final store = DbPipelineProjectStore(db);
       expect(await store.watch().first, isEmpty);
 
@@ -125,6 +127,44 @@ void main() {
       expect(await store.delete(first.projectId), isA<Ok<Object?, AppFailure>>());
       expect(await store.delete(first.projectId), isA<Err<Object?, AppFailure>>());
       expect((await store.watch().first).map((p) => p.projectId), isNot(contains(first.projectId)));
+    });
+  });
+
+  group('api cache ETags', () {
+    test('a v8 database gains the etag column on upgrade and keeps its cache', () async {
+      final dir = await Directory.systemTemp.createTemp('wp-db-');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/workpulse.sqlite');
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      addTearDown(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = false);
+
+      // What a v8 install has on disk: api_cache_entries without etag.
+      final v8 = AppDatabase(NativeDatabase(file));
+      await v8.customStatement('DROP TABLE api_cache_entries');
+      await v8.customStatement(
+        'CREATE TABLE api_cache_entries (key TEXT NOT NULL PRIMARY KEY, json TEXT NOT NULL, fetched_at INTEGER NOT NULL)',
+      );
+      await v8.customStatement(
+        "INSERT INTO api_cache_entries (key, json, fetched_at) VALUES ('board:p', '{\"a\":1}', 0)",
+      );
+      await v8.customStatement('PRAGMA user_version = 8');
+      await v8.close();
+
+      final db = AppDatabase(NativeDatabase(file));
+      addTearDown(db.close);
+      final version = await db.customSelect('PRAGMA user_version').getSingle();
+      expect(version.data.values.single, 9);
+      final cache = DbApiCache(db);
+      expect(await cache.read('board:p'), {'a': 1});
+      expect(await cache.readResponse('board:p'), isNull, reason: 'no ETag: not a conditional entry');
+    });
+
+    test('REST responses round-trip with their ETag (lists too)', () async {
+      final cache = DbApiCache(db);
+      await cache.writeResponse('rest:/x', (body: [1, 2], etag: 'W/"e1"'));
+      final r = await cache.readResponse('rest:/x');
+      expect(r?.body, [1, 2]);
+      expect(r?.etag, 'W/"e1"');
     });
   });
 }

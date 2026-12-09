@@ -6,7 +6,9 @@ import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
-/// GitHub's hourly GraphQL budget as last reported.
+import 'api_cache.dart';
+
+/// GitHub's hourly GraphQL or REST budget as last reported.
 class RateBudget {
   const RateBudget({required this.remaining, required this.resetAt});
   final int remaining;
@@ -39,7 +41,12 @@ class GitHubClient {
   final void Function(String token)? onUnauthorized;
   static final _log = Logger('github');
 
+  /// The GraphQL budget (from queries that ask for `rateLimit`).
   RateBudget? budget;
+
+  /// The REST (`core`) budget, from the `x-ratelimit-*` headers of REST
+  /// responses. Separate from [budget]: GitHub counts them apart.
+  RateBudget? restBudget;
 
   Map<String, String> _headers(String? token) => {
     'Accept': 'application/vnd.github+json',
@@ -101,13 +108,38 @@ class GitHubClient {
     return _send(used, () => _http.get(_api.resolve(path), headers: _headers(used)));
   }
 
+  /// A conditional `GET`: sends the cached `ETag` as `If-None-Match`, serves
+  /// the cached body on `304 Not Modified` (which GitHub doesn't count
+  /// against the budget), and caches a `200` body with its new `ETag`.
+  Future<AppResult<Object?>> getCached(String path, ApiCache cache, {String? token}) async {
+    final key = 'rest:$path';
+    final cached = await cache.readResponse(key);
+    final used = token ?? await _token();
+    String? etag;
+    final r = await _send(
+      used,
+      () => _http.get(_api.resolve(path), headers: {..._headers(used), 'If-None-Match': ?cached?.etag}),
+      notModified: cached == null ? null : () => cached.body,
+      onResponse: (res) => etag = res.headers['etag'],
+    );
+    if (r case Ok(:final value) when etag != null && etag != cached?.etag) {
+      await cache.writeResponse(key, (body: value, etag: etag!));
+    }
+    return r;
+  }
+
   /// `POST` on the REST API with a JSON body, e.g. `/repos/o/r/labels`.
   Future<AppResult<Object?>> post(String path, Map<String, Object?> body, {String? token}) async {
     final used = token ?? await _token();
     return _send(used, () => _http.post(_api.resolve(path), headers: _headers(used), body: jsonEncode(body)));
   }
 
-  Future<AppResult<Object?>> _send(String? token, Future<http.Response> Function() request) async {
+  Future<AppResult<Object?>> _send(
+    String? token,
+    Future<http.Response> Function() request, {
+    Object? Function()? notModified,
+    void Function(http.Response res)? onResponse,
+  }) async {
     final http.Response res;
     try {
       res = await request().timeout(const Duration(seconds: 30));
@@ -121,22 +153,36 @@ class GitHubClient {
     final remaining = int.tryParse(res.headers['x-ratelimit-remaining'] ?? '');
     final reset = int.tryParse(res.headers['x-ratelimit-reset'] ?? '');
     final resetAt = reset == null ? null : DateTime.fromMillisecondsSinceEpoch(reset * 1000);
+    final resource = res.headers['x-ratelimit-resource'];
+    if (remaining != null && resetAt != null && (resource == null || resource == 'core')) {
+      restBudget = RateBudget(remaining: remaining, resetAt: resetAt);
+    }
+    if (res.statusCode == 304 && notModified != null) return Ok(notModified());
     if (res.statusCode == 401) {
       if (token != null) onUnauthorized?.call(token);
       return const Err(AuthFailure('GitHub sign-in expired. Please sign in again.'));
     }
-    if ((res.statusCode == 403 || res.statusCode == 429) && (remaining == 0 || res.statusCode == 429)) {
+    // Secondary limits send `retry-after` instead of an empty budget.
+    final retryAfter = int.tryParse(res.headers['retry-after'] ?? '');
+    if ((res.statusCode == 403 || res.statusCode == 429) &&
+        (remaining == 0 || retryAfter != null || res.statusCode == 429)) {
       return Err(
         RateLimitedFailure(
-          resetAt ?? DateTime.now().add(const Duration(minutes: 15)),
+          retryAfter != null
+              ? DateTime.now().add(Duration(seconds: retryAfter))
+              : resetAt ?? DateTime.now().add(const Duration(minutes: 15)),
           'GitHub rate limit reached',
         ),
       );
+    }
+    if (res.statusCode == 403) {
+      return const Err(UnknownFailure("GitHub refused access (403): this sign-in can't read it"));
     }
     if (res.statusCode == 404) return const Err(NotFoundFailure('Not found on GitHub'));
     if (res.statusCode >= 400) {
       return Err(UnknownFailure('GitHub returned ${res.statusCode}'));
     }
+    onResponse?.call(res);
     try {
       return Ok(jsonDecode(utf8.decode(res.bodyBytes)));
     } on FormatException {

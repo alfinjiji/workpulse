@@ -32,7 +32,7 @@ class AppSettings {
     this.crashReports = false,
     this.workspaceRoots = const ['~/projects', '~/work'],
     this.projectColors = const {},
-    this.pipelinesEnabled = false,
+    this.pipelinesEnabled = true,
   });
 
   final bool confirmProd;
@@ -61,7 +61,8 @@ class AppSettings {
   /// colour was picked by hand (the rest are assigned automatically).
   final Map<String, int> projectColors;
 
-  /// Preview: Settings → Pipelines (and later Deployments). Off by default.
+  /// Settings → Pipelines and the Deployments screen. On by default; only
+  /// projects opted in under Settings → Pipelines are read.
   final bool pipelinesEnabled;
 
   bool notifies(NotificationCategory c) => notify[c] ?? true;

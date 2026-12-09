@@ -3,8 +3,12 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse/core/app_settings.dart';
+import 'package:workpulse/core/github/api_cache.dart';
+import 'package:workpulse/core/github/github_client.dart';
 import 'package:workpulse/core/link_opener.dart';
 import 'package:workpulse/core/platform/capabilities.dart';
 import 'package:workpulse/core/providers.dart';
@@ -12,6 +16,7 @@ import 'package:workpulse/core/router/router.dart';
 import 'package:workpulse/core/router/routes.dart';
 import 'package:workpulse/core/settings_store.dart';
 import 'package:workpulse/core/shell/sidebar.dart';
+import 'package:workpulse/features/deployments/data/github_actions_provider.dart';
 import 'package:workpulse/features/deployments/presentation/deployments_page.dart';
 import 'package:workpulse/features/deployments/presentation/deployments_providers.dart';
 import 'package:workpulse/features/deployments/presentation/host_thresholds.dart';
@@ -127,8 +132,17 @@ RunnerHost gatedHome() {
 
 void main() {
   group('flag', () {
-    testWidgets('off (the default): no sidebar item and the route sends you to the board', (tester) async {
+    testWidgets('on by default', (tester) async {
       final c = await pumpApp(tester);
+      expect(c.read(appSettingsProvider).pipelinesEnabled, isTrue);
+      expect(find.byKey(const Key('nav.deployments')), findsOneWidget);
+    });
+
+    testWidgets('off: no sidebar item and the route sends you to the board', (tester) async {
+      final store = MemorySettingsStore()..values[AppSettingsController.key] = {'pipelinesEnabled': false};
+      final c = await pumpApp(tester, settings: store);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
       expect(c.read(pipelinesEnabledProvider), isFalse);
       expect(find.byKey(const Key('nav.deployments')), findsNothing);
       c.read(routerProvider).go(AppRoute.deployments.path);
@@ -302,6 +316,22 @@ void main() {
       expect(find.text('Sign in to GitHub again'), findsOneWidget);
       await tapKey(tester, 'deploy.signIn');
       expect(location(c), AppRoute.login.path);
+    });
+
+    testWidgets('GitHub failures from the real adapter drive the states', (tester) async {
+      var answer = http.Response('{}', 429, headers: {'retry-after': '600'});
+      final ci = GitHubActionsProvider(
+        client: GitHubClient(http: MockClient((_) async => answer), token: () async => 'tok'),
+        cache: MemoryApiCache(),
+        repoOf: (id) async => RepoRef('alfinjiji', id),
+      );
+      await openDeployments(tester, overrides: [ciProviderProvider.overrideWithValue(ci)]);
+      expect(find.byKey(const Key('deploy.error.rateLimited')), findsOneWidget);
+
+      answer = http.Response('{"message":"Bad credentials"}', 401);
+      await tapKey(tester, 'deploy.retry');
+      expect(find.text('Sign in to GitHub again'), findsOneWidget);
+      await ci.dispose();
     });
 
     testWidgets('no projects with pipelines: says where to turn them on', (tester) async {

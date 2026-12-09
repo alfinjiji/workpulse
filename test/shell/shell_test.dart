@@ -117,7 +117,7 @@ void main() {
     tester,
   ) async {
     final container = await pumpApp(tester);
-    final items = sidebarRoutes(Capabilities.linux);
+    final items = sidebarRoutes(Capabilities.linux, pipelines: true);
     for (final (i, r) in items.take(3).indexed) {
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(
@@ -145,6 +145,8 @@ void main() {
   testWidgets('clicking a project selects it and opens the board', (tester) async {
     final container = await pumpApp(tester);
     await tester.tap(find.byKey(const Key('nav.vault')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('project.amip')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('project.amip')));
     await tester.pumpAndSettle();
