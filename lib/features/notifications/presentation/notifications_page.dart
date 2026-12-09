@@ -15,7 +15,8 @@ enum NotificationFilter {
   prs('PRs', NotificationCategory.pullRequests),
   containers('Containers', NotificationCategory.containers),
   board('Board', NotificationCategory.board),
-  sync('Sync', NotificationCategory.syncVault);
+  sync('Sync', NotificationCategory.syncVault),
+  pipelines('Pipelines', NotificationCategory.pipelines);
 
   const NotificationFilter(this.label, this.category);
   final String label;
@@ -28,6 +29,7 @@ enum NotificationFilter {
   NotificationCategory.board => (Icons.view_week_outlined, AppColors.accent),
   NotificationCategory.syncVault => (Icons.sync_problem, AppColors.warning),
   NotificationCategory.updates => (Icons.system_update_alt, AppColors.accent),
+  NotificationCategory.pipelines => (Icons.rocket_launch_outlined, AppColors.accent),
 };
 
 /// The bell: everything WorkPulse told you about, with filters and actions.
@@ -48,8 +50,11 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     final all = ref.watch(notificationsProvider).value ?? const <AppNotification>[];
     final unread = all.where((n) => !n.read).length;
     final caps = ref.watch(capabilitiesProvider);
+    final pipelines = ref.watch(pipelinesEnabledProvider);
     final filters = NotificationFilter.values.where(
-      (f) => f != NotificationFilter.containers || caps.hasDocker,
+      (f) =>
+          (f != NotificationFilter.containers || caps.hasDocker) &&
+          (f != NotificationFilter.pipelines || pipelines),
     );
     final shown = all.where((n) => _filter.category == null || n.category == _filter.category).toList();
 

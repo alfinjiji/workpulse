@@ -1,6 +1,7 @@
 import '../models/docker.dart';
 import '../models/github.dart';
 import '../models/notification.dart';
+import '../models/pipelines.dart';
 import '../models/system.dart';
 import '../sync/board_sync.dart';
 import '../sync/outbox.dart';
@@ -254,5 +255,215 @@ class LowDiskAlarm {
       subject: mount,
       actions: const [NotificationAction(id: 'usage', label: 'Clean up')],
     );
+  }
+}
+
+/// Opens the Deployments screen (also what a click on a pipeline
+/// notification does).
+const kOpenDeploymentsAction = NotificationAction(id: 'deployments', label: 'Open Deployments');
+
+/// A host counts as down for a notification once it has been offline this long.
+const kHostOfflineAlertAfter = Duration(minutes: 5);
+
+/// Pipeline trouble (and finished deploys), from successive snapshots of a
+/// project's runs and deployments and of the runner hosts:
+/// - a run on the repo's default branch fails ([runs]),
+/// - a deployment succeeds or fails ([deployments]),
+/// - a host has been offline for [hostOfflineAfter] ([hosts]),
+/// - a job has waited longer than the queue limit for a WorkPulse slot
+///   ([hosts], from the hosts' `queuedJobs`).
+///
+/// Each fires once per state change: the first snapshot of each feed only
+/// records state, the same state never fires twice, and a new failure
+/// (a re-run that fails again, a host that came back and went away again)
+/// fires again. Pure: the caller passes the time.
+class PipelineAlerts {
+  PipelineAlerts({this.hostOfflineAfter = kHostOfflineAlertAfter});
+  final Duration hostOfflineAfter;
+
+  final _runs = <String, _Seen<int, String>>{};
+  final _deploys = <String, _Seen<int, DeploymentState>>{};
+  Map<String, bool>? _hostDown;
+  final _offlineSince = <String, DateTime>{};
+  Set<String>? _longQueued;
+
+  /// Forgets [projectId]'s runs and deployments: its next snapshots seed again.
+  void forgetProject(String projectId) {
+    _runs.remove(projectId);
+    _deploys.remove(projectId);
+  }
+
+  /// Forgets the hosts and the queue: the next [hosts] call seeds again.
+  void forgetHosts() {
+    _hostDown = null;
+    _offlineSince.clear();
+    _longQueued = null;
+  }
+
+  /// [list] is the project's recent runs (deploy runs excluded, as
+  /// `CiProvider.watchRuns` gives them); [defaultBranch] the repo's.
+  List<AppNotification> runs(
+    String projectId,
+    List<WorkflowRun> list, {
+    required String defaultBranch,
+    required DateTime now,
+  }) {
+    final seen = _runs[projectId];
+    _runs[projectId] = _Seen({for (final r in list) r.id: _runState(r)}, seen?.since ?? now, seen);
+    if (seen == null) return const [];
+    return [
+      for (final r in list)
+        if (r.isFailed &&
+            r.headBranch == defaultBranch &&
+            r.event != 'pull_request' &&
+            seen.changed(r.id, _runState(r), r.updatedAt))
+          AppNotification(
+            id: 'pipeline-run:$projectId:${r.id}:${r.updatedAt.microsecondsSinceEpoch}',
+            category: NotificationCategory.pipelines,
+            title: '${r.name.isEmpty ? 'Workflow' : r.name} failed on $defaultBranch',
+            body: [
+              '#${r.runNumber}',
+              r.displayTitle ?? r.shortSha,
+              if (r.actor.isNotEmpty) 'by ${r.actor}',
+            ].join(' · '),
+            at: now,
+            projectId: projectId,
+            subject: r.htmlUrl.toString(),
+            actions: const [kOpenDeploymentsAction],
+          ),
+    ];
+  }
+
+  static String _runState(WorkflowRun r) => r.isFailed ? 'failed' : r.conclusion?.json ?? r.status.json;
+
+  /// [list] is the project's recent deployments with their latest status.
+  List<AppNotification> deployments(String projectId, List<Deployment> list, DateTime now) {
+    final seen = _deploys[projectId];
+    _deploys[projectId] = _Seen({for (final d in list) d.id: d.state}, seen?.since ?? now, seen);
+    if (seen == null) return const [];
+    return [
+      for (final d in list)
+        if ((d.state == DeploymentState.success || d.state.isFailure) &&
+            seen.changed(d.id, d.state, d.updatedAt))
+          AppNotification(
+            id: 'pipeline-deploy:$projectId:${d.id}:${d.state.json}',
+            category: NotificationCategory.pipelines,
+            title: d.state == DeploymentState.success
+                ? 'Deployed ${d.shortSha} to ${d.environment}'
+                : 'Deploy of ${d.shortSha} to ${d.environment} failed',
+            body: [
+              if (d.ref.isNotEmpty && d.ref != d.sha) d.ref,
+              if (d.creator.isNotEmpty) 'by ${d.creator}',
+              if (d.description case final s? when s.isNotEmpty) s,
+            ].join(' · '),
+            at: now,
+            projectId: projectId,
+            subject: (d.logUrl ?? d.environmentUrl)?.toString(),
+            actions: const [kOpenDeploymentsAction],
+          ),
+    ];
+  }
+
+  /// [projectOfRepo] maps the repos of the projects with pipelines on
+  /// (`owner/name`, lower case) to their project ids: only their queued jobs
+  /// count. Jobs on offline hosts are skipped (their queue is stale; the
+  /// host's own notification covers them). A [queueWait] of zero turns the
+  /// queue warning off.
+  List<AppNotification> hosts(
+    List<RunnerHost> list, {
+    required Map<String, String> projectOfRepo,
+    required Duration queueWait,
+    required DateTime now,
+  }) {
+    final out = <AppNotification>[];
+    final lastDown = _hostDown;
+    final down = <String, bool>{};
+    for (final h in list) {
+      final offline = h.health(now) == HostHealth.offline;
+      if (!offline) {
+        _offlineSince.remove(h.id);
+      } else {
+        _offlineSince.putIfAbsent(h.id, () => now);
+      }
+      final since = h.status?.lastSeen ?? _offlineSince[h.id];
+      final isDown = offline && since != null && now.difference(since) >= hostOfflineAfter;
+      down[h.id] = isDown;
+      // A host first seen now seeds like the first snapshot.
+      final was = lastDown?[h.id] ?? isDown;
+      if (isDown && !was) {
+        out.add(
+          AppNotification(
+            id: 'pipeline-host:${h.id}:${since.microsecondsSinceEpoch}',
+            category: NotificationCategory.pipelines,
+            title: 'Runner host ${h.name} is offline',
+            body: [
+              'Not seen for ${_ago(now.difference(since))}',
+              if (h.readError case final e? when e.isNotEmpty) e,
+            ].join(' · '),
+            at: now,
+            subject: h.id,
+            actions: const [kOpenDeploymentsAction],
+          ),
+        );
+      }
+    }
+    _offlineSince.removeWhere((id, _) => !down.containsKey(id));
+    _hostDown = down;
+
+    final lastLong = _longQueued;
+    final long = <String>{};
+    for (final h in list) {
+      if (h.health(now) == HostHealth.offline) continue;
+      for (final q in h.status?.queuedJobs ?? const <QueuedJob>[]) {
+        final projectId = projectOfRepo[q.repo.toLowerCase()];
+        if (projectId == null || queueWait <= Duration.zero || q.waited(now) < queueWait) continue;
+        final key = '${q.repo.toLowerCase()}#${q.jobId}';
+        if (!long.add(key) || lastLong == null || lastLong.contains(key)) continue;
+        out.add(
+          AppNotification(
+            id: 'pipeline-queue:$key',
+            category: NotificationCategory.pipelines,
+            title: '${q.name.isEmpty ? 'A job' : q.name} has been queued for ${_ago(q.waited(now))}',
+            body: [
+              q.repo,
+              'waiting for ${q.runnerClass.isEmpty ? 'a runner' : q.runnerClass} on ${h.name}',
+              if (q.reason case final r? when r.isNotEmpty) r,
+            ].join(' · '),
+            at: now,
+            projectId: projectId,
+            subject: '${q.runId}',
+            actions: const [kOpenDeploymentsAction],
+          ),
+        );
+      }
+    }
+    _longQueued = long;
+    return out;
+  }
+
+  static String _ago(Duration d) =>
+      d.inHours >= 1 ? '${d.inHours} h ${d.inMinutes % 60} min' : '${d.inMinutes} min';
+}
+
+/// The last state of each item of a feed. [since] is when the feed was
+/// first seen: an item that first appears later fires only if it changed
+/// after that (not an old one scrolling into the list).
+class _Seen<K, S> {
+  _Seen(this.states, this.since, _Seen<K, S>? previous) {
+    // Keep what dropped out of the list for a while, so it can't fire again
+    // if it comes back unchanged.
+    if (previous != null) {
+      for (final e in previous.states.entries) {
+        if (states.length >= 500) break;
+        states.putIfAbsent(e.key, () => e.value);
+      }
+    }
+  }
+  final Map<K, S> states;
+  final DateTime since;
+
+  bool changed(K id, S state, DateTime updatedAt) {
+    if (!states.containsKey(id)) return !updatedAt.isBefore(since);
+    return states[id] != state;
   }
 }

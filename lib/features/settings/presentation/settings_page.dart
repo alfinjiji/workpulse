@@ -714,6 +714,7 @@ String notificationCategoryLabel(NotificationCategory c) => switch (c) {
   NotificationCategory.board => 'Board changes by others',
   NotificationCategory.syncVault => 'Sync and vault issues',
   NotificationCategory.updates => 'WorkPulse updates',
+  NotificationCategory.pipelines => 'Pipelines',
 };
 
 class _Notifications extends ConsumerWidget {
@@ -725,6 +726,9 @@ class _Notifications extends ConsumerWidget {
     NotificationCategory.board: 'A task is assigned to you or moved by someone else',
     NotificationCategory.syncVault: 'GitHub sync fails, a token expires, a vault save fails',
     NotificationCategory.updates: 'A new version of WorkPulse is available',
+    NotificationCategory.pipelines:
+        'A run fails on the default branch, a deploy finishes, a runner host is offline for 5 min, '
+        'a job waits too long',
   };
 
   @override
@@ -732,6 +736,7 @@ class _Notifications extends ConsumerWidget {
     final settings = ref.watch(appSettingsProvider);
     final controller = ref.read(appSettingsProvider.notifier);
     final caps = ref.watch(capabilitiesProvider);
+    final pipelines = ref.watch(pipelinesEnabledProvider);
     String hour(int h) => '${h.toString().padLeft(2, '0')}:00';
     final hours = {for (var h = 0; h < 24; h++) h: hour(h)};
     return SettingsSection(
@@ -739,7 +744,8 @@ class _Notifications extends ConsumerWidget {
       subtitle: 'Shown as Linux desktop notifications and in the bell',
       children: [
         for (final c in NotificationCategory.values)
-          if (c != NotificationCategory.containers || caps.hasDocker)
+          if ((c != NotificationCategory.containers || caps.hasDocker) &&
+              (c != NotificationCategory.pipelines || pipelines))
             SettingsRow(
               title: notificationCategoryLabel(c),
               subtitle: _help[c],
@@ -749,6 +755,19 @@ class _Notifications extends ConsumerWidget {
                 onChanged: (v) => controller.setNotify(c, v),
               ),
             ),
+        if (pipelines && settings.notifies(NotificationCategory.pipelines))
+          SettingsRow(
+            title: 'Long queue',
+            subtitle: 'Notify when a pipeline job waits this long for a runner',
+            trailing: SettingsSelect<int>(
+              label: 'Long queue',
+              value: settings.queueWaitMinutes,
+              options: {
+                for (final m in {5, 10, 15, 30, 60, settings.queueWaitMinutes}) m: '$m min',
+              },
+              onChanged: (v) => controller.update((s) => s.copyWith(queueWaitMinutes: v)),
+            ),
+          ),
         SettingsRow(
           title: 'Do not disturb',
           subtitle: 'Notifications still reach the bell, but no desktop pop-ups',

@@ -1,6 +1,7 @@
 import 'package:meta/meta.dart';
 
-enum NotificationCategory { pullRequests, containers, board, syncVault, updates }
+/// Stored by `.name`: append new values, never rename or reorder.
+enum NotificationCategory { pullRequests, containers, board, syncVault, updates, pipelines }
 
 @immutable
 class NotificationAction {

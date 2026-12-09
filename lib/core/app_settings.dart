@@ -24,7 +24,9 @@ class AppSettings {
       NotificationCategory.containers: true,
       NotificationCategory.board: true,
       NotificationCategory.syncVault: true,
+      NotificationCategory.pipelines: true,
     },
+    this.queueWaitMinutes = 15,
     this.dnd = false,
     this.dndFromHour = 22,
     this.dndToHour = 8,
@@ -48,6 +50,9 @@ class AppSettings {
   final int startTimeoutSeconds;
   final int diskWarnPercent;
   final Map<NotificationCategory, bool> notify;
+
+  /// Notify when a pipeline job has waited this long for a runner.
+  final int queueWaitMinutes;
   final bool dnd;
   final int dndFromHour;
   final int dndToHour;
@@ -87,6 +92,7 @@ class AppSettings {
     int? startTimeoutSeconds,
     int? diskWarnPercent,
     Map<NotificationCategory, bool>? notify,
+    int? queueWaitMinutes,
     bool? dnd,
     int? dndFromHour,
     int? dndToHour,
@@ -105,6 +111,7 @@ class AppSettings {
     startTimeoutSeconds: startTimeoutSeconds ?? this.startTimeoutSeconds,
     diskWarnPercent: diskWarnPercent ?? this.diskWarnPercent,
     notify: notify ?? this.notify,
+    queueWaitMinutes: queueWaitMinutes ?? this.queueWaitMinutes,
     dnd: dnd ?? this.dnd,
     dndFromHour: dndFromHour ?? this.dndFromHour,
     dndToHour: dndToHour ?? this.dndToHour,
@@ -125,6 +132,7 @@ class AppSettings {
     'startTimeoutSeconds': startTimeoutSeconds,
     'diskWarnPercent': diskWarnPercent,
     'notify': {for (final e in notify.entries) e.key.name: e.value},
+    'queueWaitMinutes': queueWaitMinutes,
     'dnd': dnd,
     'dndFromHour': dndFromHour,
     'dndToHour': dndToHour,
@@ -153,6 +161,7 @@ class AppSettings {
         for (final c in NotificationCategory.values)
           c: rawNotify is Map && rawNotify[c.name] is bool ? rawNotify[c.name] as bool : true,
       },
+      queueWaitMinutes: pick('queueWaitMinutes', d.queueWaitMinutes),
       dnd: pick('dnd', d.dnd),
       dndFromHour: pick('dndFromHour', d.dndFromHour),
       dndToHour: pick('dndToHour', d.dndToHour),

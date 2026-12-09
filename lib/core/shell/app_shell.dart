@@ -48,6 +48,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
     ref.read(autostartSyncProvider);
     ref.read(notificationSourcesProvider);
+    ref.read(pipelineNotificationsProvider);
     ref.read(crashReportingSyncProvider);
     // Marks deploys from this machine that a previous session left running as failed.
     if (ref.read(pipelinesEnabledProvider)) ref.read(localDeployerProvider);
