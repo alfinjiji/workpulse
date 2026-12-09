@@ -300,6 +300,28 @@ abstract interface class PipelineProjectStore {
   Future<AppResult<void>> delete(String projectId);
 }
 
+/// Which vault entry feeds each variable of a project's local deploy, per
+/// environment. Stores entry ids only, never secret values.
+abstract interface class DeploySecretBindingStore {
+  /// [projectId]'s bindings (every environment), by variable name, then
+  /// environment name.
+  Stream<List<DeploySecretBinding>> watch(String projectId);
+
+  /// Adds or replaces the binding for its project, environment and variable.
+  /// Fails for `dev` or a name that isn't a valid variable name.
+  Future<AppResult<void>> bind(DeploySecretBinding binding);
+  Future<AppResult<void>> unbind(String projectId, VaultEnv environment, String envVar);
+}
+
+/// Reads a project's `.workpulse/deploy.yml` from its local clone
+/// ([Project.localPath]).
+abstract interface class DeployRecipeSource {
+  /// Ok(null) when the project has no local clone or the clone has no
+  /// recipe; an [UnknownFailure] naming the file and the problem when the
+  /// recipe can't be read or parsed.
+  Future<AppResult<DeployRecipe?>> load(Project project);
+}
+
 /// A deploy started by [LocalDeployer].
 abstract interface class LocalDeployRun {
   /// Output lines (stdout and stderr), with secret values masked.

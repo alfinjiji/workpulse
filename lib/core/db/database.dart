@@ -158,6 +158,20 @@ class PipelineProjects extends Table {
   Set<Column<Object>> get primaryKey => {projectId};
 }
 
+/// Which vault entry feeds each variable of a project's local deploy
+/// (`DeploySecretBinding`). Only the entry's id is stored, never a value.
+/// [environment] is a `VaultEnv.name` (`staging` or `prod`).
+@DataClassName('DeploySecretBindingRow')
+class DeploySecretBindings extends Table {
+  TextColumn get projectId => text()();
+  TextColumn get environment => text()();
+  TextColumn get envVar => text()();
+  TextColumn get vaultEntryId => text()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {projectId, environment, envVar};
+}
+
 /// How many notifications the bell keeps.
 const kKeepNotifications = 200;
 
@@ -172,6 +186,7 @@ const kKeepNotifications = 200;
     StickyRows,
     NotificationRows,
     PipelineProjects,
+    DeploySecretBindings,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -187,7 +202,7 @@ class AppDatabase extends _$AppDatabase {
   );
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -207,6 +222,7 @@ class AppDatabase extends _$AppDatabase {
       if (from < 8) await m.createTable(pipelineProjects);
       // v2–8 created `api_cache_entries` without it.
       if (from >= 2 && from < 9) await m.addColumn(apiCacheEntries, apiCacheEntries.etag);
+      if (from < 10) await m.createTable(deploySecretBindings);
     },
   );
 

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:workpulse/core/db/database.dart';
 import 'package:workpulse/core/github/api_cache.dart';
 import 'package:workpulse/core/sync/db_outbox_store.dart';
+import 'package:workpulse/features/deployments/data/db_deploy_secret_binding_store.dart';
 import 'package:workpulse/features/deployments/data/db_pipeline_project_store.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
@@ -79,6 +80,7 @@ void main() {
       final v7 = AppDatabase(NativeDatabase(file));
       await v7.setSetting('theme', 'dark');
       await v7.customStatement('DROP TABLE pipeline_projects');
+      await v7.customStatement('DROP TABLE deploy_secret_bindings');
       await v7.customStatement('ALTER TABLE api_cache_entries DROP COLUMN etag');
       await v7.customStatement('PRAGMA user_version = 7');
       await v7.close();
@@ -87,7 +89,7 @@ void main() {
       addTearDown(db.close);
       expect(await db.getSetting('theme'), 'dark');
       final version = await db.customSelect('PRAGMA user_version').getSingle();
-      expect(version.data.values.single, 9);
+      expect(version.data.values.single, db.schemaVersion);
       final store = DbPipelineProjectStore(db);
       expect(await store.watch().first, isEmpty);
 
@@ -147,13 +149,14 @@ void main() {
       await v8.customStatement(
         "INSERT INTO api_cache_entries (key, json, fetched_at) VALUES ('board:p', '{\"a\":1}', 0)",
       );
+      await v8.customStatement('DROP TABLE deploy_secret_bindings');
       await v8.customStatement('PRAGMA user_version = 8');
       await v8.close();
 
       final db = AppDatabase(NativeDatabase(file));
       addTearDown(db.close);
       final version = await db.customSelect('PRAGMA user_version').getSingle();
-      expect(version.data.values.single, 9);
+      expect(version.data.values.single, db.schemaVersion);
       final cache = DbApiCache(db);
       expect(await cache.read('board:p'), {'a': 1});
       expect(await cache.readResponse('board:p'), isNull, reason: 'no ETag: not a conditional entry');
@@ -165,6 +168,68 @@ void main() {
       final r = await cache.readResponse('rest:/x');
       expect(r?.body, [1, 2]);
       expect(r?.etag, 'W/"e1"');
+    });
+  });
+
+  group('deploy_secret_bindings', () {
+    test('a v9 database gains the table on upgrade and keeps its data', () async {
+      final dir = await Directory.systemTemp.createTemp('wp-db-');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/workpulse.sqlite');
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      addTearDown(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = false);
+
+      // Build what a v9 install has on disk: everything but deploy_secret_bindings.
+      final v9 = AppDatabase(NativeDatabase(file));
+      await v9.setSetting('theme', 'dark');
+      await DbPipelineProjectStore(v9).save(Seed.pipelineProjects.first);
+      await v9.customStatement('DROP TABLE deploy_secret_bindings');
+      await v9.customStatement('PRAGMA user_version = 9');
+      await v9.close();
+
+      final db = AppDatabase(NativeDatabase(file));
+      addTearDown(db.close);
+      expect(await db.getSetting('theme'), 'dark');
+      expect(
+        (await DbPipelineProjectStore(db).watch().first).single.projectId,
+        Seed.pipelineProjects.first.projectId,
+      );
+      final version = await db.customSelect('PRAGMA user_version').getSingle();
+      expect(version.data.values.single, db.schemaVersion);
+      final store = DbDeploySecretBindingStore(db);
+      expect(await store.watch('nestofar').first, isEmpty);
+      await store.bind(Seed.deploySecretBindings.first);
+      expect(await store.watch('nestofar').first, [Seed.deploySecretBindings.first]);
+    });
+
+    test('store binds, replaces per project/environment/variable and unbinds', () async {
+      final store = DbDeploySecretBindingStore(db);
+      DeploySecretBinding b(VaultEnv env, String name, String id, {String project = 'p'}) =>
+          DeploySecretBinding(projectId: project, environment: env, envVar: name, vaultEntryId: id);
+      await store.bind(b(VaultEnv.prod, 'B_KEY', 'e1'));
+      await store.bind(b(VaultEnv.prod, 'A_KEY', 'e2'));
+      await store.bind(b(VaultEnv.staging, 'A_KEY', 'e3'));
+      await store.bind(b(VaultEnv.prod, 'A_KEY', 'e4'));
+      await store.bind(b(VaultEnv.prod, 'A_KEY', 'other', project: 'q'));
+      expect(await store.watch('p').first, [
+        b(VaultEnv.prod, 'A_KEY', 'e4'),
+        b(VaultEnv.staging, 'A_KEY', 'e3'),
+        b(VaultEnv.prod, 'B_KEY', 'e1'),
+      ]);
+
+      expect(await store.bind(b(VaultEnv.dev, 'A_KEY', 'x')), isA<Err<void, AppFailure>>());
+      expect(await store.bind(b(VaultEnv.prod, 'bad-name', 'x')), isA<Err<void, AppFailure>>());
+
+      await store.unbind('p', VaultEnv.prod, 'A_KEY');
+      expect(await store.watch('p').first, [
+        b(VaultEnv.staging, 'A_KEY', 'e3'),
+        b(VaultEnv.prod, 'B_KEY', 'e1'),
+      ]);
+      expect((await store.watch('q').first).single.vaultEntryId, 'other');
+
+      // Only the entry id is stored.
+      final cols = await db.customSelect('PRAGMA table_info(deploy_secret_bindings)').get();
+      expect(cols.map((c) => c.data['name']), ['project_id', 'environment', 'env_var', 'vault_entry_id']);
     });
   });
 }

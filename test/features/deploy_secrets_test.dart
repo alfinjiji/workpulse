@@ -1,0 +1,167 @@
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:workpulse/core/app_settings.dart';
+import 'package:workpulse/core/providers.dart';
+import 'package:workpulse/core/settings_store.dart';
+import 'package:workpulse/core/widgets/atoms.dart';
+import 'package:workpulse/features/deployments/data/file_deploy_recipe_source.dart';
+import 'package:workpulse/features/vault/presentation/vault_controller.dart';
+import 'package:workpulse_core/workpulse_core.dart';
+
+import '../helpers/pump_app.dart';
+import 'pipelines_settings_test.dart' show tapKey;
+
+String statusOf(WidgetTester tester, String name) =>
+    tester.widget<StatusPill>(find.byKey(Key('deploySecrets.status.$name'))).label;
+
+void main() {
+  group('Settings → Pipelines → Deploy from this machine — secrets', () {
+    Future<(ProviderContainer, FakeDeploySecretBindingStore, FakeVaultRepo)> open(
+      WidgetTester tester, {
+      Map<String, String>? recipes,
+      bool unlock = true,
+    }) async {
+      final settings = MemorySettingsStore()..values[AppSettingsController.key] = {'pipelinesEnabled': true};
+      final bindings = FakeDeploySecretBindingStore();
+      final vault = FakeVaultRepo();
+      final c = await pumpApp(
+        tester,
+        settings: settings,
+        overrides: [
+          deploySecretBindingStoreProvider.overrideWithValue(bindings),
+          deployRecipeSourceProvider.overrideWithValue(FakeDeployRecipeSource(recipes)),
+          vaultRepoProvider.overrideWithValue(vault),
+        ],
+      );
+      if (unlock) await tester.runAsync(() => c.read(vaultSessionProvider.notifier).unlock(vault.passphrase));
+      await tapKey(tester, 'nav.settings');
+      await tapKey(tester, 'settings.tab.pipelines');
+      await tester.ensureVisible(find.byKey(const Key('deploySecrets.recipe')));
+      await tester.pumpAndSettle();
+      return (c, bindings, vault);
+    }
+
+    Future<void> pickEnv(WidgetTester tester, String env) async {
+      await tester.ensureVisible(find.text(env).last);
+      await tester.tap(find.text(env).last);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('lists the recipe variables with Bound / Missing; picking an entry binds it', (tester) async {
+      final (_, bindings, _) = await open(tester);
+      expect(
+        find.textContaining('~/projects/nestofar/.workpulse/deploy.yml · 3 variable(s)'),
+        findsOneWidget,
+      );
+
+      // staging: nothing bound yet.
+      for (final n in ['DATABASE_URL', 'STRIPE_SECRET_KEY', 'SSH_DEPLOY_KEY']) {
+        expect(statusOf(tester, n), 'Missing');
+      }
+
+      await pickEnv(tester, 'prod');
+      expect(statusOf(tester, 'DATABASE_URL'), 'Bound');
+      expect(statusOf(tester, 'STRIPE_SECRET_KEY'), 'Bound');
+      expect(statusOf(tester, 'SSH_DEPLOY_KEY'), 'Missing');
+      expect(find.text('MySQL primary'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('deploySecrets.pick.SSH_DEPLOY_KEY')));
+      await tester.tap(find.byKey(const Key('deploySecrets.pick.SSH_DEPLOY_KEY')));
+      await tester.pumpAndSettle();
+      // Only prod entries are offered, by label; no values.
+      expect(find.text('Staging server'), findsNothing);
+      await tester.tap(find.text('api-1 SSH key').last);
+      await tester.pumpAndSettle();
+      expect(statusOf(tester, 'SSH_DEPLOY_KEY'), 'Bound');
+      final saved = await tester.runAsync(() => bindings.watch('nestofar').first);
+      expect(
+        saved!.where((b) => b.envVar == 'SSH_DEPLOY_KEY').single,
+        const DeploySecretBinding(
+          projectId: 'nestofar',
+          environment: VaultEnv.prod,
+          envVar: 'SSH_DEPLOY_KEY',
+          vaultEntryId: 'nestofar-ssh-prod',
+        ),
+      );
+      expect(find.textContaining('s3cr3t'), findsNothing);
+
+      await tapKey(tester, 'deploySecrets.unbind.SSH_DEPLOY_KEY');
+      expect(statusOf(tester, 'SSH_DEPLOY_KEY'), 'Missing');
+    });
+
+    testWidgets('a deleted vault entry shows Missing', (tester) async {
+      final (c, _, vault) = await open(tester);
+      await tester.runAsync(() => vault.delete('nestofar-mysql-prod'));
+      c.invalidate(vaultEntriesProvider('nestofar'));
+      await tester.pumpAndSettle();
+      await pickEnv(tester, 'prod');
+      expect(statusOf(tester, 'DATABASE_URL'), 'Missing');
+      expect(find.text('Entry deleted: pick another'), findsOneWidget);
+      expect(statusOf(tester, 'STRIPE_SECRET_KEY'), 'Bound');
+    });
+
+    testWidgets('locked vault: bindings show Locked, pickers are disabled', (tester) async {
+      await open(tester, unlock: false);
+      await pickEnv(tester, 'prod');
+      expect(find.textContaining('Unlock the vault'), findsOneWidget);
+      expect(statusOf(tester, 'DATABASE_URL'), 'Locked');
+      expect(statusOf(tester, 'SSH_DEPLOY_KEY'), 'Missing');
+      final picker = tester.widget<DropdownButton<String>>(
+        find.byKey(const Key('deploySecrets.pick.DATABASE_URL')),
+      );
+      expect(picker.onChanged, isNull);
+    });
+
+    testWidgets('a broken recipe shows its error; variables can be added by hand', (tester) async {
+      await open(tester, recipes: {'nestofar': 'version: 1\ncommand: a: b\n'});
+      final error = find.byKey(const Key('deploySecrets.recipeError'));
+      expect(error, findsOneWidget);
+      expect(
+        find.descendant(
+          of: error,
+          matching: find.textContaining('~/projects/nestofar/.workpulse/deploy.yml: line 2: '),
+        ),
+        findsOneWidget,
+      );
+
+      final field = find.byKey(const Key('deploySecrets.addName'));
+      await tester.ensureVisible(field);
+      await tester.enterText(field, 'bad-name');
+      await tester.pump();
+      await tapKey(tester, 'deploySecrets.add');
+      expect(find.textContaining('Use A-Z, 0-9 and _'), findsOneWidget);
+      expect(find.byKey(const Key('deploySecrets.var.bad-name')), findsNothing);
+
+      await tester.enterText(field, 'API_TOKEN');
+      await tester.pump();
+      await tapKey(tester, 'deploySecrets.add');
+      expect(find.byKey(const Key('deploySecrets.var.API_TOKEN')), findsOneWidget);
+      expect(statusOf(tester, 'API_TOKEN'), 'Missing');
+      expect(find.text('Added here'), findsOneWidget);
+    });
+  });
+
+  group('FileDeployRecipeSource', () {
+    test('reads the clone\'s recipe; none is Ok(null); errors name the file', () async {
+      final home = await Directory.systemTemp.createTemp('wp-home-');
+      addTearDown(() => home.delete(recursive: true));
+      final source = FileDeployRecipeSource(home: home.path);
+      const project = Project(id: 'x', name: 'x', localPath: '~/x');
+      expect((await source.load(const Project(id: 'x', name: 'x'))).valueOrNull, isNull);
+      expect((await source.load(project)).valueOrNull, isNull);
+
+      final file = File('${home.path}/x/.workpulse/deploy.yml');
+      await file.create(recursive: true);
+      await file.writeAsString('version: 1\ncommand: ./deploy.sh\nenvironments: [prod]\nenv: [A_B]\n');
+      expect((await source.load(project)).valueOrNull?.env, ['A_B']);
+
+      await file.writeAsString('version: 1\nenvironments: [prod]\n');
+      final r = await source.load(project);
+      expect((r as Err<DeployRecipe?, AppFailure>).error.message, startsWith('~/x/.workpulse/deploy.yml: '));
+      expect(r.error.message, contains('"command"'));
+    });
+  });
+}

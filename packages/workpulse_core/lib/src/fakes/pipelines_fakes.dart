@@ -2,6 +2,8 @@ import 'dart:async';
 
 import '../failures.dart';
 import '../models/pipelines.dart';
+import '../models/project.dart';
+import '../pipelines/deploy_recipe.dart';
 import '../models/vault.dart';
 import '../ports/ports.dart';
 import '../result.dart';
@@ -197,6 +199,79 @@ class FakePipelineProjectStore implements PipelineProjectStore {
         if (p.projectId != projectId) p,
     ];
     return const Ok(null);
+  }
+}
+
+/// Validates a binding the way every [DeploySecretBindingStore] does.
+AppFailure? checkDeploySecretBinding(DeploySecretBinding b) {
+  if (b.environment == VaultEnv.dev) return const UnknownFailure('Deploys use staging or prod, not dev');
+  if (!DeployRecipe.envNamePattern.hasMatch(b.envVar)) {
+    return UnknownFailure('"${b.envVar}" is not a valid variable name (A-Z, 0-9, _)');
+  }
+  if (b.vaultEntryId.isEmpty) return const UnknownFailure('Pick a vault entry');
+  return null;
+}
+
+/// In-memory [DeploySecretBindingStore] seeded with [Seed.deploySecretBindings].
+class FakeDeploySecretBindingStore implements DeploySecretBindingStore {
+  FakeDeploySecretBindingStore([List<DeploySecretBinding>? bindings])
+    : _all = ValueStream(bindings ?? Seed.deploySecretBindings);
+
+  final ValueStream<List<DeploySecretBinding>> _all;
+
+  static bool _same(DeploySecretBinding a, DeploySecretBinding b) =>
+      a.projectId == b.projectId && a.environment == b.environment && a.envVar == b.envVar;
+
+  @override
+  Stream<List<DeploySecretBinding>> watch(String projectId) => _all.stream.map(
+    (l) =>
+        [
+          for (final b in l)
+            if (b.projectId == projectId) b,
+        ]..sort(
+          (a, b) => a.envVar == b.envVar
+              ? a.environment.name.compareTo(b.environment.name)
+              : a.envVar.compareTo(b.envVar),
+        ),
+  );
+
+  @override
+  Future<AppResult<void>> bind(DeploySecretBinding binding) async {
+    if (checkDeploySecretBinding(binding) case final f?) return Err(f);
+    _all.value = [
+      for (final b in _all.value)
+        if (!_same(b, binding)) b,
+      binding,
+    ];
+    return const Ok(null);
+  }
+
+  @override
+  Future<AppResult<void>> unbind(String projectId, VaultEnv environment, String envVar) async {
+    _all.value = [
+      for (final b in _all.value)
+        if (b.projectId != projectId || b.environment != environment || b.envVar != envVar) b,
+    ];
+    return const Ok(null);
+  }
+}
+
+/// Serves recipe text per project id (default [Seed.deployRecipes]) as if
+/// read from each clone's `.workpulse/deploy.yml`.
+class FakeDeployRecipeSource implements DeployRecipeSource {
+  FakeDeployRecipeSource([Map<String, String>? recipes]) : recipes = recipes ?? Seed.deployRecipes;
+
+  final Map<String, String> recipes;
+
+  @override
+  Future<AppResult<DeployRecipe?>> load(Project project) async {
+    final text = recipes[project.id];
+    if (text == null || project.localPath == null) return const Ok(null);
+    try {
+      return Ok(parseDeployRecipe(text, file: '${project.localPath}/$kDeployRecipePath'));
+    } on FormatException catch (e) {
+      return Err(UnknownFailure(e.message));
+    }
   }
 }
 

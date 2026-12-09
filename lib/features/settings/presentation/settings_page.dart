@@ -24,6 +24,7 @@ import '../../projects/presentation/link_repo_dialog.dart';
 import '../../projects/presentation/project_dialogs.dart';
 import '../../servers/presentation/add_server_dialog.dart';
 import '../../servers/presentation/server_menu.dart';
+import 'deploy_secrets_section.dart';
 
 enum SettingsTab {
   accounts('Accounts & projects'),
@@ -158,54 +159,6 @@ class SettingsPage extends ConsumerWidget {
   }
 }
 
-class _Section extends StatelessWidget {
-  const _Section({required this.title, this.subtitle, this.action, required this.children});
-
-  final String title;
-  final String? subtitle;
-  final Widget? action;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 4),
-                  Text(subtitle!, style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
-                ],
-              ],
-            ),
-          ),
-          ?action,
-        ],
-      ),
-      const SizedBox(height: 12),
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-        decoration: BoxDecoration(
-          color: AppColors.column,
-          border: Border.all(color: AppColors.border),
-          borderRadius: BorderRadius.circular(AppRadii.xl),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final (i, c) in children.indexed) ...[if (i > 0) const Divider(), c],
-          ],
-        ),
-      ),
-    ],
-  );
-}
-
 class _Accounts extends ConsumerWidget {
   const _Accounts();
 
@@ -216,7 +169,7 @@ class _Accounts extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Section(
+        SettingsSection(
           title: 'Accounts',
           children: [
             SettingsRow(
@@ -282,7 +235,7 @@ class _Projects extends ConsumerWidget {
     final groups = ProjectGroup.of(ref.watch(projectsProvider).value ?? const <Project>[]);
     final github = ref.watch(githubRegistryProvider);
     Future<void> open(Widget dialog) => showDialog<bool>(context: context, builder: (_) => dialog);
-    return _Section(
+    return SettingsSection(
       title: 'Projects',
       subtitle:
           'Rename a project, or combine repos (e.g. frontend + backend) into one project with one board',
@@ -374,7 +327,7 @@ class _ProjectColors extends ConsumerWidget {
               ..addAll({id: ?i}),
           ),
         );
-    return _Section(
+    return SettingsSection(
       title: 'Project colours',
       subtitle: 'Shown in the sidebar, on the board, in pull requests, Local & Docker and the vault',
       children: [
@@ -502,7 +455,7 @@ class _Servers extends ConsumerWidget {
     final servers = ref.watch(serversProvider).value ?? const <ServerProfile>[];
     final settings = ref.watch(appSettingsProvider);
     final controller = ref.read(appSettingsProvider.notifier);
-    return _Section(
+    return SettingsSection(
       title: 'Servers',
       subtitle: 'The details used to open prod and staging shells',
       action: FilledButton(
@@ -571,7 +524,7 @@ class _Vault extends ConsumerWidget {
     void needsUnlock() =>
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Unlock the vault first (Vault screen)')));
-    return _Section(
+    return SettingsSection(
       title: 'Vault',
       children: [
         SettingsRow(
@@ -645,7 +598,7 @@ class _Docker extends ConsumerWidget {
     final controller = ref.read(appSettingsProvider.notifier);
     final state = ref.watch(switchStateProvider).value;
     final last = state is SwitchActive ? state.project.name : null;
-    return _Section(
+    return SettingsSection(
       title: 'Docker & startup',
       children: [
         SettingsRow(
@@ -692,8 +645,9 @@ class _Docker extends ConsumerWidget {
   }
 }
 
-/// Which linked repos use pipelines. Only on/off here; where jobs run, the
-/// queue and overflow are edited elsewhere.
+/// Which linked repos use pipelines (only on/off here; where jobs run, the
+/// queue and overflow are edited elsewhere), and the vault bindings for
+/// deploying them from this machine.
 class _Pipelines extends ConsumerWidget {
   const _Pipelines();
 
@@ -714,31 +668,38 @@ class _Pipelines extends ConsumerWidget {
       }
     }
 
-    return _Section(
-      title: 'Pipelines',
-      subtitle: 'Pick the projects whose CI and deploys WorkPulse tracks and runs on your hosts',
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (projects.isEmpty)
-          const SettingsRow(
-            title: 'No linked repositories',
-            subtitle: 'Link a repository in Accounts & projects first',
-            trailing: SizedBox.shrink(),
-          ),
-        for (final p in projects)
-          if (settings[p.id]?.enabled ?? false case final on)
-            SettingsRow(
-              key: Key('settings.pipeline.${p.id}'),
-              title: p.label,
-              subtitle: p.isPublic
-                  ? '${p.repo!.fullName} · Public repository: self-hosted runners never serve public repos'
-                  : p.repo!.fullName,
-              trailing: SettingsSwitch(
-                label: 'Pipelines for ${p.label}',
-                value: on,
-                // A public repo can only be turned off (if it was on before).
-                onChanged: p.isPublic && !on ? null : (v) => toggle(p, v),
+        SettingsSection(
+          title: 'Pipelines',
+          subtitle: 'Pick the projects whose CI and deploys WorkPulse tracks and runs on your hosts',
+          children: [
+            if (projects.isEmpty)
+              const SettingsRow(
+                title: 'No linked repositories',
+                subtitle: 'Link a repository in Accounts & projects first',
+                trailing: SizedBox.shrink(),
               ),
-            ),
+            for (final p in projects)
+              if (settings[p.id]?.enabled ?? false case final on)
+                SettingsRow(
+                  key: Key('settings.pipeline.${p.id}'),
+                  title: p.label,
+                  subtitle: p.isPublic
+                      ? '${p.repo!.fullName} · Public repository: self-hosted runners never serve public repos'
+                      : p.repo!.fullName,
+                  trailing: SettingsSwitch(
+                    label: 'Pipelines for ${p.label}',
+                    value: on,
+                    // A public repo can only be turned off (if it was on before).
+                    onChanged: p.isPublic && !on ? null : (v) => toggle(p, v),
+                  ),
+                ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        const DeploySecretsSection(),
       ],
     );
   }
@@ -770,7 +731,7 @@ class _Notifications extends ConsumerWidget {
     final caps = ref.watch(capabilitiesProvider);
     String hour(int h) => '${h.toString().padLeft(2, '0')}:00';
     final hours = {for (var h = 0; h < 24; h++) h: hour(h)};
-    return _Section(
+    return SettingsSection(
       title: 'Notifications',
       subtitle: 'Shown as Linux desktop notifications and in the bell',
       children: [
@@ -862,7 +823,7 @@ class _Updates extends ConsumerWidget {
           ),
           const SizedBox(height: 18),
         ],
-        _Section(
+        SettingsSection(
           title: 'Updates',
           subtitle: 'From GitHub Releases of alfinjiji/workpulse',
           children: [
@@ -897,7 +858,7 @@ class _Updates extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 18),
-        _Section(
+        SettingsSection(
           title: 'Preview features',
           subtitle: 'Early features, still being built',
           children: [
@@ -917,7 +878,7 @@ class _Updates extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 18),
-        _Section(
+        SettingsSection(
           title: 'Privacy',
           subtitle: 'Nothing is sent unless you turn it on',
           children: [

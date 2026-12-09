@@ -107,3 +107,13 @@ List<String> allowedHosts(List<RunnerHost> hosts, QueuedJob job) {
 /// The host whose queue holds a job of run [runId], if any.
 RunnerHost? hostQueueing(List<RunnerHost> hosts, int runId) =>
     hosts.where((h) => h.status?.queuedJobs.any((q) => q.runId == runId) ?? false).firstOrNull;
+
+/// The `.workpulse/deploy.yml` in a project's local clone: Ok(null) when
+/// there is no clone or no recipe, an error naming the file when it doesn't
+/// parse. Invalidate to read the file again.
+final deployRecipeProvider = FutureProvider.family<AppResult<DeployRecipe?>, String>((ref, projectId) async {
+  final projects = await ref.watch(projectsProvider.future);
+  final project = projects.where((p) => p.id == projectId).firstOrNull;
+  if (project == null) return const Ok(null);
+  return ref.watch(deployRecipeSourceProvider).load(project);
+});

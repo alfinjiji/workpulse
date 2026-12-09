@@ -93,3 +93,52 @@ class SettingsSelect<T> extends StatelessWidget {
     ),
   );
 }
+
+/// A titled settings group: rows in a bordered card, with dividers.
+class SettingsSection extends StatelessWidget {
+  const SettingsSection({super.key, required this.title, this.subtitle, this.action, required this.children});
+
+  final String title;
+  final String? subtitle;
+  final Widget? action;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 4),
+                  Text(subtitle!, style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
+                ],
+              ],
+            ),
+          ),
+          ?action,
+        ],
+      ),
+      const SizedBox(height: 12),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+        decoration: BoxDecoration(
+          color: AppColors.column,
+          border: Border.all(color: AppColors.border),
+          borderRadius: BorderRadius.circular(AppRadii.xl),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (i, c) in children.indexed) ...[if (i > 0) const Divider(), c],
+          ],
+        ),
+      ),
+    ],
+  );
+}

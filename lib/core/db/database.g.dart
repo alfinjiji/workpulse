@@ -3618,6 +3618,301 @@ class PipelineProjectsCompanion extends UpdateCompanion<PipelineProjectRow> {
   }
 }
 
+class $DeploySecretBindingsTable extends DeploySecretBindings
+    with TableInfo<$DeploySecretBindingsTable, DeploySecretBindingRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DeploySecretBindingsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _projectIdMeta = const VerificationMeta('projectId');
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+    'project_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _environmentMeta = const VerificationMeta('environment');
+  @override
+  late final GeneratedColumn<String> environment = GeneratedColumn<String>(
+    'environment',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _envVarMeta = const VerificationMeta('envVar');
+  @override
+  late final GeneratedColumn<String> envVar = GeneratedColumn<String>(
+    'env_var',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _vaultEntryIdMeta = const VerificationMeta('vaultEntryId');
+  @override
+  late final GeneratedColumn<String> vaultEntryId = GeneratedColumn<String>(
+    'vault_entry_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [projectId, environment, envVar, vaultEntryId];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'deploy_secret_bindings';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DeploySecretBindingRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('project_id')) {
+      context.handle(_projectIdMeta, projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta));
+    } else if (isInserting) {
+      context.missing(_projectIdMeta);
+    }
+    if (data.containsKey('environment')) {
+      context.handle(
+        _environmentMeta,
+        environment.isAcceptableOrUnknown(data['environment']!, _environmentMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_environmentMeta);
+    }
+    if (data.containsKey('env_var')) {
+      context.handle(_envVarMeta, envVar.isAcceptableOrUnknown(data['env_var']!, _envVarMeta));
+    } else if (isInserting) {
+      context.missing(_envVarMeta);
+    }
+    if (data.containsKey('vault_entry_id')) {
+      context.handle(
+        _vaultEntryIdMeta,
+        vaultEntryId.isAcceptableOrUnknown(data['vault_entry_id']!, _vaultEntryIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_vaultEntryIdMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {projectId, environment, envVar};
+  @override
+  DeploySecretBindingRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DeploySecretBindingRow(
+      projectId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}project_id'],
+      )!,
+      environment: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}environment'],
+      )!,
+      envVar: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}env_var'])!,
+      vaultEntryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}vault_entry_id'],
+      )!,
+    );
+  }
+
+  @override
+  $DeploySecretBindingsTable createAlias(String alias) {
+    return $DeploySecretBindingsTable(attachedDatabase, alias);
+  }
+}
+
+class DeploySecretBindingRow extends DataClass implements Insertable<DeploySecretBindingRow> {
+  final String projectId;
+  final String environment;
+  final String envVar;
+  final String vaultEntryId;
+  const DeploySecretBindingRow({
+    required this.projectId,
+    required this.environment,
+    required this.envVar,
+    required this.vaultEntryId,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['project_id'] = Variable<String>(projectId);
+    map['environment'] = Variable<String>(environment);
+    map['env_var'] = Variable<String>(envVar);
+    map['vault_entry_id'] = Variable<String>(vaultEntryId);
+    return map;
+  }
+
+  DeploySecretBindingsCompanion toCompanion(bool nullToAbsent) {
+    return DeploySecretBindingsCompanion(
+      projectId: Value(projectId),
+      environment: Value(environment),
+      envVar: Value(envVar),
+      vaultEntryId: Value(vaultEntryId),
+    );
+  }
+
+  factory DeploySecretBindingRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DeploySecretBindingRow(
+      projectId: serializer.fromJson<String>(json['projectId']),
+      environment: serializer.fromJson<String>(json['environment']),
+      envVar: serializer.fromJson<String>(json['envVar']),
+      vaultEntryId: serializer.fromJson<String>(json['vaultEntryId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'projectId': serializer.toJson<String>(projectId),
+      'environment': serializer.toJson<String>(environment),
+      'envVar': serializer.toJson<String>(envVar),
+      'vaultEntryId': serializer.toJson<String>(vaultEntryId),
+    };
+  }
+
+  DeploySecretBindingRow copyWith({
+    String? projectId,
+    String? environment,
+    String? envVar,
+    String? vaultEntryId,
+  }) => DeploySecretBindingRow(
+    projectId: projectId ?? this.projectId,
+    environment: environment ?? this.environment,
+    envVar: envVar ?? this.envVar,
+    vaultEntryId: vaultEntryId ?? this.vaultEntryId,
+  );
+  DeploySecretBindingRow copyWithCompanion(DeploySecretBindingsCompanion data) {
+    return DeploySecretBindingRow(
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      environment: data.environment.present ? data.environment.value : this.environment,
+      envVar: data.envVar.present ? data.envVar.value : this.envVar,
+      vaultEntryId: data.vaultEntryId.present ? data.vaultEntryId.value : this.vaultEntryId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DeploySecretBindingRow(')
+          ..write('projectId: $projectId, ')
+          ..write('environment: $environment, ')
+          ..write('envVar: $envVar, ')
+          ..write('vaultEntryId: $vaultEntryId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(projectId, environment, envVar, vaultEntryId);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DeploySecretBindingRow &&
+          other.projectId == this.projectId &&
+          other.environment == this.environment &&
+          other.envVar == this.envVar &&
+          other.vaultEntryId == this.vaultEntryId);
+}
+
+class DeploySecretBindingsCompanion extends UpdateCompanion<DeploySecretBindingRow> {
+  final Value<String> projectId;
+  final Value<String> environment;
+  final Value<String> envVar;
+  final Value<String> vaultEntryId;
+  final Value<int> rowid;
+  const DeploySecretBindingsCompanion({
+    this.projectId = const Value.absent(),
+    this.environment = const Value.absent(),
+    this.envVar = const Value.absent(),
+    this.vaultEntryId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DeploySecretBindingsCompanion.insert({
+    required String projectId,
+    required String environment,
+    required String envVar,
+    required String vaultEntryId,
+    this.rowid = const Value.absent(),
+  }) : projectId = Value(projectId),
+       environment = Value(environment),
+       envVar = Value(envVar),
+       vaultEntryId = Value(vaultEntryId);
+  static Insertable<DeploySecretBindingRow> custom({
+    Expression<String>? projectId,
+    Expression<String>? environment,
+    Expression<String>? envVar,
+    Expression<String>? vaultEntryId,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (projectId != null) 'project_id': projectId,
+      if (environment != null) 'environment': environment,
+      if (envVar != null) 'env_var': envVar,
+      if (vaultEntryId != null) 'vault_entry_id': vaultEntryId,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DeploySecretBindingsCompanion copyWith({
+    Value<String>? projectId,
+    Value<String>? environment,
+    Value<String>? envVar,
+    Value<String>? vaultEntryId,
+    Value<int>? rowid,
+  }) {
+    return DeploySecretBindingsCompanion(
+      projectId: projectId ?? this.projectId,
+      environment: environment ?? this.environment,
+      envVar: envVar ?? this.envVar,
+      vaultEntryId: vaultEntryId ?? this.vaultEntryId,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
+    if (environment.present) {
+      map['environment'] = Variable<String>(environment.value);
+    }
+    if (envVar.present) {
+      map['env_var'] = Variable<String>(envVar.value);
+    }
+    if (vaultEntryId.present) {
+      map['vault_entry_id'] = Variable<String>(vaultEntryId.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DeploySecretBindingsCompanion(')
+          ..write('projectId: $projectId, ')
+          ..write('environment: $environment, ')
+          ..write('envVar: $envVar, ')
+          ..write('vaultEntryId: $vaultEntryId, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -3630,6 +3925,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $StickyRowsTable stickyRows = $StickyRowsTable(this);
   late final $NotificationRowsTable notificationRows = $NotificationRowsTable(this);
   late final $PipelineProjectsTable pipelineProjects = $PipelineProjectsTable(this);
+  late final $DeploySecretBindingsTable deploySecretBindings = $DeploySecretBindingsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -3644,6 +3940,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     stickyRows,
     notificationRows,
     pipelineProjects,
+    deploySecretBindings,
   ];
 }
 
@@ -5425,6 +5722,175 @@ typedef $$PipelineProjectsTableProcessedTableManager =
       PipelineProjectRow,
       PrefetchHooks Function()
     >;
+typedef $$DeploySecretBindingsTableCreateCompanionBuilder = DeploySecretBindingsCompanion Function({
+  required String projectId,
+  required String environment,
+  required String envVar,
+  required String vaultEntryId,
+  Value<int> rowid,
+});
+typedef $$DeploySecretBindingsTableUpdateCompanionBuilder = DeploySecretBindingsCompanion Function({
+  Value<String> projectId,
+  Value<String> environment,
+  Value<String> envVar,
+  Value<String> vaultEntryId,
+  Value<int> rowid,
+});
+
+class $$DeploySecretBindingsTableFilterComposer extends Composer<_$AppDatabase, $DeploySecretBindingsTable> {
+  $$DeploySecretBindingsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get environment =>
+      $composableBuilder(column: $table.environment, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get envVar =>
+      $composableBuilder(column: $table.envVar, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get vaultEntryId =>
+      $composableBuilder(column: $table.vaultEntryId, builder: (column) => ColumnFilters(column));
+}
+
+class $$DeploySecretBindingsTableOrderingComposer
+    extends Composer<_$AppDatabase, $DeploySecretBindingsTable> {
+  $$DeploySecretBindingsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get environment =>
+      $composableBuilder(column: $table.environment, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get envVar =>
+      $composableBuilder(column: $table.envVar, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get vaultEntryId =>
+      $composableBuilder(column: $table.vaultEntryId, builder: (column) => ColumnOrderings(column));
+}
+
+class $$DeploySecretBindingsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $DeploySecretBindingsTable> {
+  $$DeploySecretBindingsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<String> get environment =>
+      $composableBuilder(column: $table.environment, builder: (column) => column);
+
+  GeneratedColumn<String> get envVar =>
+      $composableBuilder(column: $table.envVar, builder: (column) => column);
+
+  GeneratedColumn<String> get vaultEntryId =>
+      $composableBuilder(column: $table.vaultEntryId, builder: (column) => column);
+}
+
+class $$DeploySecretBindingsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $DeploySecretBindingsTable,
+          DeploySecretBindingRow,
+          $$DeploySecretBindingsTableFilterComposer,
+          $$DeploySecretBindingsTableOrderingComposer,
+          $$DeploySecretBindingsTableAnnotationComposer,
+          $$DeploySecretBindingsTableCreateCompanionBuilder,
+          $$DeploySecretBindingsTableUpdateCompanionBuilder,
+          (
+            DeploySecretBindingRow,
+            BaseReferences<_$AppDatabase, $DeploySecretBindingsTable, DeploySecretBindingRow>,
+          ),
+          DeploySecretBindingRow,
+          PrefetchHooks Function()
+        > {
+  $$DeploySecretBindingsTableTableManager(_$AppDatabase db, $DeploySecretBindingsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$DeploySecretBindingsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$DeploySecretBindingsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$DeploySecretBindingsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> projectId = const Value.absent(),
+                Value<String> environment = const Value.absent(),
+                Value<String> envVar = const Value.absent(),
+                Value<String> vaultEntryId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DeploySecretBindingsCompanion(
+                projectId: projectId,
+                environment: environment,
+                envVar: envVar,
+                vaultEntryId: vaultEntryId,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String projectId,
+                required String environment,
+                required String envVar,
+                required String vaultEntryId,
+                Value<int> rowid = const Value.absent(),
+              }) => DeploySecretBindingsCompanion.insert(
+                projectId: projectId,
+                environment: environment,
+                envVar: envVar,
+                vaultEntryId: vaultEntryId,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$DeploySecretBindingsTable, DeploySecretBindingRow>(table),
+                  BaseReferences<_$AppDatabase, $DeploySecretBindingsTable, DeploySecretBindingRow>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$DeploySecretBindingsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $DeploySecretBindingsTable,
+      DeploySecretBindingRow,
+      $$DeploySecretBindingsTableFilterComposer,
+      $$DeploySecretBindingsTableOrderingComposer,
+      $$DeploySecretBindingsTableAnnotationComposer,
+      $$DeploySecretBindingsTableCreateCompanionBuilder,
+      $$DeploySecretBindingsTableUpdateCompanionBuilder,
+      (
+        DeploySecretBindingRow,
+        BaseReferences<_$AppDatabase, $DeploySecretBindingsTable, DeploySecretBindingRow>,
+      ),
+      DeploySecretBindingRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -5442,4 +5908,6 @@ class $AppDatabaseManager {
       $$NotificationRowsTableTableManager(_db, _db.notificationRows);
   $$PipelineProjectsTableTableManager get pipelineProjects =>
       $$PipelineProjectsTableTableManager(_db, _db.pipelineProjects);
+  $$DeploySecretBindingsTableTableManager get deploySecretBindings =>
+      $$DeploySecretBindingsTableTableManager(_db, _db.deploySecretBindings);
 }

@@ -639,6 +639,32 @@ abstract final class Seed {
     ),
   ];
 
+  /// Each project's `.workpulse/deploy.yml`, as text.
+  static const deployRecipes = {
+    'nestofar': '''
+version: 1
+command: make deploy ENV=\$DEPLOY_ENV
+environments: [staging, prod]
+env: [DATABASE_URL, STRIPE_SECRET_KEY, SSH_DEPLOY_KEY]
+''',
+  };
+
+  /// Local deploy secret bindings (vault entry ids from [vault]).
+  static const deploySecretBindings = [
+    DeploySecretBinding(
+      projectId: 'nestofar',
+      environment: VaultEnv.prod,
+      envVar: 'DATABASE_URL',
+      vaultEntryId: 'nestofar-mysql-prod',
+    ),
+    DeploySecretBinding(
+      projectId: 'nestofar',
+      environment: VaultEnv.prod,
+      envVar: 'STRIPE_SECRET_KEY',
+      vaultEntryId: 'nestofar-stripe-prod',
+    ),
+  ];
+
   /// Recent runs of [projectId]'s repo, newest first. Together (nestofar
   /// alone) they cover every [RunStatus] and the common conclusions.
   static List<WorkflowRun> runs(String projectId) {
