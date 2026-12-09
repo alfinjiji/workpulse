@@ -32,7 +32,7 @@ Files on the host:
 | path | written by | |
 |---|---|---|
 | `~/.config/workpulse-agent/config.json` | you (WorkPulse later) | repos, classes, slot counts, capacity. Schema 2 (1 still loads), see `config.example.json` |
-| `~/.local/state/workpulse-agent/status.json` | the agent, atomically, every ~5 s | runners and their state, capability, load, `gate`, `capacity`, errors |
+| `~/.local/state/workpulse-agent/status.json` | the agent, atomically, every ~5 s | runners and their state, capability, load, `gate`, `capacity`, `dispatch`, `classSlots`, `queuedJobs`, errors / `lastError` |
 | `infra/runners/.env` | you | `WP_RUNNER_PAT`. Git-ignored, must be `0600` |
 
 ## Setup on the home server
@@ -136,6 +136,126 @@ How the numbers are measured, from inside the agent container:
   there if it is meaningless. If the probe fails the error is reported once and the gate ignores
   disk until it works again.
 
+## Priority dispatch
+
+GitHub Actions can't reorder its queue, but a job only starts when a runner with its labels is
+registered in its repo. With `"dispatch": "priority"` (schema 2) the agent stops keeping every
+slot alive and instead registers **one ephemeral runner per queued job**, choosing which job
+across the host's repos goes next. Deploys go first and always have a slot kept for them. Inside
+one repo GitHub still decides which of its queued jobs with those labels takes the runner (strict
+order inside a repo is not possible).
+
+It is opt-in per host: without `dispatch` (or with `"simple"`) and for schema 1 files the agent
+behaves exactly as described above.
+
+**Classes**, highest priority first (the default order):
+
+| class | which jobs | runner label |
+|---|---|---|
+| `prod-deploy` | a `wp-deploy` job whose run title (`run-name`), job name or workflow name contains the word `prod` / `production` | `wp-deploy` |
+| `staging-deploy` | every other `wp-deploy` job (an unknown environment counts as staging) | `wp-deploy` |
+| `ci-main` | `push` to the default branch, or of a version tag (`v1.2.3`, `1.2`) | `wp-ci` |
+| `ci-pr` | `pull_request`, `pull_request_target`, `merge_group`, `push` to any other branch | `wp-ci` |
+| `other` | `schedule`, `workflow_dispatch` and everything else | `wp-ci` |
+
+Workflows choose a runner by their `runs-on` labels: CI jobs use the `RUNS_ON` repo variable
+(`["self-hosted","workpulse","wp-ci"]`), deploys `RUNS_ON_DEPLOY`
+(`["self-hosted","workpulse","wp-deploy"]`), see `docs/pipelines/`. Jobs without a class label
+(e.g. `[self-hosted, workpulse]`) get a `wp-ci` runner and a class by their event. The agent only
+looks at queued jobs whose labels are all in `self-hosted, linux, x64, workpulse, <class label>`;
+anything else (GitHub-hosted images, other self-hosted pools) is not ours.
+
+Why the environment comes from names: the REST API has no `environment` on a job and no `inputs`
+on a run (checked against GitHub's OpenAPI description: a job has `labels`, `name`, `created_at`,
+...; a run `event`, `head_branch`, `display_title`, ...). The deploy template therefore sets
+`run-name: Deploy ${{ inputs.environment }} (...)` and the job `name: deploy ${{
+inputs.environment }}`. Keep both in your `deploy.yml`, or prod deploys are treated as staging.
+
+**Config** (all optional, these are the defaults):
+
+```json
+{
+  "dispatch": "priority",
+  "queue": {
+    "order": ["prod-deploy", "staging-deploy", "ci-main", "ci-pr", "other"],
+    "reserved": { "staging-deploy": 1 },
+    "limits": {},
+    "idleTimeoutSeconds": 120
+  },
+  "repos": [
+    { "repo": "alfinjiji/nestofar-be", "slots": { "wp-ci": 3, "wp-deploy": 1 }, "maxParallel": 2 }
+  ]
+}
+```
+
+- `order`: classes not listed keep their default order after the listed ones.
+- `reserved`: slots kept free for a class. A reservation can also be used by every class above
+  it, so the default (one `staging-deploy` slot) is one slot for any deploy: CI never takes the
+  host's last free slot. Reservations never take every slot: on a host with N slots at most N − 1
+  are reserved (higher classes first), so a 1-slot host has none.
+- `limits`: most runners of a class at once, e.g. `{"other": 1}`.
+- `repos[].slots`: which labels a repo is served with and at most how many runners of each
+  (a repo without `wp-deploy` gets no deploy runners). `repos[].maxParallel`: most runners of the
+  repo at once (default: no limit beyond its slots).
+- The host's total is `capacity` as above (`slots` / `auto`); without a limit it is the sum of all
+  `repos[].slots`. The live-load gate still applies: while it is closed nothing registers.
+
+**Dispatch loop** (every tick, 5 s):
+
+1. For every allowed repo (configured, private): `GET /repos/{o}/{r}/actions/runs?status=queued`
+   and `?status=in_progress` (a run whose first job started is `in_progress` while its other jobs
+   still queue), both with `If-None-Match`. Jobs (`GET .../runs/{id}/jobs`) are listed only for
+   runs that are new or changed in a listing GitHub answered with 200, and again (conditionally)
+   while a run still has queued jobs.
+2. Sort the queued jobs by class, then round-robin across repos (every repo's oldest job of the
+   class, then every repo's second oldest ...), then age. Every runner of ours that is not busy
+   yet covers one queued job of its repo and label, so a job is never registered for twice.
+3. For every other job, in that order: register one runner for its repo with its class label if
+   the host has a free slot that isn't reserved for a higher class, the repo's label slots and
+   `maxParallel` and the class limit allow it. A blocked job doesn't hold up lower ones that fit.
+4. When the runner has done its one job it exits and is removed; it is **not** replaced. A
+   runner that hasn't been busy for `idleTimeoutSeconds` (the job was cancelled, or another
+   runner or host took it) is deregistered and removed (checked against GitHub once more first).
+
+The scheduler is pure Dart in core (`planDispatch` in
+`packages/workpulse_core/lib/src/pipelines/queue.dart`), so the app can preview it.
+
+**Several hosts** serving the same repos: each starts its 5 s cycle at a host-specific offset
+(from `hostId`), so they rarely register for the same job at once. When they do, GitHub gives the
+job to one runner; the other sits idle and the idle timeout removes it.
+
+**API budget.** A PAT has 5000 requests per hour; a conditional request answered with 304 Not
+Modified does not count. Per allowed repo the agent makes:
+
+| request | how often | counts |
+|---|---|---|
+| runs `queued` + `in_progress` | 2 per tick = 1440/h | only when the listing changed (200) |
+| jobs of a run | when its run changed, or while it has queued jobs | only when the jobs changed (200) |
+| `GET /repos/{o}/{r}` (visibility, default branch) | 1/min = 60/h | yes |
+| runner list | every 15 s while the repo has runners = 240/h | yes |
+| registration token + repo check | per registered runner | yes |
+
+A quiet repo costs ~60 requests/h, a busy one a few hundred (two runs listings and a jobs listing
+per state change of a job). On a rate-limit answer (403 with `x-ratelimit-remaining: 0`, or 429)
+the agent stops calling the queue endpoints until `retry-after` / `x-ratelimit-reset`, keeps the
+last known queue and reports the error.
+
+**status.json** gets, with priority dispatch (`schemaVersion` stays `1`; every field is
+optional for readers):
+
+- `dispatch`: `"simple"` or `"priority"`.
+- `classSlots[]`: per class `used` (runners registered for it), `free` (how many more it could get
+  right now), `reserved`, `limit`, `queued`.
+- `queuedJobs[]`: `repo`, `runId`, `jobId`, `name`, `class` (runner label), `priority` (class),
+  `queuedAt`, `waitSeconds`, `dispatched` (a runner is registered / starting for it) and `reason`
+  while it waits (`no free slot`, `last free slot(s) reserved for higher classes`, `gate closed`,
+  `repo maxParallel 2 reached` ...).
+- `runners[]`: also `priorityClass`, `job` (`id`, `runId`, `name`: the job it was registered for;
+  GitHub may hand it another queued job of the same repo and label) and `startedAt`.
+- `lastError`: the latest error (also in `errors`).
+
+Everything is updated in the tick that changes it.
+
 ## Make targets
 
 | target | does |
@@ -191,6 +311,22 @@ How the numbers are measured, from inside the agent container:
      `gate: "load ... >= ..."` and `make logs` `gate closed`. Run a job: when it finishes, no new
      runner registers (the slot shows `stopped`, the runner disappears from GitHub's list). Stop
      the load: about a minute later `gate open again` and a fresh runner registers.
+
+8. Priority dispatch: a host with 3 slots (`"capacity": {"slotsMode": "fixed", "slots": 3}`),
+   `"dispatch": "priority"`, two private repos with `RUNS_ON` / `RUNS_ON_DEPLOY` set, both with
+   `"slots": {"wp-ci": 3, "wp-deploy": 1}`, and the deploy template with its `run-name`.
+   - `make status`: `dispatch: "priority"`, no runners up, `classSlots` shows `staging-deploy`
+     with `reserved: 1`, `ci-pr` with `free: 2`.
+   - Start 3 PR builds (open three PRs, or push three feature branches). Within ~10 s two get
+     runners (`make logs`: `dispatch: ... for ci-pr job ...`), the third waits: `make status` →
+     `queuedJobs[]` has it with `reason: "last free slot(s) reserved for higher classes"`.
+   - `gh workflow run deploy.yml -R <repo> -f environment=staging`: the deploy starts on the
+     third slot right away (`for staging-deploy job`), ahead of the waiting PR build that was
+     queued before it. The PR build starts when one of the first two finishes.
+   - Cancel a queued job while its runner is still starting: about 2 minutes later `make logs`
+     shows `idle for 120s without a job; removing it` and the runner is gone from GitHub's list.
+   - `gh api rate_limit -q .resources.core` before and after a quiet hour: the agent uses about
+     60 requests/h per repo plus 240/h per repo while runners are up.
 
 ## Start on boot
 

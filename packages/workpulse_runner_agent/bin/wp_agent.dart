@@ -165,4 +165,10 @@ class _NoTokenGitHubApi implements GitHubApi {
   Future<List<RunnerInfo>> listRunners(String repo) async => _fail('list runners of $repo');
   @override
   Future<void> deleteRunner(String repo, int id) async => _fail('delete runner of $repo');
+  @override
+  Future<Conditional<List<QueueRun>>> listRuns(String repo, {required String status, String? etag}) async =>
+      _fail('$status runs of $repo');
+  @override
+  Future<Conditional<List<QueueJob>>> listRunJobs(String repo, int runId, {String? etag}) async =>
+      _fail('jobs of run $runId of $repo');
 }

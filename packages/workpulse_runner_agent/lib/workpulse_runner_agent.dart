@@ -6,6 +6,7 @@ export 'src/config.dart';
 export 'src/docker.dart';
 export 'src/github_api.dart';
 export 'src/log.dart';
+export 'src/queue_poller.dart';
 export 'src/smoke.dart';
 export 'src/status.dart';
 export 'src/supervisor.dart';

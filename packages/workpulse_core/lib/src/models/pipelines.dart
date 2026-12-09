@@ -1,6 +1,7 @@
 import 'package:meta/meta.dart';
 
 import '../pipelines/capacity.dart';
+import '../pipelines/queue.dart';
 import 'github.dart';
 import 'vault.dart';
 
@@ -799,6 +800,10 @@ class HostRunner {
     this.since,
     this.jobsCompleted = 0,
     this.lastError,
+    this.priorityClass,
+    this.jobId,
+    this.jobName,
+    this.startedAt,
   });
 
   /// GitHub runner name, `<namePrefix>-<repoName>-<class>-<n>`.
@@ -815,6 +820,14 @@ class HostRunner {
   final int jobsCompleted;
   final String? lastError;
 
+  /// Priority dispatch: the class (`staging-deploy`, `ci-pr` …) and the
+  /// queued job it was registered for, and when. GitHub may hand it another
+  /// queued job of the same repo and label. Null with simple dispatch.
+  final String? priorityClass;
+  final int? jobId;
+  final String? jobName;
+  final DateTime? startedAt;
+
   factory HostRunner.fromJson(Map<String, Object?> j) => HostRunner(
     name: _string(j['name']) ?? '',
     slotId: _string(j['slotId']) ?? '',
@@ -824,6 +837,10 @@ class HostRunner {
     since: _date(j['since']),
     jobsCompleted: _int(j['jobsCompleted']) ?? 0,
     lastError: _string(j['lastError']),
+    priorityClass: _string(j['priorityClass']),
+    jobId: _int(_map(j['job'])['id']),
+    jobName: _string(_map(j['job'])['name']),
+    startedAt: _date(j['startedAt']),
   );
 }
 
@@ -837,13 +854,31 @@ class QueuedJob {
     required this.name,
     required this.runnerClass,
     required this.queuedAt,
+    this.priorityClass,
+    this.dispatched = false,
+    this.reason,
   });
   final String repo;
   final int runId;
   final int jobId;
   final String name;
+
+  /// The runner class label it needs (`wp-ci`, `wp-deploy`).
   final String runnerClass;
   final DateTime queuedAt;
+
+  /// Priority dispatch: `prod-deploy`, `staging-deploy`, `ci-main`, `ci-pr`
+  /// or `other`; null from agents without it.
+  final String? priorityClass;
+
+  /// A runner is registered / starting for it.
+  final bool dispatched;
+
+  /// Why it still waits (`no free slot` …).
+  final String? reason;
+
+  /// How long it has waited by [now].
+  Duration waited(DateTime now) => now.difference(queuedAt);
 
   factory QueuedJob.fromJson(Map<String, Object?> j) => QueuedJob(
     repo: _string(j['repo']) ?? '',
@@ -852,6 +887,9 @@ class QueuedJob {
     name: _string(j['name']) ?? '',
     runnerClass: _string(j['class']) ?? '',
     queuedAt: _requiredDate(j, 'queuedAt'),
+    priorityClass: _string(j['priority']),
+    dispatched: j['dispatched'] == true,
+    reason: _string(j['reason']),
   );
 }
 
@@ -903,9 +941,24 @@ class HostStatus {
     this.queuedJobs = const [],
     this.refusedRepos = const [],
     this.errors = const [],
+    this.dispatch = 'simple',
+    this.classSlots = const [],
+    this.lastError,
   });
 
   static const supportedSchema = 1;
+
+  /// `simple` (every configured slot kept alive) or `priority` (runners
+  /// registered per queued job, see `planDispatch`). Missing = `simple`.
+  final String dispatch;
+
+  /// Priority dispatch: slots per class, highest priority first.
+  final List<ClassSlots> classSlots;
+
+  /// The agent's most recent error, if any (also the last of [errors]).
+  final String? lastError;
+
+  bool get isPriorityDispatch => dispatch == 'priority';
 
   final int schemaVersion;
   final String hostId;
@@ -985,6 +1038,9 @@ class HostStatus {
     queuedJobs: queuedJobs ?? this.queuedJobs,
     refusedRepos: refusedRepos,
     errors: errors,
+    dispatch: dispatch,
+    classSlots: classSlots,
+    lastError: lastError,
   );
 
   /// Parses `status.json`. Unknown fields are ignored and missing optional
@@ -1028,6 +1084,9 @@ class HostStatus {
         for (final e in _list(j['errors']))
           HostError(at: _date(_map(e)['at']), message: _string(_map(e)['message']) ?? ''),
       ],
+      dispatch: _string(j['dispatch']) ?? 'simple',
+      classSlots: [for (final c in _list(j['classSlots'])) ClassSlots.fromJson(_map(c))],
+      lastError: _string(j['lastError']),
     );
   }
 }

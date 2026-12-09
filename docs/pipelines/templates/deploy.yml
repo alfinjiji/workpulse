@@ -12,6 +12,9 @@
 # - One deploy per environment at a time; a second dispatch waits.
 # - Dispatch it by hand / from WorkPulse, or call it from another workflow.
 name: Deploy
+# The environment in the run title lets a runner host with priority dispatch
+# tell prod from staging deploys (the REST API shows no job environment).
+run-name: Deploy ${{ inputs.environment }} (${{ inputs.ref }})
 
 on:
   workflow_dispatch:
@@ -47,6 +50,9 @@ permissions:
 
 jobs:
   deploy:
+    # Also carries the environment for priority dispatch (callers' run titles
+    # are their own, so a reused deploy is classified by this job name).
+    name: deploy ${{ inputs.environment }}
     runs-on: ${{ fromJSON(vars.RUNS_ON_DEPLOY || '"ubuntu-24.04"') }}
     environment: ${{ inputs.environment }}
     concurrency:

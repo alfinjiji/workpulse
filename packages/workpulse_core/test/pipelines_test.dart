@@ -241,6 +241,85 @@ void main() {
       expect(s.load.diskFreeGb, 12.5);
     });
 
+    test('priority dispatch fields (#58) parse; files without them default', () {
+      final s = HostStatus.fromJson({
+        'schemaVersion': 1,
+        'hostId': 'h',
+        'updatedAt': '2026-12-08T10:00:00Z',
+        'dispatch': 'priority',
+        'lastError': 'runs of o/be: 502 Bad Gateway',
+        'classSlots': [
+          {'class': 'staging-deploy', 'used': 0, 'free': 1, 'reserved': 1, 'limit': null, 'queued': 1},
+          {'class': 'ci-pr', 'used': 2, 'free': 0, 'reserved': 0, 'limit': 2, 'queued': 3, 'future': 1},
+          {'class': 'other'},
+        ],
+        'runners': [
+          {
+            'name': 'wp-home-be-wp-deploy-1',
+            'slotId': 'be-wp-deploy-1',
+            'repo': 'o/be',
+            'class': 'wp-deploy',
+            'state': 'starting',
+            'priorityClass': 'staging-deploy',
+            'job': {'id': 77, 'runId': 7, 'name': 'deploy'},
+            'startedAt': '2026-12-08T09:59:55Z',
+          },
+        ],
+        'queuedJobs': [
+          {
+            'repo': 'o/be',
+            'runId': 7,
+            'jobId': 77,
+            'name': 'deploy',
+            'class': 'wp-deploy',
+            'priority': 'staging-deploy',
+            'dispatched': true,
+            'reason': null,
+            'waitSeconds': 30,
+            'queuedAt': '2026-12-08T09:59:30Z',
+          },
+          {
+            'repo': 'o/be',
+            'runId': 8,
+            'jobId': 88,
+            'name': 'test',
+            'class': 'wp-ci',
+            'priority': 'ci-pr',
+            'reason': 'no free slot',
+            'queuedAt': '2026-12-08T09:58:00Z',
+          },
+        ],
+      });
+      expect(s.isPriorityDispatch, isTrue);
+      expect(s.lastError, 'runs of o/be: 502 Bad Gateway');
+      expect(s.classSlots, hasLength(3));
+      expect(
+        s.classSlots[1],
+        const ClassSlots(priorityClass: 'ci-pr', used: 2, free: 0, reserved: 0, limit: 2, queued: 3),
+      );
+      expect(
+        s.classSlots.last,
+        const ClassSlots(priorityClass: 'other', used: 0, free: 0, reserved: 0, queued: 0),
+      );
+      final r = s.runners.single;
+      expect((r.priorityClass, r.jobId, r.jobName), ('staging-deploy', 77, 'deploy'));
+      expect(r.startedAt, DateTime.utc(2026, 12, 8, 9, 59, 55));
+      final q = s.queuedJobs;
+      expect((q.first.priorityClass, q.first.dispatched, q.first.reason), ('staging-deploy', true, null));
+      expect((q.last.priorityClass, q.last.dispatched, q.last.reason), ('ci-pr', false, 'no free slot'));
+      expect(q.last.waited(DateTime.utc(2026, 12, 8, 10)), const Duration(minutes: 2));
+
+      final old = HostStatus.fromJson(_object('status.json'));
+      expect(old.dispatch, 'simple');
+      expect(old.isPriorityDispatch, isFalse);
+      expect(old.classSlots, isEmpty);
+      expect(old.lastError, isNull);
+      expect(old.runners.first.priorityClass, isNull);
+      expect(old.runners.first.jobId, isNull);
+      expect(old.queuedJobs.single.priorityClass, isNull);
+      expect(old.queuedJobs.single.dispatched, isFalse);
+    });
+
     test('unknown runner states read as unknown', () {
       final s = HostStatus.fromJson({
         'hostId': 'h',

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:workpulse_core/workpulse_core.dart' show ClassSlots, DispatchJob;
+
 /// status.json schema written by this agent.
 const statusSchemaVersion = 1;
 
@@ -85,6 +87,9 @@ class RunnerStatus {
     required this.since,
     required this.jobsCompleted,
     this.lastError,
+    this.priorityClass,
+    this.job,
+    this.startedAt,
   });
   final String name;
   final String slotId;
@@ -95,6 +100,11 @@ class RunnerStatus {
   final int jobsCompleted;
   final String? lastError;
 
+  /// Priority dispatch: the class and queued job it was registered for, and when it started.
+  final String? priorityClass;
+  final DispatchJob? job;
+  final DateTime? startedAt;
+
   Map<String, Object?> toJson() => {
     'name': name,
     'slotId': slotId,
@@ -104,6 +114,30 @@ class RunnerStatus {
     'since': isoUtc(since),
     'jobsCompleted': jobsCompleted,
     'lastError': lastError,
+    'priorityClass': priorityClass,
+    'job': job == null ? null : {'id': job!.jobId, 'runId': job!.runId, 'name': job!.name},
+    'startedAt': startedAt == null ? null : isoUtc(startedAt!),
+  };
+}
+
+/// `status.json` → `queuedJobs[]`.
+class QueuedJobStatus {
+  QueuedJobStatus(this.job, {required this.dispatched, this.reason});
+  final DispatchJob job;
+  final bool dispatched;
+  final String? reason;
+
+  Map<String, Object?> toJson(DateTime now) => {
+    'repo': job.repo,
+    'runId': job.runId,
+    'jobId': job.jobId,
+    'name': job.name,
+    'class': job.runnerLabel,
+    'priority': job.priorityClass,
+    'queuedAt': isoUtc(job.createdAt),
+    'waitSeconds': now.difference(job.createdAt).inSeconds,
+    'dispatched': dispatched,
+    'reason': reason,
   };
 }
 
@@ -131,7 +165,17 @@ class AgentStatus {
     required this.runners,
     required this.refusedRepos,
     required this.errors,
+    this.dispatch = 'simple',
+    this.classSlots = const [],
+    this.queuedJobs = const [],
   });
+
+  /// `simple` or `priority`.
+  final String dispatch;
+
+  /// Priority dispatch only.
+  final List<ClassSlots> classSlots;
+  final List<QueuedJobStatus> queuedJobs;
 
   final String hostId;
   final String hostName;
@@ -176,12 +220,14 @@ class AgentStatus {
     'capacity': capacity?.toJson(),
     'slots': slots,
     'runners': [for (final r in runners) r.toJson()],
-    // Priority dispatch is #58.
-    'queuedJobs': const <Object>[],
+    'dispatch': dispatch,
+    'classSlots': [for (final c in classSlots) c.toJson()],
+    'queuedJobs': [for (final q in queuedJobs) q.toJson(updatedAt)],
     'refusedRepos': [
       for (final e in refusedRepos.entries) {'repo': e.key, 'reason': e.value},
     ],
     'errors': [for (final e in errors) e.toJson()],
+    'lastError': errors.isEmpty ? null : errors.last.message,
   };
 }
 
