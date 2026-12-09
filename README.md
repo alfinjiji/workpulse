@@ -206,7 +206,7 @@ to GitHub-hosted images when the variables are unset:
 
 | Variable | Jobs | Unset | Pool value |
 | --- | --- | --- | --- |
-| `RUNS_ON` | CI `check`, `docker-integration`, `ssh-integration`; Tag release | `ubuntu-24.04` | `["self-hosted","workpulse","wp-ci"]` |
+| `RUNS_ON` | CI `static`, `test-app`, `build`, `check`, `docker-integration`, `ssh-integration`; Tag release | `ubuntu-24.04` | `["self-hosted","workpulse","wp-ci"]` |
 | `RUNS_ON_RELEASE` | Release `package` | `ubuntu-22.04` | `["self-hosted","workpulse","wp-deploy"]` |
 
 ```bash
@@ -221,6 +221,127 @@ gh variable delete RUNS_ON_RELEASE
 Pull requests from forks always run on GitHub-hosted. **This repo is public:
 keep these variables unset while it is.** The runner agent refuses public repos
 (see `infra/runners/README.md` and `docs/pipelines/templates/ci-runs-on.md`).
+
+## Pipelines
+
+CI runs and deploys of your **private** repos on your own runner hosts (e.g.
+the home server), with GitHub-hosted runners as overflow and this laptop as
+the last fallback. This is the runbook; the details live in
+[`infra/runners/README.md`](infra/runners/README.md) (host, agent, capacity,
+queue, overflow) and [`docs/pipelines/`](docs/pipelines/) (repo templates,
+deploy contract). Turn it on or off with Settings → Updates → Preview features
+→ *Pipelines* (`pipelinesEnabled`).
+
+**Upgrading:** with Pipelines on, **Deployments** is sidebar item 3 (Ctrl+3);
+Local & Docker and every item after it move down by one (Ctrl+4 …).
+
+### Set up a host
+
+1. Settings → Servers: add the machine as a server profile (SSH key, pinned
+   host key). It needs Docker Engine with the compose plugin and `make`; your
+   user in the `docker` group.
+2. Settings → Pipelines: switch on the projects (linked private repos) whose
+   CI and deploys WorkPulse should run.
+3. Settings → Pipelines → Hosts → **Add host**: pick the server profile,
+   *Probe* (cores, RAM, free disk, suggested slots), *Add host*.
+4. On the host's row (Deployments → Hosts): **Install agent**, with a
+   fine-grained runner PAT (permissions in
+   [infra/runners/README.md → Setup](infra/runners/README.md#setup-on-the-home-server)).
+   WorkPulse uploads the stack, writes `config.json` and runs `make up` on the
+   host; the host keeps working while the laptop is off.
+5. In each repo, take `runs-on` from a variable
+   ([`docs/pipelines/templates/ci-runs-on.md`](docs/pipelines/templates/ci-runs-on.md),
+   deploys: [`deploy.yml`](docs/pipelines/templates/deploy.yml)) and point it
+   at the pool: `gh variable set RUNS_ON -b '["self-hosted","workpulse","wp-ci"]'`
+   (and `RUNS_ON_DEPLOY` with `wp-deploy`).
+
+Manual path, on the host: `cd infra/runners && make init`, put the PAT in
+`.env` (`WP_RUNNER_PAT=…`, mode `0600`), edit
+`~/.config/workpulse-agent/config.json`, then `make up` (`make status`,
+`make logs`, `make probe` to check).
+
+### Capacity
+
+Settings → Pipelines → Hosts → edit a host (*Save and push* writes the host's
+`config.json`; the agent reloads it, no restart):
+
+- **Slots** (jobs at once): *Fixed* N, or *Auto* =
+  `max(1, floor(min((cores − reserveCpu) ÷ cpuPerJob, (ramGb − reserveRamGb) ÷ ramPerJobGb)))`;
+  8 cores / 32 GB → 3, 16 cores / 64 GB → 7.
+- **Per-job budget** (`cpuPerJob` 2, `ramPerJobGb` 4): also the CPU / memory
+  limit of each job's runner and dind container; raise it for heavy builds
+  (fewer Auto slots).
+- **Host reserve** (`reserveCpu` 1, `reserveRamGb` 2): kept for the host.
+- **Thresholds** (live-load gate, no new jobs start while past any):
+  load ≥ `loadFactor` (0.8) × cores, RAM used ≥ `maxMemoryUsedPercent` (85 %),
+  disk free ≤ `minDiskFreeGb` (15 GB). Running jobs carry on.
+
+### Queue
+
+Settings → Pipelines → *Queue policy*. **Priority** dispatch registers one
+runner per queued job, highest class first, across projects (**Simple** keeps
+every slot's runner registered). Classes: `prod-deploy` > `staging-deploy` >
+`ci-main` > `ci-pr` > `other`. *Reserved slots* (per host; default one for
+`staging-deploy`, usable by every deploy) keep CI off the last free slot;
+*limits* cap a class; a project's *Max parallel jobs* caps the repo. See
+[Priority dispatch](infra/runners/README.md#priority-dispatch).
+
+### Where a project runs (pinning)
+
+Settings → Pipelines → a project's edit button → *Hosts*: **Any capable**
+host, only some runner classes (**Labels**), **Pinned** to chosen hosts, or
+**GitHub-hosted** only. Pushed to every host's `config.json` on *Save and push*.
+
+### Overflow and the minutes reserve
+
+Same dialog → *Overflow*: when **No host online** (or a job **Waited over N
+min**), the agent flips the repo's `RUNS_ON` / `RUNS_ON_DEPLOY` to
+GitHub-hosted images and restores the exact previous values once a host can
+take jobs again. *Keep hosted minutes* (default 500) is the reserve: no flip
+at or below it, and a flipped repo goes back when the minutes reach it. The
+monthly budget and billing account are in *Queue policy*. The PAT needs
+Variables write (and Plan read for billing). Needs at least one agent
+running; see [Overflow](infra/runners/README.md#overflow-to-github-hosted-runners).
+Jobs queued before a flip: Deployments → a run → *Re-run on GitHub-hosted*.
+
+### Deploy from this machine (fallback)
+
+Deployments → **Deploy** → *Run on* → **This machine** (the default when no
+allowed host is online) runs the repo's `.workpulse/deploy.yml` recipe locally
+in a Terminal tab. Bind each recipe variable to a vault entry first: Settings
+→ Pipelines → *Deploy from this machine — secrets* (per project and
+environment; the vault must be unlocked). See
+[Deploy contract](docs/pipelines/deploy-contract.md#deploying-from-this-machine).
+
+### Roll back
+
+From least to most:
+
+1. Repos back to GitHub-hosted: `gh variable delete RUNS_ON` and
+   `gh variable delete RUNS_ON_DEPLOY` (`-R owner/repo`).
+2. Stop taking jobs: the host's **Drain** (running jobs finish, no new
+   runners; *Resume* undoes it), or *Disable* (drain + WorkPulse stops reading it).
+3. Stop the agent: *Remove host* (or `make down` in `infra/runners`; for a
+   stack WorkPulse installed: `docker compose -p workpulse-runners down --timeout 120`).
+   Runners are deregistered from GitHub.
+4. Hide the feature: Settings → Updates → Preview features → *Pipelines* off.
+
+### Troubleshooting
+
+- **Host offline / Unreachable**: check SSH to the server profile, then on the
+  host `make status` / `make logs`; `sudo systemctl enable --now docker` so
+  the agent comes back after a reboot. With overflow on, jobs move to
+  GitHub-hosted meanwhile.
+- **Gate closed** (*Not taking jobs*): `make status` → `gate` gives the reason
+  (load, RAM or disk); lower the load or adjust *Thresholds*.
+- **PAT expired or revoked** (`401 Bad credentials` in `make status`): host
+  row → *Rotate runner PAT…* (no restart); by hand: new PAT in `.env`, then
+  `make down && make up`. Revoke the old one.
+- **Disk**: the agent prunes finished slots before reopening the gate;
+  per-slot tool caches take 1–2 GB each, `make clean` removes them.
+
+Releases: merges to `main` release automatically; set `AUTO_RELEASE=false` to
+pause (see [Release](#release)).
 
 ## Layout
 
