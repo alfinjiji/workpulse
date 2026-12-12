@@ -16,6 +16,7 @@ query($q: String!, $after: String) {
         id number title isDraft state updatedAt additions deletions reviewDecision
         headRefName baseRefName mergeable isCrossRepository
         headRef { id }
+        headRefOid viewerCanUpdateBranch
         author { login }
         repository {
           name owner { login }
@@ -46,6 +47,21 @@ mutation($id: ID!, $method: PullRequestMergeMethod!) {
 const deleteRefMutation = r'''
 mutation($id: ID!) {
   deleteRef(input: {refId: $id}) { clientMutationId }
+}''';
+
+// Compared by commit, so a fork's branch works too.
+const branchStatusQuery = r'''
+query BranchStatus($owner: String!, $name: String!, $base: String!, $head: String!) {
+  repository(owner: $owner, name: $name) {
+    ref(qualifiedName: $base) { compare(headRef: $head) { behindBy } }
+  }
+}''';
+
+const updateBranchMutation = r'''
+mutation UpdateBranch($id: ID!, $head: GitObjectID!, $method: PullRequestBranchUpdateMethod!) {
+  updatePullRequestBranch(input: {pullRequestId: $id, expectedHeadOid: $head, updateMethod: $method}) {
+    pullRequest { headRefOid }
+  }
 }''';
 
 String pullsSearch(Iterable<RepoRef> repos) =>
@@ -136,6 +152,8 @@ List<PullRequest> pullsFromGraphQL(Map<String, Object?> data, String? Function(R
         },
         mergeMethods: _mergeMethods(repoNode),
         headRefId: n.flag('isCrossRepository') ? null : n.obj('headRef')?.str('id'),
+        headRefOid: n.str('headRefOid'),
+        viewerCanUpdateBranch: n.flag('viewerCanUpdateBranch'),
         deleteBranchOnMerge: repoNode.flag('deleteBranchOnMerge'),
       ),
     );
@@ -211,6 +229,38 @@ class GitHubPullRepoImpl implements PullRepo {
     if (id == null) return const Err(UnknownFailure('The branch is in another repository'));
     final r = await client.graphql(deleteRefMutation, variables: {'id': id});
     if (r case Err(:final error)) return Err(error);
+    return const Ok(null);
+  }
+
+  @override
+  Future<AppResult<BranchStatus>> branchStatus(PullRequest pr) async {
+    final head = pr.headRefOid;
+    if (head == null) return const Err(NotFoundFailure("The branch's head isn't known yet"));
+    final r = await client.graphql(
+      branchStatusQuery,
+      variables: {
+        'owner': pr.repo.owner,
+        'name': pr.repo.name,
+        'base': 'refs/heads/${pr.baseRef}',
+        'head': head,
+      },
+    );
+    if (r case Err(:final error)) return Err(error);
+    final behind = r.valueOrNull!.obj('repository')?.obj('ref')?.obj('compare')?.integer('behindBy');
+    if (behind == null) return Err(NotFoundFailure("Couldn't compare with ${pr.baseRef}"));
+    return Ok(BranchStatus(behindBy: behind));
+  }
+
+  @override
+  Future<AppResult<void>> updateBranch(PullRequest pr, BranchUpdateMethod method) async {
+    final head = pr.headRefOid;
+    if (head == null) return const Err(NotFoundFailure("The branch's head isn't known yet"));
+    final r = await client.graphql(
+      updateBranchMutation,
+      variables: {'id': pr.id, 'head': head, 'method': method.graphql},
+    );
+    if (r case Err(:final error)) return Err(error);
+    unawaited(refresh());
     return const Ok(null);
   }
 

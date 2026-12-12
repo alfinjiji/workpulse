@@ -302,6 +302,29 @@ class FakePullRepo implements PullRepo {
     deletedBranches.add(pr.headRef);
     return const Ok(null);
   }
+
+  /// PR id → commits behind its base; absent means up to date.
+  final behind = <String, int>{};
+  final updatedBranches = <(int, BranchUpdateMethod)>[];
+
+  /// When set, GitHub refuses "Update branch" with this reason.
+  String? refuseUpdate;
+
+  /// When set, "Update branch" waits for it (to show the updating state).
+  Completer<void>? updateGate;
+
+  @override
+  Future<AppResult<BranchStatus>> branchStatus(PullRequest pr) async =>
+      Ok(BranchStatus(behindBy: behind[pr.id] ?? 0));
+
+  @override
+  Future<AppResult<void>> updateBranch(PullRequest pr, BranchUpdateMethod method) async {
+    await updateGate?.future;
+    if (refuseUpdate case final reason?) return Err(UnknownFailure(reason));
+    updatedBranches.add((pr.number, method));
+    behind.remove(pr.id);
+    return const Ok(null);
+  }
 }
 
 class FakeDockerEngine implements DockerEngine {

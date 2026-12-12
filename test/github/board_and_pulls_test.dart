@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -186,6 +187,101 @@ void main() {
       await pumpEventQueue();
       expect(seen.last.single.number, 5);
       await sub.cancel();
+    });
+
+    group('update branch', () {
+      final sent = <Map<String, Object?>>[];
+      late Map<String, Object?> reply;
+
+      GitHubPullRepoImpl repo() {
+        final client = GitHubClient(
+          http: MockClient((req) async {
+            sent.add(jsonDecode(req.body) as Map<String, Object?>);
+            return json(reply);
+          }),
+          token: () async => 't',
+        );
+        return GitHubPullRepoImpl(
+          client: client,
+          cache: MemoryApiCache(),
+          projects: GitHubProjectRegistry(MemorySettingsStore(), client),
+        );
+      }
+
+      // A fork's PR: its branch is only known by the head commit.
+      final pr = PullRequest(
+        id: 'PR_1',
+        projectId: 'nestofar',
+        repo: const RepoRef('alfinjiji', 'nestofar'),
+        number: 5,
+        title: 't',
+        author: 'someone',
+        state: PrState.open,
+        updatedAt: DateTime(2026),
+        baseRef: 'main',
+        headRefOid: 'abc123',
+      );
+
+      Map<String, Object?> compared(int behindBy) => {
+        'data': {
+          'repository': {
+            'ref': {
+              'compare': {'behindBy': behindBy},
+            },
+          },
+        },
+      };
+
+      setUp(sent.clear);
+
+      test('behind and up to date, compared by head commit', () async {
+        reply = compared(3);
+        expect((await repo().branchStatus(pr)).valueOrNull!.behindBy, 3);
+        expect(sent.single['variables'], {
+          'owner': 'alfinjiji',
+          'name': 'nestofar',
+          'base': 'refs/heads/main',
+          'head': 'abc123',
+        });
+        reply = compared(0);
+        expect((await repo().branchStatus(pr)).valueOrNull!.isBehind, isFalse);
+      });
+
+      test('a head GitHub cannot compare is an error', () async {
+        reply = {
+          'data': {
+            'repository': {
+              'ref': {'compare': null},
+            },
+          },
+          'errors': [
+            {'type': 'NOT_FOUND', 'message': "Could not resolve head ref 'abc123'."},
+          ],
+        };
+        expect((await repo().branchStatus(pr)).errorOrNull, isA<NotFoundFailure>());
+      });
+
+      test('update sends the expected head and the method', () async {
+        reply = {
+          'data': {
+            'updatePullRequestBranch': {
+              'pullRequest': {'headRefOid': 'def'},
+            },
+          },
+        };
+        expect((await repo().updateBranch(pr, BranchUpdateMethod.rebase)).errorOrNull, isNull);
+        expect(sent.first['variables'], {'id': 'PR_1', 'head': 'abc123', 'method': 'REBASE'});
+      });
+
+      test("GitHub's refusal is passed on", () async {
+        reply = {
+          'errors': [
+            {'message': 'Head sha was not up to date'},
+          ],
+        };
+        final r = await repo().updateBranch(pr, BranchUpdateMethod.merge);
+        expect(r.errorOrNull!.message, 'Head sha was not up to date');
+      });
     });
   });
 

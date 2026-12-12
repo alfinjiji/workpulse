@@ -111,6 +111,13 @@ abstract interface class PullRepo {
 
   /// Deletes the PR's head branch (same-repo branches only).
   Future<AppResult<void>> deleteBranch(PullRequest pr);
+
+  /// How far [pr]'s branch is behind its base.
+  Future<AppResult<BranchStatus>> branchStatus(PullRequest pr);
+
+  /// Brings [pr]'s branch up to date with its base. GitHub refuses when the
+  /// branch moved since [PullRequest.headRefOid] was read.
+  Future<AppResult<void>> updateBranch(PullRequest pr, BranchUpdateMethod method);
 }
 
 abstract interface class DockerEngine {

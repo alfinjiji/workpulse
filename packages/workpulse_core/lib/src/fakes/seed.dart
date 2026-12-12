@@ -233,6 +233,8 @@ abstract final class Seed {
       baseRef: base,
       linkedIssues: issues,
       headRefId: 'ref:${p.id}#$n',
+      headRefOid: 'oid-$n',
+      viewerCanUpdateBranch: true,
       mergeable: Mergeable.mergeable,
       additions: 40 * n % 400,
       deletions: 7 * n % 90,
