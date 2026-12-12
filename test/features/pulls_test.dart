@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:workpulse/core/link_opener.dart';
@@ -240,6 +242,128 @@ void main() {
     await tester.pumpAndSettle();
     expect(pulls.refreshes, 1);
     expect(find.text('Synced with GitHub'), findsOneWidget);
+  });
+
+  group('update branch', _branchTests);
+}
+
+Future<FakePullRepo> _openBehind(
+  WidgetTester tester, {
+  int behindBy = 4,
+  RecordingLinkOpener? links,
+  List<PullRequest>? pulls,
+}) async {
+  final repo = FakePullRepo(pulls)..behind['nestofar#70'] = behindBy;
+  await pumpApp(tester, links: links, overrides: [pullRepoProvider.overrideWithValue(repo)]);
+  await tester.tap(find.byKey(const Key('nav.pulls')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('pr.nestofar#70')));
+  await tester.pumpAndSettle();
+  return repo;
+}
+
+/// #70 rebuilt with other branch facts.
+List<PullRequest> _seventy({bool canUpdate = true, Mergeable mergeable = Mergeable.mergeable}) => [
+  for (final p in Seed.pulls())
+    if (p.number == 70)
+      PullRequest(
+        id: p.id,
+        projectId: p.projectId,
+        repo: p.repo,
+        number: p.number,
+        title: p.title,
+        author: p.author,
+        state: p.state,
+        updatedAt: p.updatedAt,
+        headRef: p.headRef,
+        baseRef: p.baseRef,
+        headRefOid: p.headRefOid,
+        viewerCanUpdateBranch: canUpdate,
+        mergeable: mergeable,
+      )
+    else
+      p,
+];
+
+bool _enabled(WidgetTester tester, String key) =>
+    tester.widget<ButtonStyleButton>(find.byKey(Key(key))).enabled;
+
+void _branchTests() {
+  testWidgets('an up to date branch has no banner and can merge', (tester) async {
+    await _openBehind(tester, behindBy: 0);
+    expect(find.byKey(const Key('pulls.outdated')), findsNothing);
+    expect(_enabled(tester, 'pulls.merge'), isTrue);
+  });
+
+  testWidgets('an outdated branch blocks merging and updates with a merge commit', (tester) async {
+    final pulls = await _openBehind(tester);
+    expect(find.text('4 commits behind main'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('pulls.mergeOff')),
+      200,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('pulls.detail')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(_enabled(tester, 'pulls.merge'), isFalse);
+
+    pulls.updateGate = Completer<void>();
+    await tester.ensureVisible(find.byKey(const Key('pulls.updateBranch')));
+    await tester.tap(find.byKey(const Key('pulls.updateBranch')));
+    await tester.pump();
+    expect(find.text('Updating…'), findsOneWidget);
+    expect(_enabled(tester, 'pulls.updateBranch'), isFalse);
+
+    pulls.updateGate!.complete();
+    await tester.pumpAndSettle();
+    expect(pulls.updatedBranches.single, (70, BranchUpdateMethod.merge));
+    expect(find.text('Updated #70 from main'), findsOneWidget);
+    expect(find.byKey(const Key('pulls.outdated')), findsNothing);
+  });
+
+  testWidgets('rebase is chosen from the menu and confirmed first', (tester) async {
+    final pulls = await _openBehind(tester, behindBy: 1);
+    expect(find.text('1 commit behind main'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('pulls.updateMenu')));
+    await tester.tap(find.byKey(const Key('pulls.updateMenu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pulls.update.rebase')));
+    await tester.pumpAndSettle();
+    expect(pulls.updatedBranches, isEmpty);
+    await tester.tap(find.byKey(const Key('pulls.rebaseConfirm')));
+    await tester.pumpAndSettle();
+    expect(pulls.updatedBranches.single, (70, BranchUpdateMethod.rebase));
+  });
+
+  testWidgets("GitHub's reason is shown when the update is refused", (tester) async {
+    final pulls = await _openBehind(tester);
+    pulls.refuseUpdate = 'Head branch was modified';
+    await tester.ensureVisible(find.byKey(const Key('pulls.updateBranch')));
+    await tester.tap(find.byKey(const Key('pulls.updateBranch')));
+    await tester.pumpAndSettle();
+    expect(find.text('Head branch was modified'), findsOneWidget);
+    expect(find.byKey(const Key('pulls.outdated')), findsOneWidget);
+  });
+
+  testWidgets('conflicts link to GitHub instead of offering an update', (tester) async {
+    final links = RecordingLinkOpener();
+    await _openBehind(
+      tester,
+      links: links,
+      pulls: _seventy(mergeable: Mergeable.conflicting),
+    );
+    expect(find.byKey(const Key('pulls.updateBranch')), findsNothing);
+    await tester.ensureVisible(find.byKey(const Key('pulls.resolve')));
+    await tester.tap(find.byKey(const Key('pulls.resolve')));
+    await tester.pumpAndSettle();
+    expect(links.opened.single.toString(), 'https://github.com/alfinjiji/nestofar/pull/70');
+  });
+
+  testWidgets('without permission the banner has no button', (tester) async {
+    await _openBehind(tester, pulls: _seventy(canUpdate: false));
+    expect(find.byKey(const Key('pulls.outdated')), findsOneWidget);
+    expect(find.byKey(const Key('pulls.updateBranch')), findsNothing);
   });
 }
 
