@@ -63,10 +63,7 @@ class _RequirementChatPageState extends ConsumerState<RequirementChatPage> {
   Future<void> _send() async {
     final chat = _chatNow();
     final typed = _input.text.trim();
-    final text = [
-      if (!chat.answered) ..._answerLines(chat),
-      if (typed.isNotEmpty) typed,
-    ].join('\n');
+    final text = [if (!chat.answered) ..._answerLines(chat), if (typed.isNotEmpty) typed].join('\n');
     if (text.isEmpty || ref.read(requirementControllerProvider).busy) return;
     _input.clear();
     await ref.read(requirementControllerProvider.notifier).send(text);
@@ -151,12 +148,17 @@ class _RequirementChatPageState extends ConsumerState<RequirementChatPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(
-                      child: ListView(
+                      child: ChatList(
+                        conversation: threadId,
                         padding: const EdgeInsets.fromLTRB(28, 20, 28, 20),
-                        children: [
-                          if (messages.isEmpty) const _Intro(),
+                        header: messages.isEmpty ? const _Intro() : null,
+                        entries: [
                           for (final (i, m) in messages.indexed)
-                            _message(m, chat: chat, open: open, next: messages.skip(i + 1)),
+                            ChatEntry(
+                              id: m.id,
+                              mine: m.isFromUser,
+                              child: _message(m, chat: chat, open: open, next: messages.skip(i + 1)),
+                            ),
                         ],
                       ),
                     ),
@@ -403,10 +405,7 @@ class _Thinking extends StatelessWidget {
       children: [
         AgentAvatar(role: requirementEngineer, size: 28, state: AgentState.thinking),
         SizedBox(width: 10),
-        Text(
-          'Requirement engineer is thinking…',
-          style: TextStyle(fontSize: 13, color: AppColors.textMuted),
-        ),
+        Text('Requirement engineer is thinking…', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
       ],
     ),
   );
