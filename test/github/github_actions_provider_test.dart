@@ -192,6 +192,11 @@ void main() {
         placementOf(WorkflowJob.listFromJson(jobs), const [], settled: false).host,
         'wp-home-sandbox-wp-deploy-1',
       );
+      // A settled run's end is its last job's completed_at.
+      final settled = placementOf(WorkflowJob.listFromJson(jobs), const [], settled: true);
+      final ends = [for (final j in WorkflowJob.listFromJson(jobs)) ?j.completedAt];
+      expect(settled.finishedAt, ends.isEmpty ? isNull : ends.reduce((a, b) => a.isAfter(b) ? a : b));
+      expect(placementOf(WorkflowJob.listFromJson(jobs), const [], settled: false).finishedAt, isNull);
       await ci.dispose();
     });
   });

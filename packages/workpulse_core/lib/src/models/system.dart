@@ -44,6 +44,33 @@ String formatBytes(int bytes, {int decimals = 1}) {
   return '$text ${units[unit]}';
 }
 
+/// A compact elapsed time: `21s`, `1m 05s`, `2h 03m`, then `4d 1h` from one
+/// day on. Never negative.
+String formatElapsed(Duration d) {
+  final s = d.isNegative ? 0 : d.inSeconds;
+  String two(int n) => n.toString().padLeft(2, '0');
+  if (s < 60) return '${s}s';
+  if (s < 3600) return '${s ~/ 60}m ${two(s % 60)}s';
+  if (s < 86400) return '${s ~/ 3600}h ${two(s % 3600 ~/ 60)}m';
+  final h = s % 86400 ~/ 3600;
+  return h == 0 ? '${s ~/ 86400}d' : '${s ~/ 86400}d ${h}h';
+}
+
+/// The same time spelled out, for a tooltip: `1 day 2 hours 47 minutes`,
+/// `5 minutes 3 seconds`, `21 seconds`. Seconds are left out from one hour on.
+String formatElapsedLong(Duration d) {
+  final s = d.isNegative ? 0 : d.inSeconds;
+  String unit(int n, String name) => '$n $name${n == 1 ? '' : 's'}';
+  final days = s ~/ 86400, hours = s % 86400 ~/ 3600, minutes = s % 3600 ~/ 60, seconds = s % 60;
+  final parts = [
+    if (days > 0) unit(days, 'day'),
+    if (hours > 0) unit(hours, 'hour'),
+    if (minutes > 0) unit(minutes, 'minute'),
+    if (s < 3600 && (seconds > 0 || s < 60)) unit(seconds, 'second'),
+  ];
+  return parts.join(' ');
+}
+
 /// `just now`, `4m ago`, `2h ago`, `3d ago`, then a date.
 String formatRelative(DateTime time, {DateTime? now}) {
   final d = (now ?? DateTime.now()).difference(time);

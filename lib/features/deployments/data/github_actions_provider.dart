@@ -8,7 +8,10 @@ import '../../../core/github/github_client.dart';
 import '../../../core/github/poller.dart';
 
 /// Where a run ran, as learned from its jobs (cached per run).
-typedef RunPlacement = ({String? host, bool selfHosted, bool settled});
+///
+/// [finishedAt] is the latest job `completed_at` of a settled run: its real
+/// end time.
+typedef RunPlacement = ({String? host, bool selfHosted, bool settled, DateTime? finishedAt});
 
 /// Workflow runs, their jobs and deployments of each pipeline project's repo,
 /// read from the GitHub REST API: cached (shown first, offline too), polled
@@ -697,7 +700,8 @@ class GitHubActionsProvider implements CiProvider {
       final id = run.integer('id');
       if (id == null) continue;
       final active = run.str('status') != 'completed';
-      if (placements[id]?.settled ?? false) continue;
+      // A placement cached before finish times were recorded is read again.
+      if (placements[id] case final p? when p.settled && p.finishedAt != null) continue;
       if (!active && (i >= hostLookupWindow || lookups >= maxJobLookups)) continue;
       if (!active) lookups++;
       final jobs = await _getJobs(rr, id);
@@ -795,7 +799,9 @@ RunPlacement placementOf(List<WorkflowJob> jobs, List<RunnerHost> hosts, {requir
       ? null
       : hosts.where((h) => h.status?.runners.any((r) => r.name == runner) ?? false).firstOrNull?.name ??
             runner;
-  return (host: host, selfHosted: self.isNotEmpty, settled: settled);
+  final ends = [for (final j in jobs) ?j.completedAt];
+  final finishedAt = !settled || ends.isEmpty ? null : ends.reduce((a, b) => a.isAfter(b) ? a : b);
+  return (host: host, selfHosted: self.isNotEmpty, settled: settled, finishedAt: finishedAt);
 }
 
 const _runKeys = [
@@ -809,6 +815,7 @@ const _runKeys = [
   'conclusion',
   'created_at',
   'updated_at',
+  'run_started_at',
   'html_url',
   'display_title',
 ];
@@ -831,7 +838,12 @@ Map<String, Object?> runsToCache(List<Map<String, Object?>> runs, Map<int, RunPl
   ],
   'placements': {
     for (final e in placements.entries)
-      '${e.key}': {'host': e.value.host, 'selfHosted': e.value.selfHosted, 'settled': e.value.settled},
+      '${e.key}': {
+        'host': e.value.host,
+        'selfHosted': e.value.selfHosted,
+        'settled': e.value.settled,
+        if (e.value.finishedAt case final f?) 'finishedAt': f.toUtc().toIso8601String(),
+      },
   },
 };
 
@@ -842,6 +854,7 @@ Map<int, RunPlacement> placementsFromCache(Map<String, Object?> data) => {
         host: (e.value! as Map<String, Object?>).str('host'),
         selfHosted: (e.value! as Map<String, Object?>).flag('selfHosted'),
         settled: (e.value! as Map<String, Object?>).flag('settled'),
+        finishedAt: DateTime.tryParse((e.value! as Map<String, Object?>).str('finishedAt') ?? ''),
       ),
 };
 
@@ -849,7 +862,11 @@ List<WorkflowRun> runsFromCache(Map<String, Object?> data) {
   final placements = placementsFromCache(data);
   return [
     for (final r in data.list('runs'))
-      if (_tryRun(r) case final run?) run.copyWith(hostName: () => placements[run.id]?.host),
+      if (_tryRun(r) case final run?)
+        run.copyWith(
+          hostName: () => placements[run.id]?.host,
+          finishedAt: () => placements[run.id]?.finishedAt,
+        ),
   ];
 }
 

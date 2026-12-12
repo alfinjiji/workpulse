@@ -341,12 +341,7 @@ class _PullList extends StatelessWidget {
 
 /// "21s", "1m 05s", "2h 03m". GitHub sometimes reports a finish a moment
 /// before the start (skipped jobs): never show a negative time.
-String formatCheckDuration(Duration d) {
-  final s = d.isNegative ? 0 : d.inSeconds;
-  if (s < 60) return '${s}s';
-  if (s < 3600) return '${s ~/ 60}m ${(s % 60).toString().padLeft(2, '0')}s';
-  return '${s ~/ 3600}h ${(s % 3600 ~/ 60).toString().padLeft(2, '0')}m';
-}
+String formatCheckDuration(Duration d) => formatElapsed(d);
 
 /// Fetches the PR branch and switches to it.
 String checkoutCommand(String branch) => 'git fetch origin $branch && git switch $branch';
@@ -481,25 +476,51 @@ class MergePullDialog extends ConsumerStatefulWidget {
   ConsumerState<MergePullDialog> createState() => _MergePullDialogState();
 }
 
+/// The last method and branch choice per repo, for this app session.
+final _lastMethod = <String, MergeMethod>{};
+final _lastDelete = <String, bool>{};
+
 class _MergePullDialogState extends ConsumerState<MergePullDialog> {
-  MergeMethod _method = MergeMethod.merge;
+  late MergeMethod _method;
+  late bool _deleteBranch;
   bool _busy = false;
   String? _error;
 
   PullRequest get pr => widget.pr;
+  bool get _canDelete => pr.headRefId != null && !pr.deleteBranchOnMerge;
+
+  @override
+  void initState() {
+    super.initState();
+    final last = _lastMethod[pr.repo.fullName];
+    _method = last != null && pr.mergeMethods.contains(last) ? last : pr.mergeMethods.first;
+    _deleteBranch = _lastDelete[pr.repo.fullName] ?? false;
+  }
 
   Future<void> _merge() async {
     setState(() {
       _busy = true;
       _error = null;
     });
-    final r = await ref.read(pullRepoProvider).merge(pr, _method);
+    final repo = ref.read(pullRepoProvider);
+    final r = await repo.merge(pr, _method);
     if (!mounted) return;
     switch (r) {
       case Ok():
+        _lastMethod[pr.repo.fullName] = _method;
+        if (_canDelete) _lastDelete[pr.repo.fullName] = _deleteBranch;
+        var message = 'Merged #${pr.number} into ${pr.baseRef}';
+        if (_canDelete && _deleteBranch) {
+          final d = await repo.deleteBranch(pr);
+          message += switch (d) {
+            Ok() => ' and deleted ${pr.headRef}',
+            Err(:final error) => ", but couldn't delete ${pr.headRef}: ${error.message}",
+          };
+        }
+        if (!mounted) return;
         final messenger = ScaffoldMessenger.of(context);
         Navigator.of(context).pop();
-        messenger.showSnackBar(SnackBar(content: Text('Merged #${pr.number} into ${pr.baseRef}')));
+        messenger.showSnackBar(SnackBar(content: Text(message)));
       case Err(:final error):
         setState(() {
           _busy = false;
@@ -510,9 +531,8 @@ class _MergePullDialogState extends ConsumerState<MergePullDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final blocker = pr.mergeBlocker;
     final warnings = [
-      if (pr.checks == ChecksState.failure) 'Some checks are failing.',
-      if (pr.checks == ChecksState.pending) 'Checks are still running.',
       if (pr.reviewDecision == ReviewDecision.changesRequested) 'Changes were requested.',
       if (pr.reviewDecision == ReviewDecision.reviewRequired) 'A review is required.',
     ];
@@ -539,7 +559,7 @@ class _MergePullDialogState extends ConsumerState<MergePullDialog> {
             onChanged: (m) => _busy || m == null ? null : setState(() => _method = m),
             child: Column(
               children: [
-                for (final m in MergeMethod.values)
+                for (final m in pr.mergeMethods)
                   RadioListTile<MergeMethod>(
                     key: Key('merge.method.${m.name}'),
                     value: m,
@@ -550,6 +570,52 @@ class _MergePullDialogState extends ConsumerState<MergePullDialog> {
               ],
             ),
           ),
+          if (_canDelete)
+            CheckboxListTile(
+              key: const Key('merge.deleteBranch'),
+              value: _deleteBranch,
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              onChanged: _busy ? null : (v) => setState(() => _deleteBranch = v ?? false),
+              title: Text.rich(
+                TextSpan(
+                  children: [
+                    const TextSpan(text: 'Delete '),
+                    TextSpan(text: pr.headRef, style: AppText.mono.copyWith(fontSize: 12.5)),
+                    const TextSpan(text: ' after merging'),
+                  ],
+                ),
+                style: const TextStyle(fontSize: 13),
+              ),
+            )
+          else if (pr.deleteBranchOnMerge)
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text(
+                'GitHub deletes the branch after merging (repository setting).',
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+              ),
+            ),
+          if (blocker != null)
+            Container(
+              key: const Key('merge.blocked'),
+              margin: const EdgeInsets.only(top: 10),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.danger.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.block, size: 15, color: AppColors.dangerText),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(blocker, style: const TextStyle(fontSize: 13, color: AppColors.dangerText)),
+                  ),
+                ],
+              ),
+            ),
           for (final w in warnings)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -584,7 +650,7 @@ class _MergePullDialogState extends ConsumerState<MergePullDialog> {
               backgroundColor: const Color(0xFF238636),
               foregroundColor: Colors.white,
             ),
-            onPressed: _busy ? null : _merge,
+            onPressed: _busy || blocker != null ? null : _merge,
             child: Text(_busy ? 'Merging…' : 'Confirm merge'),
           ),
         ],

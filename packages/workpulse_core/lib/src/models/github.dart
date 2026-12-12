@@ -338,6 +338,9 @@ enum MergeMethod {
   final String graphql;
 }
 
+/// Whether GitHub can merge a PR's head into its base without conflicts.
+enum Mergeable { mergeable, conflicting, unknown }
+
 @immutable
 class PullRequest {
   const PullRequest({
@@ -357,6 +360,10 @@ class PullRequest {
     this.linkedIssues = const [],
     this.additions = 0,
     this.deletions = 0,
+    this.mergeable = Mergeable.unknown,
+    this.mergeMethods = MergeMethod.values,
+    this.headRefId,
+    this.deleteBranchOnMerge = false,
   });
   final String id;
   final String projectId;
@@ -374,6 +381,19 @@ class PullRequest {
   final int additions;
   final int deletions;
   final DateTime updatedAt;
+
+  /// GitHub computes this lazily: `unknown` right after a push.
+  final Mergeable mergeable;
+
+  /// The methods the repo allows, in [MergeMethod] order.
+  final List<MergeMethod> mergeMethods;
+
+  /// Node id of the head branch, when it lives in the same repo (null for a
+  /// fork's branch, which WorkPulse can't delete).
+  final String? headRefId;
+
+  /// The repo's "Automatically delete head branches" setting.
+  final bool deleteBranchOnMerge;
 
   /// Open and ready for review (drafts, merged and closed PRs can't merge).
   bool get canMerge => state == PrState.open;
@@ -396,7 +416,20 @@ class PullRequest {
     linkedIssues: linkedIssues,
     additions: additions,
     deletions: deletions,
+    mergeable: mergeable,
+    mergeMethods: mergeMethods,
+    headRefId: headRefId,
+    deleteBranchOnMerge: deleteBranchOnMerge,
   );
+
+  /// Why a merge from WorkPulse is blocked right now, or null when it may go
+  /// ahead: conflicts, and failing or still running checks.
+  String? get mergeBlocker => switch ((mergeable, checks)) {
+    (Mergeable.conflicting, _) => 'This branch has conflicts with $baseRef. Resolve them before merging.',
+    (_, ChecksState.failure) => 'Some checks are failing. Merging is off until they pass.',
+    (_, ChecksState.pending) => 'Checks are still running. Merging is off until they pass.',
+    _ => null,
+  };
 
   int get checksPassed => checkRuns.where((c) => c.state == ChecksState.success).length;
   int get checksFailed => checkRuns.where((c) => c.state == ChecksState.failure).length;

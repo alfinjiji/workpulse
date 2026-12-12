@@ -248,7 +248,6 @@ class _BoardViewState extends ConsumerState<_BoardView> {
   }
 
   Widget _header(BuildContext context, BoardFilter filter, List<String> allLabels) {
-    final projects = ref.watch(projectsProvider).value ?? const <Project>[];
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 14),
       decoration: const BoxDecoration(
@@ -257,7 +256,7 @@ class _BoardViewState extends ConsumerState<_BoardView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Title + board switcher on the left, sync and actions on the right.
+          // Title on the left (the title bar switches projects), actions on the right.
           Row(
             children: [
               Expanded(
@@ -266,67 +265,14 @@ class _BoardViewState extends ConsumerState<_BoardView> {
                     ProjectSwatch(board.projectId, size: 12),
                     const SizedBox(width: 10),
                     Flexible(
-                      child: Text(
-                        widget.group?.name ?? widget.project?.name ?? board.repo.name,
-                        style: AppText.pageTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Flexible(
-                      child: PopupMenuButton<String>(
-                        tooltip: 'Switch board · GitHub board: ${board.title}',
-                        color: AppColors.surface,
-                        onSelected: (id) => ref.read(selectedProjectProvider.notifier).select(id),
-                        itemBuilder: (_) => [
-                          for (final g in ProjectGroup.of(projects))
-                            if (g.primary case final p)
-                              CheckedPopupMenuItem(
-                                value: p.id,
-                                checked: p.id == board.projectId,
-                                child: Row(
-                                  children: [
-                                    ProjectSwatch(p.id),
-                                    const SizedBox(width: 10),
-                                    Flexible(
-                                      child: Text(
-                                        g.name,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(fontSize: 13),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                        ],
-                        child: Container(
-                          height: 28,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          decoration: BoxDecoration(
-                            color: AppColors.surface,
-                            borderRadius: BorderRadius.circular(7),
-                            border: Border.all(color: AppColors.borderStrong),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  'Switch board',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: AppColors.textBody,
-                                  ),
-                                ),
-                              ),
-                              SizedBox(width: 6),
-                              Icon(Icons.expand_more, size: 14, color: AppColors.textBody),
-                            ],
-                          ),
+                      child: Tooltip(
+                        message: 'GitHub board: ${board.title}',
+                        waitDuration: const Duration(milliseconds: 500),
+                        child: Text(
+                          widget.group?.name ?? widget.project?.name ?? board.repo.name,
+                          style: AppText.pageTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ),

@@ -92,6 +92,9 @@ abstract interface class PullRepo {
   /// Merges [pr] into its base branch. Fails with GitHub's reason (not
   /// mergeable, checks or reviews required, …).
   Future<AppResult<void>> merge(PullRequest pr, MergeMethod method);
+
+  /// Deletes the PR's head branch (same-repo branches only).
+  Future<AppResult<void>> deleteBranch(PullRequest pr);
 }
 
 abstract interface class DockerEngine {
@@ -249,6 +252,9 @@ abstract interface class NotificationCenter {
   Future<void> post(AppNotification notification);
   Future<void> markRead(String id);
   Future<void> markAllRead();
+
+  /// Deletes every notification.
+  Future<void> clearAll();
 }
 
 /// Finds newer releases and installs them from their `.deb`.

@@ -104,6 +104,24 @@ void main() {
       expect(find.textContaining(RegExp(r'^\d+ new$')), findsNothing);
       expect(find.byKey(const Key('titlebar.unreadDot')), findsNothing);
     });
+
+    testWidgets('Clear all asks first, then empties the list', (tester) async {
+      await pumpApp(tester);
+      await tester.tap(find.byKey(const Key('titlebar.bell')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('notifications.clearAll')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Checks failed on PR #70'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('notifications.clearAll')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const Key('notifications.clearAll.confirm')));
+      await tester.pumpAndSettle();
+      expect(find.text('Checks failed on PR #70'), findsNothing);
+      expect(find.byKey(const Key('titlebar.unreadDot')), findsNothing);
+    });
   });
 
   group('RAM and storage', () {

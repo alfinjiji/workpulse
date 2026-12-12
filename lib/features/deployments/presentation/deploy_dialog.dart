@@ -24,13 +24,26 @@ const kHostedNotAllowed = "This project's overflow policy is Never (Settings →
 /// Opens the Deploy dialog for [project]. Completes with where the deploy
 /// runs once one was started (null: cancelled). A deploy from this machine
 /// is already showing in a Terminal tab then.
+///
+/// [initialRef], [initialEnv] and [initialTarget] fill it in (e.g. to deploy
+/// a failed run's commit again from this machine); This machine is only
+/// preselected when it can be picked.
 Future<DeployTarget?> showDeployDialog(
   BuildContext context,
   PipelineProject project, {
   String? projectName,
+  String? initialRef,
+  VaultEnv? initialEnv,
+  DeployTarget? initialTarget,
 }) => showDialog<DeployTarget>(
   context: context,
-  builder: (_) => DeployDialog(project: project, projectName: projectName),
+  builder: (_) => DeployDialog(
+    project: project,
+    projectName: projectName,
+    initialRef: initialRef,
+    initialEnv: initialEnv,
+    initialTarget: initialTarget,
+  ),
 );
 
 /// Whether a runner host that may take [project]'s deploys is online (not
@@ -55,10 +68,27 @@ bool deployHostOnline(PipelineProject project, List<RunnerHost> hosts, DateTime 
 /// runner host is online. Prod asks for a typed "prod" while Settings →
 /// Confirm prod is on. Errors show inline.
 class DeployDialog extends ConsumerStatefulWidget {
-  const DeployDialog({super.key, required this.project, this.projectName, this.environments});
+  const DeployDialog({
+    super.key,
+    required this.project,
+    this.projectName,
+    this.environments,
+    this.initialRef,
+    this.initialEnv,
+    this.initialTarget,
+  });
 
   final PipelineProject project;
   final String? projectName;
+
+  /// Prefills the ref (else the default branch).
+  final String? initialRef;
+
+  /// Preselects the environment, when offered.
+  final VaultEnv? initialEnv;
+
+  /// Preselects where it runs, when that can be picked.
+  final DeployTarget? initialTarget;
 
   /// The environments offered; null: the local recipe's
   /// (`.workpulse/deploy.yml`), else staging and prod.
@@ -135,7 +165,12 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
   }
 
   DeployTarget get _runOn =>
-      _runOnPicked ?? (!_hostOnline && _laptopReason == null ? DeployTarget.laptop : DeployTarget.pool);
+      _runOnPicked ??
+      switch (widget.initialTarget) {
+        DeployTarget.laptop when _laptopReason == null => DeployTarget.laptop,
+        DeployTarget.hosted when _hostedAllowed => DeployTarget.hosted,
+        _ => !_hostOnline && _laptopReason == null ? DeployTarget.laptop : DeployTarget.pool,
+      };
   bool get _laptop => _runOn == DeployTarget.laptop;
   bool get _hostedAllowed => widget.project.overflow is! NeverOverflow;
   bool get _needsTypedProd => _env == VaultEnv.prod && _confirmProd;
@@ -146,7 +181,14 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
     super.initState();
     _ci = ref.read(ciProviderProvider);
     _confirmProd = ref.read(confirmProdProvider);
-    unawaited(_loadDefaultBranch());
+    _picked = widget.initialEnv;
+    if (widget.initialRef case final r? when r.trim().isNotEmpty) {
+      _ref.text = r.trim();
+      // After the first frame: _lookUp calls setState.
+      unawaited(Future.microtask(_lookUp));
+    } else {
+      unawaited(_loadDefaultBranch());
+    }
   }
 
   @override

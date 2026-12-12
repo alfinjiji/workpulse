@@ -92,6 +92,11 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                     onPressed: unread == 0 ? null : () => ref.read(notificationCenterProvider).markAllRead(),
                     child: const Text('Mark all read'),
                   ),
+                  TextButton(
+                    key: const Key('notifications.clearAll'),
+                    onPressed: all.isEmpty ? null : () => _clearAll(context, ref, all.length),
+                    child: const Text('Clear all'),
+                  ),
                   IconButton(
                     tooltip: 'Notification settings',
                     onPressed: () {
@@ -226,4 +231,33 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
       ),
     );
   }
+}
+
+Future<void> _clearAll(BuildContext context, WidgetRef ref, int count) async {
+  final center = ref.read(notificationCenterProvider);
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AppDialog(
+      width: 440,
+      title: 'Clear all notifications?',
+      body: Text(
+        'Deletes all $count notification${count == 1 ? '' : 's'}. This can\'t be undone.',
+        style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+      ),
+      footer: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          const SizedBox(width: 8),
+          FilledButton(
+            key: const Key('notifications.clearAll.confirm'),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Clear all'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (ok ?? false) await center.clearAll();
 }

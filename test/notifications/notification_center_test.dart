@@ -93,6 +93,14 @@ void main() {
       await center.markAllRead();
       expect((await center.watch().first).every((n) => n.read), isTrue);
     });
+
+    test('clear all deletes every notification and its pop-up', () async {
+      await center.post(note('a'));
+      await center.post(note('b'));
+      await center.clearAll();
+      expect(await center.watch().first, isEmpty);
+      expect(desktop.dismissed, unorderedEquals(['a', 'b']));
+    });
   });
 
   group('NotificationSources', () {

@@ -130,7 +130,7 @@ class _Header extends ConsumerWidget {
               FilledButton(
                 key: const Key('deploy.deploy'),
                 onPressed: switch (ref.watch(selectedPipelineProvider)) {
-                  final p? => () => _openDeploy(context, ref, p),
+                  final p? => () => openDeploy(context, ref, p),
                   null => null,
                 },
                 child: const Row(
@@ -151,15 +151,30 @@ class _Header extends ConsumerWidget {
 }
 
 /// Opens the Deploy dialog for [project]; after a dispatch, shows its runs;
-/// after a deploy from this machine, its terminal.
-Future<void> _openDeploy(BuildContext context, WidgetRef ref, PipelineProject project) async {
+/// after a deploy from this machine, its terminal. The `initial*` values
+/// prefill it ([showDeployDialog]).
+Future<void> openDeploy(
+  BuildContext context,
+  WidgetRef ref,
+  PipelineProject project, {
+  String? initialRef,
+  VaultEnv? initialEnv,
+  DeployTarget? initialTarget,
+}) async {
   final name = (ref.read(projectsProvider).value ?? const <Project>[])
       .where((p) => p.id == project.projectId)
       .firstOrNull
       ?.name;
   final tab = ref.read(deploymentsTabProvider.notifier);
   final router = GoRouter.maybeOf(context);
-  switch (await showDeployDialog(context, project, projectName: name)) {
+  switch (await showDeployDialog(
+    context,
+    project,
+    projectName: name,
+    initialRef: initialRef,
+    initialEnv: initialEnv,
+    initialTarget: initialTarget,
+  )) {
     case null:
       break;
     // Shown in a Terminal tab; recorded on the Deployments tab.

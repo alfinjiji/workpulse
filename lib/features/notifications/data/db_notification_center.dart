@@ -84,6 +84,17 @@ class DbNotificationCenter implements NotificationCenter {
   Future<void> markAllRead() =>
       _db.update(_db.notificationRows).write(const NotificationRowsCompanion(read: Value(true)));
 
+  @override
+  Future<void> clearAll() async {
+    final ids = await (_db.selectOnly(
+      _db.notificationRows,
+    )..addColumns([_db.notificationRows.id])).map((r) => r.read(_db.notificationRows.id)!).get();
+    await _db.delete(_db.notificationRows).go();
+    for (final id in ids) {
+      await desktop?.dismiss(id);
+    }
+  }
+
   static AppNotification _fromRow(NotificationRow r) => AppNotification(
     id: r.id,
     category: NotificationCategory.values.asNameMap()[r.category] ?? NotificationCategory.syncVault,
