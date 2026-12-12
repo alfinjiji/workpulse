@@ -212,4 +212,56 @@ void main() {
       ]);
     });
   });
+
+  group('custom roles', () {
+    Result<AgentRole, String> build({
+      String name = 'Docs writer',
+      String prompt = 'You write the docs.',
+      List<String> tools = const ['Read', 'Write'],
+      Iterable<String> taken = const [],
+      String? id,
+    }) => buildCustomRole(
+      id: id,
+      name: name,
+      color: 0xFF5EC8E5,
+      accessory: AvatarAccessory.lens,
+      prompt: prompt,
+      tools: tools,
+      model: ModelTier.haiku,
+      takenIds: taken,
+    );
+
+    test('a slug id unique among built-in and existing roles; edit roles can change code', () {
+      final r = (build() as Ok<AgentRole, String>).value;
+      expect((r.id, r.isCustom, r.canEdit, r.defaultModel), ('docs-writer', true, true, ModelTier.haiku));
+      expect((build(taken: ['docs-writer']) as Ok<AgentRole, String>).value.id, 'docs-writer-2');
+      expect((build(name: 'Dev') as Ok<AgentRole, String>).value.id, 'dev-2', reason: 'never a built-in id');
+      expect(
+        (build(id: 'docs-writer', taken: ['docs-writer']) as Ok<AgentRole, String>).value.id,
+        'docs-writer',
+      );
+      final reader = (build(tools: ['Grep', 'Read', 'Bash']) as Ok<AgentRole, String>).value;
+      expect(reader.canEdit, isFalse);
+      expect(reader.allowedTools, ['Read', 'Grep']);
+    });
+
+    test('refuses an empty name or prompt, no tools, or a prompt over 400 tokens', () {
+      expect(build(name: ' '), isA<Err<AgentRole, String>>());
+      expect(build(prompt: ''), isA<Err<AgentRole, String>>());
+      expect(build(tools: []), isA<Err<AgentRole, String>>());
+      expect((build(prompt: 'x' * 1700) as Err<AgentRole, String>).error, contains('425 tokens'));
+    });
+  });
+
+  test('lesson keywords match the words of a title, not the whole title', () {
+    final l = Lesson(
+      id: 'l',
+      rule: 'Retry queue jobs with backoff',
+      source: LessonSource.failedChecks,
+      evidence: '',
+      createdAt: now,
+    );
+    expect(keywordScore(l, ['Queue retry job']), greaterThan(0.6));
+    expect(keywordScore(l, ['Login page']), 0);
+  });
 }

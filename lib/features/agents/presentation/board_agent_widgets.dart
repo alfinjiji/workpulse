@@ -87,7 +87,7 @@ class AssignAgentButton extends ConsumerWidget {
           child: Text('Assign agent', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
         ),
         for (final r in roles)
-          if (codingRoleIds.contains(r.id) || r.id == qaEngineer.id)
+          if (codingRoleIds.contains(r.id) || r.id == qaEngineer.id || r.isCustom)
             PopupMenuItem<String>(
               key: Key('assign.${r.id}'),
               value: r.id,

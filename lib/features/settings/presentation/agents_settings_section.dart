@@ -9,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/agent_avatar.dart';
 import '../../../core/widgets/settings_row.dart';
 import '../../agents/presentation/agents_controller.dart';
+import 'custom_role_dialog.dart';
 
 /// Settings → Agents (#93): the AI provider, model per role, the local
 /// model, how much this laptop runs at once, auto-pick and caps per project,
@@ -38,6 +39,12 @@ class AgentsSettings extends ConsumerWidget {
         SettingsSection(
           title: 'AI provider',
           subtitle: 'Agents use the Claude Code CLI you already have. No API key is stored in WorkPulse.',
+          action: TextButton.icon(
+            key: const Key('agents.role.new'),
+            onPressed: () => showCustomRoleDialog(context, ref),
+            icon: const Icon(Icons.add, size: 16),
+            label: const Text('New role'),
+          ),
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
@@ -74,6 +81,13 @@ class AgentsSettings extends ConsumerWidget {
                     AgentAvatar(role: role, size: 24),
                     const SizedBox(width: 12),
                     Expanded(child: Text(role.name, style: const TextStyle(fontSize: 14))),
+                    if (role.isCustom)
+                      IconButton(
+                        key: Key('agents.role.edit.${role.id}'),
+                        tooltip: 'Edit ${role.name}',
+                        icon: const Icon(Icons.edit_outlined, size: 16),
+                        onPressed: () => showCustomRoleDialog(context, ref, role: role),
+                      ),
                     SettingsSelect<ModelTier>(
                       key: Key('agents.model.${role.id}'),
                       label: '${role.name} model',

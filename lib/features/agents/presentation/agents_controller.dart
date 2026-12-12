@@ -16,7 +16,7 @@ import '../../board/presentation/board_controller.dart';
 const kEngine = WorkflowEngine();
 
 /// Built-in roles (custom roles arrive with #95).
-final agentRolesProvider = Provider<List<AgentRole>>((_) => builtInRoles);
+final agentRolesProvider = Provider<List<AgentRole>>((ref) => ref.watch(agentRoleListProvider));
 
 /// [id]'s role, or a grey custom placeholder for an unknown id.
 AgentRole roleOrCustom(String id, List<AgentRole> roles) =>
@@ -128,8 +128,8 @@ class AgentActions {
   AgentRunRepo get _runs => _ref.read(agentRunRepoProvider);
   AgentChatRepo get _chat => _ref.read(agentChatRepoProvider);
 
-  /// Feeds [event] to the engine and saves the result. Effects (create the
-  /// issue, open or merge the PR) are carried out by the run loop (#95).
+  /// Feeds [event] to the engine and saves the result; the run loop then
+  /// carries out its effects (merge the PR, record a lesson, notify).
   Future<AppResult<AgentRun>> apply(AgentRun run, EngineEvent event, {String? note}) async {
     final settings = _ref.read(appSettingsProvider).agentSettingsFor(run.projectId);
     final t = kEngine.next(run, event, settings, DateTime.now());
@@ -152,6 +152,7 @@ class AgentActions {
       }
       if (t.run.status != AgentRunStatus.waiting) await _chat.markSeen(thread.id);
     }
+    await _ref.read(agentLoopProvider).handle(run, t);
     return Ok(t.run);
   }
 
@@ -212,6 +213,7 @@ class AgentActions {
     );
     final saved = await _runs.save(run);
     if (saved case Err(:final error)) return error;
+    _ref.read(agentLoopProvider).poke();
     final thread = await _chat.createThread(
       AgentThread(
         id: 'thread-${run.id}',

@@ -26,6 +26,7 @@ class AgentStepRunner {
     required ModelTier Function(String roleId) modelFor,
     AgentRole? Function(String roleId)? roleOf,
     String Function(String projectId)? projectRules,
+    List<String> Function(String worktree)? checkTools,
     WorkflowEngine engine = const WorkflowEngine(),
     Backoff backoff = const Backoff(base: Duration(seconds: 30), max: Duration(minutes: 15)),
     DateTime Function()? clock,
@@ -38,6 +39,7 @@ class AgentStepRunner {
        _modelFor = modelFor,
        _roleOf = roleOf ?? roleById,
        _rules = projectRules ?? ((_) => ''),
+       _checkTools = checkTools ?? ((_) => const []),
        _engine = engine,
        _backoff = backoff,
        _clock = clock ?? DateTime.now;
@@ -51,6 +53,7 @@ class AgentStepRunner {
   final ModelTier Function(String) _modelFor;
   final AgentRole? Function(String) _roleOf;
   final String Function(String) _rules;
+  final List<String> Function(String) _checkTools;
   final WorkflowEngine _engine;
   final Backoff _backoff;
   final DateTime Function() _clock;
@@ -61,7 +64,9 @@ class AgentStepRunner {
   /// Steps whose agent edits files in the worktree.
   static const _editing = {WorkflowStep.design, WorkflowStep.code, WorkflowStep.qa};
 
-  Future<StepOutcome> runStep(AgentRun run, {String? handoff}) async {
+  /// [handoff] replaces the stored handoff (the review gets the diff);
+  /// [notes] are user messages addressed to this step's agent.
+  Future<StepOutcome> runStep(AgentRun run, {String? handoff, String? notes}) async {
     StepOutcome same([Duration? after]) => (transition: Transition(run), retryAfter: after);
     if (run.status != AgentRunStatus.queued) return same();
     if (await _governor.pauseReason() case final why?) {
@@ -78,7 +83,12 @@ class AgentStepRunner {
     if (role == null) {
       return _apply(run, StepFailed('Unknown role $roleId', retryable: false), settings);
     }
-    final model = plan.model == ModelTier.local ? ModelTier.local : _modelFor(role.id);
+    // The user's model per role, except the engine's one escalation to Opus.
+    final model = switch (plan.model) {
+      ModelTier.local => ModelTier.local,
+      ModelTier.opus when run.escalated && run.step == WorkflowStep.code => ModelTier.opus,
+      _ => _modelFor(role.id),
+    };
     if (model == ModelTier.local) return same(); // triage runs on the local model (#95)
 
     var r = run;
@@ -98,7 +108,7 @@ class AgentStepRunner {
 
     final release = role.canEdit ? await _governor.codingSlot() : null;
     try {
-      return await _invoke(r, role, model, plan.resumeSessionId, dir, handoff, settings);
+      return await _invoke(r, role, model, plan.resumeSessionId, dir, handoff, notes, settings);
     } finally {
       release?.call();
     }
@@ -111,6 +121,7 @@ class AgentStepRunner {
     String? resume,
     String? dir,
     String? handoff,
+    String? notes,
     ProjectAgentSettings settings,
   ) async {
     final lessons = await _lessons.relevant(
@@ -129,8 +140,11 @@ class AgentStepRunner {
       roleId: role.id,
       model: model,
       systemPrefix: buildPrefix(role, projectRules: _rules(run.projectId)),
-      prompt: pack.suffix,
-      allowedTools: role.allowedTools,
+      prompt: notes == null || notes.trim().isEmpty
+          ? pack.suffix
+          : '${pack.suffix}\n\n## From the user\n${maskSecrets(notes.trim())}',
+      // Edit roles may run exactly the repo's check commands, nothing else.
+      allowedTools: [...role.allowedTools, if (role.canEdit && dir != null) ..._checkTools(dir)],
       maxTurns: role.maxTurns,
       workingDirectory: dir,
       resumeSessionId: resume,
@@ -156,11 +170,23 @@ class AgentStepRunner {
             r = (await _apply(r, StepStarted(sessionId: sessionId), settings, save: false)).transition.run;
             r = r.copyWith(sessionId: sessionId);
           }
+          if (isError) {
+            return _apply(r, StepFailed(text.isEmpty ? 'The step failed' : text, usage: usage), settings);
+          }
+          if (r.step == WorkflowStep.review) {
+            if (reviewVerdict(text) case final notes?) {
+              return _apply(r, ReviewChangesRequested(notes, usage: usage), settings);
+            }
+          }
+          final diffLines = r.step == WorkflowStep.code && dir != null ? await _diffLines(r, dir) : null;
           return _apply(
             r,
-            isError
-                ? StepFailed(text.isEmpty ? 'The step failed' : text, usage: usage)
-                : StepSucceeded(usage: usage, handoff: text, sessionId: sessionId),
+            StepSucceeded(
+              usage: usage,
+              handoff: clampHandoff(text),
+              sessionId: sessionId,
+              diffLines: diffLines,
+            ),
             settings,
           );
         case RunError(:final message, :final rateLimited):
@@ -170,6 +196,17 @@ class AgentStepRunner {
       }
     }
     return _apply(r, const StepFailed('Claude Code stopped without a result'), settings);
+  }
+
+  Future<int?> _diffLines(AgentRun run, String dir) async {
+    final d = await _workspace.diff(
+      Worktree(repo: run.repo!, path: dir, branch: run.branch ?? ''),
+      maxChars: 200000,
+    );
+    return switch (d) {
+      Ok(:final value) => countDiffLines(value),
+      Err() => null,
+    };
   }
 
   /// Rate limited: back to the queue without using up a try, after a back-off.
@@ -235,4 +272,28 @@ class AgentStepRunner {
     WorkflowStep.qa || WorkflowStep.review => HandoffKind.report,
     _ => null,
   };
+}
+
+/// Changed lines in a unified diff (added plus removed, headers excluded).
+int countDiffLines(String diff) => diff
+    .split('\n')
+    .where((l) => (l.startsWith('+') && !l.startsWith('+++')) || (l.startsWith('-') && !l.startsWith('---')))
+    .length;
+
+/// The review's notes when it asks for changes (`VERDICT: CHANGES`), else null.
+String? reviewVerdict(String reply) {
+  final m = RegExp(
+    r'^\s*\**VERDICT:?\**\s*(APPROVE|CHANGES)\b',
+    caseSensitive: false,
+    multiLine: true,
+  ).firstMatch(reply);
+  if (m == null || m.group(1)!.toUpperCase() != 'CHANGES') return null;
+  final notes = reply.replaceFirst(m.group(0)!, '').trim();
+  return notes.isEmpty ? 'The review asked for changes' : notes;
+}
+
+/// A handoff cut to `kMaxHandoffTokens` (never whole transcripts).
+String clampHandoff(String text) {
+  final max = kMaxHandoffTokens * 4;
+  return text.length <= max ? text : '${text.substring(0, max)}\n[…cut]';
 }

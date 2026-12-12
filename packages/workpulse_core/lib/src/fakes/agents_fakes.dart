@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../agents/lesson_ranker.dart';
+import '../agents/workflow_engine.dart';
 import '../failures.dart';
 import '../models/agents.dart';
 import '../models/github.dart';
@@ -293,6 +294,16 @@ class FakeAgentWorkspace implements AgentWorkspace {
     return const Ok(CheckReport(passed: true, failures: [], diffLines: 42));
   }
 
+  /// What [diff] returns.
+  String diffText =
+      'diff --git a/lib/face_queue.ts b/lib/face_queue.ts\n+export const faceQueue = thumbnailQueue.fork();\n';
+
+  @override
+  Future<AppResult<String>> diff(Worktree worktree, {int maxChars = 6000}) async {
+    await Future<void>.delayed(latency);
+    return Ok(diffText.length > maxChars ? diffText.substring(0, maxChars) : diffText);
+  }
+
   @override
   Future<AppResult<void>> remove(Worktree worktree) async {
     await Future<void>.delayed(latency);
@@ -365,9 +376,51 @@ class FakeAgentChatRepo implements AgentChatRepo {
   }
 
   @override
+  Future<AppResult<void>> flag(String threadId) async {
+    await Future<void>.delayed(latency);
+    _threads.value = [for (final t in _threads.value) t.id == threadId ? t.copyWith(needsYou: true) : t];
+    return const Ok(null);
+  }
+
+  @override
   Future<AppResult<void>> markSeen(String threadId) async {
     await Future<void>.delayed(latency);
     _threads.value = [for (final t in _threads.value) t.id == threadId ? t.copyWith(needsYou: false) : t];
     return const Ok(null);
   }
+}
+
+/// [AgentPublisher] that records PRs instead of pushing; numbers count up from 100.
+class FakeAgentPublisher implements AgentPublisher {
+  final opened = <({Worktree worktree, String title, String body, int number})>[];
+  final merged = <(RepoRef, int)>[];
+  bool failWrites = false;
+  var _next = 100;
+
+  @override
+  Future<AppResult<int>> openPr(Worktree worktree, {required String title, required String body}) async {
+    if (failWrites) return const Err(NetworkFailure());
+    final n = _next++;
+    opened.add((worktree: worktree, title: title, body: body, number: n));
+    return Ok(n);
+  }
+
+  @override
+  Future<AppResult<void>> merge(RepoRef repo, int prNumber) async {
+    if (failWrites) return const Err(NetworkFailure());
+    merged.add((repo, prNumber));
+    return const Ok(null);
+  }
+}
+
+/// [AgentLoop] that only records what the screens hand it (demo mode, tests).
+class FakeAgentLoop implements AgentLoop {
+  final handled = <Transition>[];
+  var pokes = 0;
+
+  @override
+  Future<void> handle(AgentRun before, Transition transition) async => handled.add(transition);
+
+  @override
+  void poke() => pokes++;
 }

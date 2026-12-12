@@ -87,11 +87,12 @@ class DbAgentChatRepo implements AgentChatRepo {
     return const Ok(null);
   }
 
-  /// Flags [threadId] as waiting on the user (a gate or a question).
-  Future<void> flag(String threadId) async {
+  @override
+  Future<AppResult<void>> flag(String threadId) async {
     await (_db.update(
       _db.agentThreads,
     )..where((t) => t.id.equals(threadId))).write(const AgentThreadsCompanion(needsYou: Value(true)));
+    return const Ok(null);
   }
 
   Future<AgentThreadRow?> _byId(String id) =>

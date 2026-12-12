@@ -43,6 +43,7 @@ class AppSettings {
     this.agentLocalModel = 'qwen3:1.7b',
     this.agentPauseLowRam = true,
     this.agentPauseOnBattery = true,
+    this.agentCustomRoles = const [],
   });
 
   final bool confirmProd;
@@ -99,6 +100,12 @@ class AppSettings {
   final bool agentPauseLowRam;
   final bool agentPauseOnBattery;
 
+  /// Roles the user added in Settings → Agents.
+  final List<AgentRole> agentCustomRoles;
+
+  /// The built-in roles, then the custom ones.
+  List<AgentRole> get agentRoles => [...builtInRoles, ...agentCustomRoles];
+
   /// [projectId]'s agent settings with the global gates.
   ProjectAgentSettings agentSettingsFor(String projectId) =>
       (agentProjects[projectId] ?? const ProjectAgentSettings()).copyWith(gates: agentGates);
@@ -145,6 +152,7 @@ class AppSettings {
     String? agentLocalModel,
     bool? agentPauseLowRam,
     bool? agentPauseOnBattery,
+    List<AgentRole>? agentCustomRoles,
   }) => AppSettings(
     confirmProd: confirmProd ?? this.confirmProd,
     prodReadOnlyReminder: prodReadOnlyReminder ?? this.prodReadOnlyReminder,
@@ -172,6 +180,7 @@ class AppSettings {
     agentLocalModel: agentLocalModel ?? this.agentLocalModel,
     agentPauseLowRam: agentPauseLowRam ?? this.agentPauseLowRam,
     agentPauseOnBattery: agentPauseOnBattery ?? this.agentPauseOnBattery,
+    agentCustomRoles: agentCustomRoles ?? this.agentCustomRoles,
   );
 
   /// Changes [projectId]'s agent settings.
@@ -212,6 +221,7 @@ class AppSettings {
     'agentLocalModel': agentLocalModel,
     'agentPauseLowRam': agentPauseLowRam,
     'agentPauseOnBattery': agentPauseOnBattery,
+    'agentCustomRoles': [for (final r in agentCustomRoles) r.toJson()],
   };
 
   static AppSettings fromJson(Object? json) {
@@ -266,6 +276,11 @@ class AppSettings {
       agentLocalModel: pick('agentLocalModel', d.agentLocalModel),
       agentPauseLowRam: pick('agentPauseLowRam', d.agentPauseLowRam),
       agentPauseOnBattery: pick('agentPauseOnBattery', d.agentPauseOnBattery),
+      agentCustomRoles: [
+        if (json['agentCustomRoles'] is List)
+          for (final r in json['agentCustomRoles'] as List)
+            if (r is Map) ?_role(r.cast<String, Object?>()),
+      ],
     );
   }
 }
@@ -296,3 +311,13 @@ class AppSettingsController extends Notifier<AppSettings> {
 }
 
 final appSettingsProvider = NotifierProvider<AppSettingsController, AppSettings>(AppSettingsController.new);
+
+AgentRole? _role(Map<String, Object?> j) {
+  try {
+    final r = AgentRole.fromJson(j);
+    // A saved custom role never shadows a built-in one.
+    return roleById(r.id) == null ? r : null;
+  } on FormatException {
+    return null;
+  }
+}

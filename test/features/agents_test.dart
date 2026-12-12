@@ -154,6 +154,9 @@ void main() {
       expect(run.step, WorkflowStep.design, reason: 'a UI task designs before coding');
       expect(find.byKey(const Key('chats.gateBar')), findsNothing);
       expect(find.text('You approved the plan'), findsWidgets);
+      // The run loop gets the transition to carry out its effects.
+      final loop = c.read(agentLoopProvider) as FakeAgentLoop;
+      expect(loop.handled.single.run.id, 'run-64');
     });
 
     testWidgets('requesting changes sends the feedback back to planning', (tester) async {
@@ -278,6 +281,70 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('More than 2 needs more than 8 GB of RAM to stay smooth.'), findsOneWidget);
     });
+
+    testWidgets('Settings → Agents: a custom role is created, edited and can be assigned', (tester) async {
+      final store = MemorySettingsStore();
+      final (c, runs, _, _) = await pumpAgents(tester, settings: store);
+      await go(tester, c, AppRoute.settings);
+      await tester.tap(find.byKey(const Key('settings.tab.agents')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('agents.role.new')));
+      await tester.pump(const Duration(milliseconds: 400));
+
+      // Too long a prompt is refused with the reason.
+      await tester.enterText(find.byKey(const Key('role.name')), 'Docs writer');
+      await tester.enterText(find.byKey(const Key('role.prompt')), 'word ' * 400);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('role.save')));
+      await tester.pump();
+      expect(find.byKey(const Key('role.error')), findsOneWidget);
+      expect(find.textContaining('keep it under 400'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('role.prompt')),
+        'You write and fix the docs. Short sentences.',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('role.accessory.gear')));
+      await tester.tap(find.byKey(const Key('role.tool.Edit')));
+      await tester.pump();
+      expect(find.textContaining('Can change code'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('role.save')));
+      await tester.pump(const Duration(milliseconds: 400));
+
+      final role = c.read(appSettingsProvider).agentCustomRoles.single;
+      expect(
+        (role.id, role.name, role.accessory, role.isCustom, role.canEdit),
+        ('docs-writer', 'Docs writer', AvatarAccessory.gear, true, true),
+      );
+      expect(role.allowedTools, ['Read', 'Grep', 'Glob', 'Edit']);
+      expect(
+        AppSettings.fromJson(store.values[AppSettingsController.key]).agentCustomRoles.single.id,
+        'docs-writer',
+      );
+      expect(find.byKey(const Key('agents.model.docs-writer')), findsOneWidget);
+
+      // Editing keeps the id.
+      await tester.ensureVisible(find.byKey(const Key('agents.role.edit.docs-writer')));
+      await tester.tap(find.byKey(const Key('agents.role.edit.docs-writer')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.enterText(find.byKey(const Key('role.name')), 'Docs editor');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('role.save')));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(c.read(appSettingsProvider).agentCustomRoles.single.name, 'Docs editor');
+
+      // It shows in the board's Assign menu and starts a run.
+      await go(tester, c, AppRoute.board);
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('card.assign.nestofar-61')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('assign.docs-writer')));
+      await settle(tester);
+      final run = runs.all.firstWhere((r) => r.issueNumber == 61);
+      expect(run.roleId, 'docs-writer');
+      expect((c.read(agentLoopProvider) as FakeAgentLoop).pokes, greaterThan(0));
+    });
   });
 
   testWidgets('AgentAvatar draws every role in every state, labelled for screen readers', (tester) async {
@@ -314,5 +381,29 @@ void main() {
     expect(back.agentSettingsFor('nestofar').gates.plan, isFalse, reason: 'gates are global');
     expect(AppSettings.fromJson({'agentConcurrency': 9}).agentConcurrency, 4);
     expect(const AppSettings().agentsEnabled, isFalse);
+  });
+
+  test('custom roles survive a JSON round trip and never shadow a built-in role', () {
+    final role = (buildCustomRole(
+      name: 'Docs writer',
+      color: 0xFF5EC8E5,
+      accessory: AvatarAccessory.lens,
+      prompt: 'You write the docs.',
+      tools: const ['Read'],
+      model: ModelTier.haiku,
+    ) as Ok<AgentRole, String>).value;
+    final json = const AppSettings().copyWith(agentCustomRoles: [role]).toJson();
+    final back = AppSettings.fromJson(json);
+    expect(back.agentCustomRoles.single.prompt, 'You write the docs.');
+    expect(back.agentRoles.last.id, 'docs-writer');
+    expect(back.agentRoles.length, builtInRoles.length + 1);
+
+    final shadow = {
+      ...json,
+      'agentCustomRoles': [
+        {...role.toJson(), 'id': 'dev'},
+      ],
+    };
+    expect(AppSettings.fromJson(shadow).agentCustomRoles, isEmpty);
   });
 }
