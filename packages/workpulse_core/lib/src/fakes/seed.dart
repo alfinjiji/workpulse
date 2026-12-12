@@ -953,6 +953,27 @@ env: [DATABASE_URL, STRIPE_SECRET_KEY, SSH_DEPLOY_KEY]
   static ProjectAgentSettings agentSettings(String projectId) =>
       ProjectAgentSettings(autoPick: projectId == 'nestofar');
 
+  /// The live output of the coding run (#62); empty for the others.
+  static List<RunLogLine> agentRunLog(String runId) {
+    if (runId != 'run-62') return const [];
+    DateTime at(int min) => now.subtract(Duration(minutes: min));
+    return [
+      RunLogLine(
+        kind: RunLogKind.info,
+        body: 'Started on sonnet in agent/62-face-grouping-job-queue',
+        at: at(6),
+      ),
+      RunLogLine(kind: RunLogKind.tool, body: 'Read · face_queue.ts', at: at(5)),
+      RunLogLine(kind: RunLogKind.tool, body: 'Grep · enqueueThumbnail', at: at(5)),
+      RunLogLine(
+        kind: RunLogKind.text,
+        body: 'Reusing the thumbnail queue: same retry and back-off.',
+        at: at(4),
+      ),
+      RunLogLine(kind: RunLogKind.tool, body: 'Edit · face_queue.ts', at: at(2)),
+    ];
+  }
+
   static List<AgentRun> agentRuns() {
     AgentRun run(
       String id,

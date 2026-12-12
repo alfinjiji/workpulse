@@ -240,6 +240,116 @@ class ProjectHostPins extends Table {
   Set<Column<Object>> get primaryKey => {projectId, hostId};
 }
 
+// --- Agents (#94) -------------------------------------------------------------
+// Rows keep the core model's JSON plus the columns queries filter on.
+
+/// One `AgentRun` per row, saved after every engine transition.
+@DataClassName('AgentRunRow')
+@TableIndex(name: 'agent_runs_project_status', columns: {#projectId, #status})
+class AgentRuns extends Table {
+  TextColumn get id => text()();
+  TextColumn get projectId => text()();
+
+  /// An `AgentRunStatus.name`.
+  TextColumn get status => text()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  /// `AgentRun.toJson()`.
+  TextColumn get json => text()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// What a run streamed (`RunLogLine`), for the run drawer. Trimmed to
+/// `kKeepRunLogLines` per run.
+@DataClassName('AgentRunEventRow')
+@TableIndex(name: 'agent_run_events_run', columns: {#runId, #id})
+class AgentRunEvents extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get runId => text()();
+
+  /// A `RunLogKind.name`.
+  TextColumn get kind => text()();
+  TextColumn get body => text()();
+  DateTimeColumn get at => dateTime()();
+}
+
+/// Chat threads (`AgentThread`).
+@DataClassName('AgentThreadRow')
+class AgentThreads extends Table {
+  TextColumn get id => text()();
+  TextColumn get projectId => text()();
+
+  /// A `ThreadKind.name`.
+  TextColumn get kind => text()();
+  TextColumn get title => text()();
+  TextColumn get runId => text().nullable()();
+  IntColumn get issueNumber => integer().nullable()();
+
+  /// Role ids, JSON array.
+  TextColumn get participantsJson => text().withDefault(const Constant('[]'))();
+  BoolColumn get needsYou => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Thread messages (`AgentMessage.toJson()`).
+@DataClassName('AgentMessageRow')
+@TableIndex(name: 'agent_messages_thread', columns: {#threadId, #createdAt})
+class AgentMessages extends Table {
+  TextColumn get id => text()();
+  TextColumn get threadId => text().references(AgentThreads, #id, onDelete: KeyAction.cascade)();
+  DateTimeColumn get createdAt => dateTime()();
+  TextColumn get json => text()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Weighted tokens per run and local day, for the daily budget and the ledger.
+@DataClassName('TokenLedgerRow')
+@TableIndex(name: 'token_ledger_project_day', columns: {#projectId, #day})
+class TokenLedger extends Table {
+  @override
+  String get tableName => 'token_ledger';
+
+  TextColumn get runId => text()();
+  TextColumn get projectId => text()();
+
+  /// Local date, `yyyy-mm-dd`.
+  TextColumn get day => text()();
+  IntColumn get weighted => integer()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {runId, day};
+}
+
+/// Lessons (`Lesson.toJson()`); the `lessons_fts` FTS5 table indexes their
+/// rule and tags for BM25 search.
+@DataClassName('LessonRow')
+class Lessons extends Table {
+  TextColumn get id => text()();
+  TextColumn get projectId => text().nullable()();
+  TextColumn get roleId => text().nullable()();
+
+  /// A `LessonStatus.name`.
+  TextColumn get status => text()();
+
+  /// Lower-cased rule, to count a repeat as a hit.
+  TextColumn get ruleKey => text()();
+  TextColumn get json => text()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Lessons search index (rowid = the lesson row's rowid).
+const kCreateLessonsFts =
+    "CREATE VIRTUAL TABLE IF NOT EXISTS lessons_fts USING fts5(lesson_id UNINDEXED, rule, tags, tokenize = 'porter')";
+
 /// How many local deploy runs are kept per project.
 const kKeepLocalDeployRuns = 100;
 
@@ -261,6 +371,12 @@ const kKeepNotifications = 200;
     RunnerHosts,
     ProjectHostPins,
     LocalDeployRuns,
+    AgentRuns,
+    AgentRunEvents,
+    AgentThreads,
+    AgentMessages,
+    TokenLedger,
+    Lessons,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -276,11 +392,14 @@ class AppDatabase extends _$AppDatabase {
   );
 
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (m) => m.createAll(),
+    onCreate: (m) async {
+      await m.createAll();
+      await customStatement(kCreateLessonsFts);
+    },
     // Runner hosts go with their server profile, pins with their host.
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
     onUpgrade: (m, from, to) async {
@@ -306,6 +425,32 @@ class AppDatabase extends _$AppDatabase {
       if (from < 12) {
         await m.createTable(localDeployRuns);
         await m.createIndex(localDeployRunsProjectStarted);
+      }
+      if (from < 13) {
+        for (final t in <TableInfo<Table, Object?>>[
+          agentRuns,
+          agentRunEvents,
+          agentThreads,
+          agentMessages,
+          tokenLedger,
+          lessons,
+        ]) {
+          await m.createTable(t);
+        }
+        for (final i in [
+          agentRunsProjectStatus,
+          agentRunEventsRun,
+          agentMessagesThread,
+          tokenLedgerProjectDay,
+        ]) {
+          await customStatement(
+            i.createStatementsByDialect.values.first.replaceFirst(
+              'CREATE INDEX ',
+              'CREATE INDEX IF NOT EXISTS ',
+            ),
+          );
+        }
+        await customStatement(kCreateLessonsFts);
       }
     },
   );

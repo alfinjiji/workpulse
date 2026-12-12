@@ -648,6 +648,28 @@ final class RunError extends RunEvent {
   final bool rateLimited;
 }
 
+/// What a run log line is.
+enum RunLogKind { text, tool, error, info }
+
+/// One line of a run's live output.
+@immutable
+class RunLogLine {
+  const RunLogLine({required this.kind, required this.body, required this.at});
+  final RunLogKind kind;
+  final String body;
+  final DateTime at;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RunLogLine && other.kind == kind && other.body == body && other.at == at;
+
+  @override
+  int get hashCode => Object.hash(kind, body, at);
+}
+
+/// How many log lines are kept per run.
+const kKeepRunLogLines = 400;
+
 /// What `claude` on this machine is.
 @immutable
 class CliInfo {
