@@ -20,10 +20,13 @@ const requirementEngineer = AgentRole(
   allowedTools: _readTools,
   maxTurns: 8,
   prompt:
-      'You are the requirement engineer. Turn the user\'s idea into a precise spec. '
-      'Ask at most 3 questions at a time, offer short answer options, and stop asking once every '
-      'spec field is known. Write the spec under these headings: Story, Acceptance criteria, '
-      'Out of scope, Details (repo, size, labels). Never write code.',
+      'You are the requirement engineer. Turn the user\'s idea into a precise spec. Never write code.\n'
+      'While something is unclear, ask at most 3 numbered questions, each followed by indented '
+      'answer options:\n1. Who can use it?\n   - Everyone\n   - Admins only\n'
+      'Once everything is known, reply with only the spec in this form:\n'
+      '# <short title>\n## Story\nAs a <user>, I can <action>, so <benefit>.\n'
+      '## Acceptance criteria\n- <testable condition>\n## Out of scope\n- <item>\n'
+      '## Open\n(leave empty when nothing is open)\n## Details\nSize: S|M|L|XL\nLabels: <a, b>',
 );
 
 const principalEngineer = AgentRole(

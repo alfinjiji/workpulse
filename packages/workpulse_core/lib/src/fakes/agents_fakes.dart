@@ -249,6 +249,20 @@ class FakeAgentRunRepo implements AgentRunRepo {
         .where((r) => r.projectId == projectId && sameDay(r.updatedAt.toLocal()))
         .fold<int>(0, (sum, r) => sum + r.usage.weighted);
   }
+
+  final _logs = <String, ValueStream<List<RunLogLine>>>{};
+  ValueStream<List<RunLogLine>> _logOf(String runId) =>
+      _logs.putIfAbsent(runId, () => ValueStream(Seed.agentRunLog(runId)));
+
+  @override
+  Future<void> log(String runId, RunLogKind kind, String body) async {
+    final s = _logOf(runId);
+    final next = [...s.value, RunLogLine(kind: kind, body: body, at: DateTime.now())];
+    s.value = next.length > kKeepRunLogLines ? next.sublist(next.length - kKeepRunLogLines) : next;
+  }
+
+  @override
+  Stream<List<RunLogLine>> watchLog(String runId) => _logOf(runId).stream;
 }
 
 /// [AgentWorkspace] without git: worktrees are paths, checks pass unless

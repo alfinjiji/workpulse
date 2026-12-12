@@ -5327,6 +5327,2024 @@ class LocalDeployRunsCompanion extends UpdateCompanion<LocalDeployRunRow> {
   }
 }
 
+class $AgentRunsTable extends AgentRuns with TableInfo<$AgentRunsTable, AgentRunRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AgentRunsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta('projectId');
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+    'project_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta('updatedAt');
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _jsonMeta = const VerificationMeta('json');
+  @override
+  late final GeneratedColumn<String> json = GeneratedColumn<String>(
+    'json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, projectId, status, updatedAt, json];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'agent_runs';
+  @override
+  VerificationContext validateIntegrity(Insertable<AgentRunRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(_projectIdMeta, projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta));
+    } else if (isInserting) {
+      context.missing(_projectIdMeta);
+    }
+    if (data.containsKey('status')) {
+      context.handle(_statusMeta, status.isAcceptableOrUnknown(data['status']!, _statusMeta));
+    } else if (isInserting) {
+      context.missing(_statusMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(_updatedAtMeta, updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('json')) {
+      context.handle(_jsonMeta, json.isAcceptableOrUnknown(data['json']!, _jsonMeta));
+    } else if (isInserting) {
+      context.missing(_jsonMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  AgentRunRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AgentRunRow(
+      id: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      projectId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}project_id'],
+      )!,
+      status: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}status'])!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      json: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}json'])!,
+    );
+  }
+
+  @override
+  $AgentRunsTable createAlias(String alias) {
+    return $AgentRunsTable(attachedDatabase, alias);
+  }
+}
+
+class AgentRunRow extends DataClass implements Insertable<AgentRunRow> {
+  final String id;
+  final String projectId;
+
+  /// An `AgentRunStatus.name`.
+  final String status;
+  final DateTime updatedAt;
+
+  /// `AgentRun.toJson()`.
+  final String json;
+  const AgentRunRow({
+    required this.id,
+    required this.projectId,
+    required this.status,
+    required this.updatedAt,
+    required this.json,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['project_id'] = Variable<String>(projectId);
+    map['status'] = Variable<String>(status);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    map['json'] = Variable<String>(json);
+    return map;
+  }
+
+  AgentRunsCompanion toCompanion(bool nullToAbsent) {
+    return AgentRunsCompanion(
+      id: Value(id),
+      projectId: Value(projectId),
+      status: Value(status),
+      updatedAt: Value(updatedAt),
+      json: Value(json),
+    );
+  }
+
+  factory AgentRunRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AgentRunRow(
+      id: serializer.fromJson<String>(json['id']),
+      projectId: serializer.fromJson<String>(json['projectId']),
+      status: serializer.fromJson<String>(json['status']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      json: serializer.fromJson<String>(json['json']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'projectId': serializer.toJson<String>(projectId),
+      'status': serializer.toJson<String>(status),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'json': serializer.toJson<String>(json),
+    };
+  }
+
+  AgentRunRow copyWith({String? id, String? projectId, String? status, DateTime? updatedAt, String? json}) =>
+      AgentRunRow(
+        id: id ?? this.id,
+        projectId: projectId ?? this.projectId,
+        status: status ?? this.status,
+        updatedAt: updatedAt ?? this.updatedAt,
+        json: json ?? this.json,
+      );
+  AgentRunRow copyWithCompanion(AgentRunsCompanion data) {
+    return AgentRunRow(
+      id: data.id.present ? data.id.value : this.id,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      status: data.status.present ? data.status.value : this.status,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      json: data.json.present ? data.json.value : this.json,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgentRunRow(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('status: $status, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('json: $json')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, projectId, status, updatedAt, json);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AgentRunRow &&
+          other.id == this.id &&
+          other.projectId == this.projectId &&
+          other.status == this.status &&
+          other.updatedAt == this.updatedAt &&
+          other.json == this.json);
+}
+
+class AgentRunsCompanion extends UpdateCompanion<AgentRunRow> {
+  final Value<String> id;
+  final Value<String> projectId;
+  final Value<String> status;
+  final Value<DateTime> updatedAt;
+  final Value<String> json;
+  final Value<int> rowid;
+  const AgentRunsCompanion({
+    this.id = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.status = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.json = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AgentRunsCompanion.insert({
+    required String id,
+    required String projectId,
+    required String status,
+    required DateTime updatedAt,
+    required String json,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       projectId = Value(projectId),
+       status = Value(status),
+       updatedAt = Value(updatedAt),
+       json = Value(json);
+  static Insertable<AgentRunRow> custom({
+    Expression<String>? id,
+    Expression<String>? projectId,
+    Expression<String>? status,
+    Expression<DateTime>? updatedAt,
+    Expression<String>? json,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (projectId != null) 'project_id': projectId,
+      if (status != null) 'status': status,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (json != null) 'json': json,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AgentRunsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? projectId,
+    Value<String>? status,
+    Value<DateTime>? updatedAt,
+    Value<String>? json,
+    Value<int>? rowid,
+  }) {
+    return AgentRunsCompanion(
+      id: id ?? this.id,
+      projectId: projectId ?? this.projectId,
+      status: status ?? this.status,
+      updatedAt: updatedAt ?? this.updatedAt,
+      json: json ?? this.json,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (json.present) {
+      map['json'] = Variable<String>(json.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgentRunsCompanion(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('status: $status, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('json: $json, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $AgentRunEventsTable extends AgentRunEvents with TableInfo<$AgentRunEventsTable, AgentRunEventRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AgentRunEventsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('PRIMARY KEY AUTOINCREMENT'),
+  );
+  static const VerificationMeta _runIdMeta = const VerificationMeta('runId');
+  @override
+  late final GeneratedColumn<String> runId = GeneratedColumn<String>(
+    'run_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  @override
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _atMeta = const VerificationMeta('at');
+  @override
+  late final GeneratedColumn<DateTime> at = GeneratedColumn<DateTime>(
+    'at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, runId, kind, body, at];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'agent_run_events';
+  @override
+  VerificationContext validateIntegrity(Insertable<AgentRunEventRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('run_id')) {
+      context.handle(_runIdMeta, runId.isAcceptableOrUnknown(data['run_id']!, _runIdMeta));
+    } else if (isInserting) {
+      context.missing(_runIdMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(_kindMeta, kind.isAcceptableOrUnknown(data['kind']!, _kindMeta));
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('body')) {
+      context.handle(_bodyMeta, body.isAcceptableOrUnknown(data['body']!, _bodyMeta));
+    } else if (isInserting) {
+      context.missing(_bodyMeta);
+    }
+    if (data.containsKey('at')) {
+      context.handle(_atMeta, at.isAcceptableOrUnknown(data['at']!, _atMeta));
+    } else if (isInserting) {
+      context.missing(_atMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  AgentRunEventRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AgentRunEventRow(
+      id: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}id'])!,
+      runId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}run_id'])!,
+      kind: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}kind'])!,
+      body: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}body'])!,
+      at: attachedDatabase.typeMapping.read(DriftSqlType.dateTime, data['${effectivePrefix}at'])!,
+    );
+  }
+
+  @override
+  $AgentRunEventsTable createAlias(String alias) {
+    return $AgentRunEventsTable(attachedDatabase, alias);
+  }
+}
+
+class AgentRunEventRow extends DataClass implements Insertable<AgentRunEventRow> {
+  final int id;
+  final String runId;
+
+  /// `text`, `tool` or `error`.
+  final String kind;
+  final String body;
+  final DateTime at;
+  const AgentRunEventRow({
+    required this.id,
+    required this.runId,
+    required this.kind,
+    required this.body,
+    required this.at,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['run_id'] = Variable<String>(runId);
+    map['kind'] = Variable<String>(kind);
+    map['body'] = Variable<String>(body);
+    map['at'] = Variable<DateTime>(at);
+    return map;
+  }
+
+  AgentRunEventsCompanion toCompanion(bool nullToAbsent) {
+    return AgentRunEventsCompanion(
+      id: Value(id),
+      runId: Value(runId),
+      kind: Value(kind),
+      body: Value(body),
+      at: Value(at),
+    );
+  }
+
+  factory AgentRunEventRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AgentRunEventRow(
+      id: serializer.fromJson<int>(json['id']),
+      runId: serializer.fromJson<String>(json['runId']),
+      kind: serializer.fromJson<String>(json['kind']),
+      body: serializer.fromJson<String>(json['body']),
+      at: serializer.fromJson<DateTime>(json['at']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'runId': serializer.toJson<String>(runId),
+      'kind': serializer.toJson<String>(kind),
+      'body': serializer.toJson<String>(body),
+      'at': serializer.toJson<DateTime>(at),
+    };
+  }
+
+  AgentRunEventRow copyWith({int? id, String? runId, String? kind, String? body, DateTime? at}) =>
+      AgentRunEventRow(
+        id: id ?? this.id,
+        runId: runId ?? this.runId,
+        kind: kind ?? this.kind,
+        body: body ?? this.body,
+        at: at ?? this.at,
+      );
+  AgentRunEventRow copyWithCompanion(AgentRunEventsCompanion data) {
+    return AgentRunEventRow(
+      id: data.id.present ? data.id.value : this.id,
+      runId: data.runId.present ? data.runId.value : this.runId,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      body: data.body.present ? data.body.value : this.body,
+      at: data.at.present ? data.at.value : this.at,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgentRunEventRow(')
+          ..write('id: $id, ')
+          ..write('runId: $runId, ')
+          ..write('kind: $kind, ')
+          ..write('body: $body, ')
+          ..write('at: $at')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, runId, kind, body, at);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AgentRunEventRow &&
+          other.id == this.id &&
+          other.runId == this.runId &&
+          other.kind == this.kind &&
+          other.body == this.body &&
+          other.at == this.at);
+}
+
+class AgentRunEventsCompanion extends UpdateCompanion<AgentRunEventRow> {
+  final Value<int> id;
+  final Value<String> runId;
+  final Value<String> kind;
+  final Value<String> body;
+  final Value<DateTime> at;
+  const AgentRunEventsCompanion({
+    this.id = const Value.absent(),
+    this.runId = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.body = const Value.absent(),
+    this.at = const Value.absent(),
+  });
+  AgentRunEventsCompanion.insert({
+    this.id = const Value.absent(),
+    required String runId,
+    required String kind,
+    required String body,
+    required DateTime at,
+  }) : runId = Value(runId),
+       kind = Value(kind),
+       body = Value(body),
+       at = Value(at);
+  static Insertable<AgentRunEventRow> custom({
+    Expression<int>? id,
+    Expression<String>? runId,
+    Expression<String>? kind,
+    Expression<String>? body,
+    Expression<DateTime>? at,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (runId != null) 'run_id': runId,
+      if (kind != null) 'kind': kind,
+      if (body != null) 'body': body,
+      if (at != null) 'at': at,
+    });
+  }
+
+  AgentRunEventsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? runId,
+    Value<String>? kind,
+    Value<String>? body,
+    Value<DateTime>? at,
+  }) {
+    return AgentRunEventsCompanion(
+      id: id ?? this.id,
+      runId: runId ?? this.runId,
+      kind: kind ?? this.kind,
+      body: body ?? this.body,
+      at: at ?? this.at,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (runId.present) {
+      map['run_id'] = Variable<String>(runId.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (body.present) {
+      map['body'] = Variable<String>(body.value);
+    }
+    if (at.present) {
+      map['at'] = Variable<DateTime>(at.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgentRunEventsCompanion(')
+          ..write('id: $id, ')
+          ..write('runId: $runId, ')
+          ..write('kind: $kind, ')
+          ..write('body: $body, ')
+          ..write('at: $at')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $AgentThreadsTable extends AgentThreads with TableInfo<$AgentThreadsTable, AgentThreadRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AgentThreadsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta('projectId');
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+    'project_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _runIdMeta = const VerificationMeta('runId');
+  @override
+  late final GeneratedColumn<String> runId = GeneratedColumn<String>(
+    'run_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _issueNumberMeta = const VerificationMeta('issueNumber');
+  @override
+  late final GeneratedColumn<int> issueNumber = GeneratedColumn<int>(
+    'issue_number',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _participantsJsonMeta = const VerificationMeta('participantsJson');
+  @override
+  late final GeneratedColumn<String> participantsJson = GeneratedColumn<String>(
+    'participants_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _needsYouMeta = const VerificationMeta('needsYou');
+  @override
+  late final GeneratedColumn<bool> needsYou = GeneratedColumn<bool>(
+    'needs_you',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("needs_you" IN (0, 1))'),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta('updatedAt');
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    projectId,
+    kind,
+    title,
+    runId,
+    issueNumber,
+    participantsJson,
+    needsYou,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'agent_threads';
+  @override
+  VerificationContext validateIntegrity(Insertable<AgentThreadRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(_projectIdMeta, projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta));
+    } else if (isInserting) {
+      context.missing(_projectIdMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(_kindMeta, kind.isAcceptableOrUnknown(data['kind']!, _kindMeta));
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(_titleMeta, title.isAcceptableOrUnknown(data['title']!, _titleMeta));
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('run_id')) {
+      context.handle(_runIdMeta, runId.isAcceptableOrUnknown(data['run_id']!, _runIdMeta));
+    }
+    if (data.containsKey('issue_number')) {
+      context.handle(
+        _issueNumberMeta,
+        issueNumber.isAcceptableOrUnknown(data['issue_number']!, _issueNumberMeta),
+      );
+    }
+    if (data.containsKey('participants_json')) {
+      context.handle(
+        _participantsJsonMeta,
+        participantsJson.isAcceptableOrUnknown(data['participants_json']!, _participantsJsonMeta),
+      );
+    }
+    if (data.containsKey('needs_you')) {
+      context.handle(_needsYouMeta, needsYou.isAcceptableOrUnknown(data['needs_you']!, _needsYouMeta));
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(_updatedAtMeta, updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  AgentThreadRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AgentThreadRow(
+      id: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      projectId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}project_id'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}kind'])!,
+      title: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}title'])!,
+      runId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}run_id']),
+      issueNumber: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}issue_number'],
+      ),
+      participantsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}participants_json'],
+      )!,
+      needsYou: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}needs_you'])!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $AgentThreadsTable createAlias(String alias) {
+    return $AgentThreadsTable(attachedDatabase, alias);
+  }
+}
+
+class AgentThreadRow extends DataClass implements Insertable<AgentThreadRow> {
+  final String id;
+  final String projectId;
+
+  /// A `ThreadKind.name`.
+  final String kind;
+  final String title;
+  final String? runId;
+  final int? issueNumber;
+
+  /// Role ids, JSON array.
+  final String participantsJson;
+  final bool needsYou;
+  final DateTime updatedAt;
+  const AgentThreadRow({
+    required this.id,
+    required this.projectId,
+    required this.kind,
+    required this.title,
+    this.runId,
+    this.issueNumber,
+    required this.participantsJson,
+    required this.needsYou,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['project_id'] = Variable<String>(projectId);
+    map['kind'] = Variable<String>(kind);
+    map['title'] = Variable<String>(title);
+    if (!nullToAbsent || runId != null) {
+      map['run_id'] = Variable<String>(runId);
+    }
+    if (!nullToAbsent || issueNumber != null) {
+      map['issue_number'] = Variable<int>(issueNumber);
+    }
+    map['participants_json'] = Variable<String>(participantsJson);
+    map['needs_you'] = Variable<bool>(needsYou);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  AgentThreadsCompanion toCompanion(bool nullToAbsent) {
+    return AgentThreadsCompanion(
+      id: Value(id),
+      projectId: Value(projectId),
+      kind: Value(kind),
+      title: Value(title),
+      runId: runId == null && nullToAbsent ? const Value.absent() : Value(runId),
+      issueNumber: issueNumber == null && nullToAbsent ? const Value.absent() : Value(issueNumber),
+      participantsJson: Value(participantsJson),
+      needsYou: Value(needsYou),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory AgentThreadRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AgentThreadRow(
+      id: serializer.fromJson<String>(json['id']),
+      projectId: serializer.fromJson<String>(json['projectId']),
+      kind: serializer.fromJson<String>(json['kind']),
+      title: serializer.fromJson<String>(json['title']),
+      runId: serializer.fromJson<String?>(json['runId']),
+      issueNumber: serializer.fromJson<int?>(json['issueNumber']),
+      participantsJson: serializer.fromJson<String>(json['participantsJson']),
+      needsYou: serializer.fromJson<bool>(json['needsYou']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'projectId': serializer.toJson<String>(projectId),
+      'kind': serializer.toJson<String>(kind),
+      'title': serializer.toJson<String>(title),
+      'runId': serializer.toJson<String?>(runId),
+      'issueNumber': serializer.toJson<int?>(issueNumber),
+      'participantsJson': serializer.toJson<String>(participantsJson),
+      'needsYou': serializer.toJson<bool>(needsYou),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  AgentThreadRow copyWith({
+    String? id,
+    String? projectId,
+    String? kind,
+    String? title,
+    Value<String?> runId = const Value.absent(),
+    Value<int?> issueNumber = const Value.absent(),
+    String? participantsJson,
+    bool? needsYou,
+    DateTime? updatedAt,
+  }) => AgentThreadRow(
+    id: id ?? this.id,
+    projectId: projectId ?? this.projectId,
+    kind: kind ?? this.kind,
+    title: title ?? this.title,
+    runId: runId.present ? runId.value : this.runId,
+    issueNumber: issueNumber.present ? issueNumber.value : this.issueNumber,
+    participantsJson: participantsJson ?? this.participantsJson,
+    needsYou: needsYou ?? this.needsYou,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  AgentThreadRow copyWithCompanion(AgentThreadsCompanion data) {
+    return AgentThreadRow(
+      id: data.id.present ? data.id.value : this.id,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      title: data.title.present ? data.title.value : this.title,
+      runId: data.runId.present ? data.runId.value : this.runId,
+      issueNumber: data.issueNumber.present ? data.issueNumber.value : this.issueNumber,
+      participantsJson: data.participantsJson.present ? data.participantsJson.value : this.participantsJson,
+      needsYou: data.needsYou.present ? data.needsYou.value : this.needsYou,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgentThreadRow(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('kind: $kind, ')
+          ..write('title: $title, ')
+          ..write('runId: $runId, ')
+          ..write('issueNumber: $issueNumber, ')
+          ..write('participantsJson: $participantsJson, ')
+          ..write('needsYou: $needsYou, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, projectId, kind, title, runId, issueNumber, participantsJson, needsYou, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AgentThreadRow &&
+          other.id == this.id &&
+          other.projectId == this.projectId &&
+          other.kind == this.kind &&
+          other.title == this.title &&
+          other.runId == this.runId &&
+          other.issueNumber == this.issueNumber &&
+          other.participantsJson == this.participantsJson &&
+          other.needsYou == this.needsYou &&
+          other.updatedAt == this.updatedAt);
+}
+
+class AgentThreadsCompanion extends UpdateCompanion<AgentThreadRow> {
+  final Value<String> id;
+  final Value<String> projectId;
+  final Value<String> kind;
+  final Value<String> title;
+  final Value<String?> runId;
+  final Value<int?> issueNumber;
+  final Value<String> participantsJson;
+  final Value<bool> needsYou;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const AgentThreadsCompanion({
+    this.id = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.title = const Value.absent(),
+    this.runId = const Value.absent(),
+    this.issueNumber = const Value.absent(),
+    this.participantsJson = const Value.absent(),
+    this.needsYou = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AgentThreadsCompanion.insert({
+    required String id,
+    required String projectId,
+    required String kind,
+    required String title,
+    this.runId = const Value.absent(),
+    this.issueNumber = const Value.absent(),
+    this.participantsJson = const Value.absent(),
+    this.needsYou = const Value.absent(),
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       projectId = Value(projectId),
+       kind = Value(kind),
+       title = Value(title),
+       updatedAt = Value(updatedAt);
+  static Insertable<AgentThreadRow> custom({
+    Expression<String>? id,
+    Expression<String>? projectId,
+    Expression<String>? kind,
+    Expression<String>? title,
+    Expression<String>? runId,
+    Expression<int>? issueNumber,
+    Expression<String>? participantsJson,
+    Expression<bool>? needsYou,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (projectId != null) 'project_id': projectId,
+      if (kind != null) 'kind': kind,
+      if (title != null) 'title': title,
+      if (runId != null) 'run_id': runId,
+      if (issueNumber != null) 'issue_number': issueNumber,
+      if (participantsJson != null) 'participants_json': participantsJson,
+      if (needsYou != null) 'needs_you': needsYou,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AgentThreadsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? projectId,
+    Value<String>? kind,
+    Value<String>? title,
+    Value<String?>? runId,
+    Value<int?>? issueNumber,
+    Value<String>? participantsJson,
+    Value<bool>? needsYou,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return AgentThreadsCompanion(
+      id: id ?? this.id,
+      projectId: projectId ?? this.projectId,
+      kind: kind ?? this.kind,
+      title: title ?? this.title,
+      runId: runId ?? this.runId,
+      issueNumber: issueNumber ?? this.issueNumber,
+      participantsJson: participantsJson ?? this.participantsJson,
+      needsYou: needsYou ?? this.needsYou,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (runId.present) {
+      map['run_id'] = Variable<String>(runId.value);
+    }
+    if (issueNumber.present) {
+      map['issue_number'] = Variable<int>(issueNumber.value);
+    }
+    if (participantsJson.present) {
+      map['participants_json'] = Variable<String>(participantsJson.value);
+    }
+    if (needsYou.present) {
+      map['needs_you'] = Variable<bool>(needsYou.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgentThreadsCompanion(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('kind: $kind, ')
+          ..write('title: $title, ')
+          ..write('runId: $runId, ')
+          ..write('issueNumber: $issueNumber, ')
+          ..write('participantsJson: $participantsJson, ')
+          ..write('needsYou: $needsYou, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $AgentMessagesTable extends AgentMessages with TableInfo<$AgentMessagesTable, AgentMessageRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AgentMessagesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _threadIdMeta = const VerificationMeta('threadId');
+  @override
+  late final GeneratedColumn<String> threadId = GeneratedColumn<String>(
+    'thread_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('REFERENCES agent_threads (id) ON DELETE CASCADE'),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta('createdAt');
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _jsonMeta = const VerificationMeta('json');
+  @override
+  late final GeneratedColumn<String> json = GeneratedColumn<String>(
+    'json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, threadId, createdAt, json];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'agent_messages';
+  @override
+  VerificationContext validateIntegrity(Insertable<AgentMessageRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('thread_id')) {
+      context.handle(_threadIdMeta, threadId.isAcceptableOrUnknown(data['thread_id']!, _threadIdMeta));
+    } else if (isInserting) {
+      context.missing(_threadIdMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(_createdAtMeta, createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('json')) {
+      context.handle(_jsonMeta, json.isAcceptableOrUnknown(data['json']!, _jsonMeta));
+    } else if (isInserting) {
+      context.missing(_jsonMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  AgentMessageRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AgentMessageRow(
+      id: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      threadId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}thread_id'])!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      json: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}json'])!,
+    );
+  }
+
+  @override
+  $AgentMessagesTable createAlias(String alias) {
+    return $AgentMessagesTable(attachedDatabase, alias);
+  }
+}
+
+class AgentMessageRow extends DataClass implements Insertable<AgentMessageRow> {
+  final String id;
+  final String threadId;
+  final DateTime createdAt;
+  final String json;
+  const AgentMessageRow({
+    required this.id,
+    required this.threadId,
+    required this.createdAt,
+    required this.json,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['thread_id'] = Variable<String>(threadId);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['json'] = Variable<String>(json);
+    return map;
+  }
+
+  AgentMessagesCompanion toCompanion(bool nullToAbsent) {
+    return AgentMessagesCompanion(
+      id: Value(id),
+      threadId: Value(threadId),
+      createdAt: Value(createdAt),
+      json: Value(json),
+    );
+  }
+
+  factory AgentMessageRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AgentMessageRow(
+      id: serializer.fromJson<String>(json['id']),
+      threadId: serializer.fromJson<String>(json['threadId']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      json: serializer.fromJson<String>(json['json']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'threadId': serializer.toJson<String>(threadId),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'json': serializer.toJson<String>(json),
+    };
+  }
+
+  AgentMessageRow copyWith({String? id, String? threadId, DateTime? createdAt, String? json}) =>
+      AgentMessageRow(
+        id: id ?? this.id,
+        threadId: threadId ?? this.threadId,
+        createdAt: createdAt ?? this.createdAt,
+        json: json ?? this.json,
+      );
+  AgentMessageRow copyWithCompanion(AgentMessagesCompanion data) {
+    return AgentMessageRow(
+      id: data.id.present ? data.id.value : this.id,
+      threadId: data.threadId.present ? data.threadId.value : this.threadId,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      json: data.json.present ? data.json.value : this.json,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgentMessageRow(')
+          ..write('id: $id, ')
+          ..write('threadId: $threadId, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('json: $json')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, threadId, createdAt, json);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AgentMessageRow &&
+          other.id == this.id &&
+          other.threadId == this.threadId &&
+          other.createdAt == this.createdAt &&
+          other.json == this.json);
+}
+
+class AgentMessagesCompanion extends UpdateCompanion<AgentMessageRow> {
+  final Value<String> id;
+  final Value<String> threadId;
+  final Value<DateTime> createdAt;
+  final Value<String> json;
+  final Value<int> rowid;
+  const AgentMessagesCompanion({
+    this.id = const Value.absent(),
+    this.threadId = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.json = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AgentMessagesCompanion.insert({
+    required String id,
+    required String threadId,
+    required DateTime createdAt,
+    required String json,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       threadId = Value(threadId),
+       createdAt = Value(createdAt),
+       json = Value(json);
+  static Insertable<AgentMessageRow> custom({
+    Expression<String>? id,
+    Expression<String>? threadId,
+    Expression<DateTime>? createdAt,
+    Expression<String>? json,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (threadId != null) 'thread_id': threadId,
+      if (createdAt != null) 'created_at': createdAt,
+      if (json != null) 'json': json,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AgentMessagesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? threadId,
+    Value<DateTime>? createdAt,
+    Value<String>? json,
+    Value<int>? rowid,
+  }) {
+    return AgentMessagesCompanion(
+      id: id ?? this.id,
+      threadId: threadId ?? this.threadId,
+      createdAt: createdAt ?? this.createdAt,
+      json: json ?? this.json,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (threadId.present) {
+      map['thread_id'] = Variable<String>(threadId.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (json.present) {
+      map['json'] = Variable<String>(json.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgentMessagesCompanion(')
+          ..write('id: $id, ')
+          ..write('threadId: $threadId, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('json: $json, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $TokenLedgerTable extends TokenLedger with TableInfo<$TokenLedgerTable, TokenLedgerRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TokenLedgerTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _runIdMeta = const VerificationMeta('runId');
+  @override
+  late final GeneratedColumn<String> runId = GeneratedColumn<String>(
+    'run_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta('projectId');
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+    'project_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _dayMeta = const VerificationMeta('day');
+  @override
+  late final GeneratedColumn<String> day = GeneratedColumn<String>(
+    'day',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _weightedMeta = const VerificationMeta('weighted');
+  @override
+  late final GeneratedColumn<int> weighted = GeneratedColumn<int>(
+    'weighted',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [runId, projectId, day, weighted];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'token_ledger';
+  @override
+  VerificationContext validateIntegrity(Insertable<TokenLedgerRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('run_id')) {
+      context.handle(_runIdMeta, runId.isAcceptableOrUnknown(data['run_id']!, _runIdMeta));
+    } else if (isInserting) {
+      context.missing(_runIdMeta);
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(_projectIdMeta, projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta));
+    } else if (isInserting) {
+      context.missing(_projectIdMeta);
+    }
+    if (data.containsKey('day')) {
+      context.handle(_dayMeta, day.isAcceptableOrUnknown(data['day']!, _dayMeta));
+    } else if (isInserting) {
+      context.missing(_dayMeta);
+    }
+    if (data.containsKey('weighted')) {
+      context.handle(_weightedMeta, weighted.isAcceptableOrUnknown(data['weighted']!, _weightedMeta));
+    } else if (isInserting) {
+      context.missing(_weightedMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {runId, day};
+  @override
+  TokenLedgerRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TokenLedgerRow(
+      runId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}run_id'])!,
+      projectId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}project_id'],
+      )!,
+      day: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}day'])!,
+      weighted: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}weighted'])!,
+    );
+  }
+
+  @override
+  $TokenLedgerTable createAlias(String alias) {
+    return $TokenLedgerTable(attachedDatabase, alias);
+  }
+}
+
+class TokenLedgerRow extends DataClass implements Insertable<TokenLedgerRow> {
+  final String runId;
+  final String projectId;
+
+  /// Local date, `yyyy-mm-dd`.
+  final String day;
+  final int weighted;
+  const TokenLedgerRow({
+    required this.runId,
+    required this.projectId,
+    required this.day,
+    required this.weighted,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['run_id'] = Variable<String>(runId);
+    map['project_id'] = Variable<String>(projectId);
+    map['day'] = Variable<String>(day);
+    map['weighted'] = Variable<int>(weighted);
+    return map;
+  }
+
+  TokenLedgerCompanion toCompanion(bool nullToAbsent) {
+    return TokenLedgerCompanion(
+      runId: Value(runId),
+      projectId: Value(projectId),
+      day: Value(day),
+      weighted: Value(weighted),
+    );
+  }
+
+  factory TokenLedgerRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TokenLedgerRow(
+      runId: serializer.fromJson<String>(json['runId']),
+      projectId: serializer.fromJson<String>(json['projectId']),
+      day: serializer.fromJson<String>(json['day']),
+      weighted: serializer.fromJson<int>(json['weighted']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'runId': serializer.toJson<String>(runId),
+      'projectId': serializer.toJson<String>(projectId),
+      'day': serializer.toJson<String>(day),
+      'weighted': serializer.toJson<int>(weighted),
+    };
+  }
+
+  TokenLedgerRow copyWith({String? runId, String? projectId, String? day, int? weighted}) => TokenLedgerRow(
+    runId: runId ?? this.runId,
+    projectId: projectId ?? this.projectId,
+    day: day ?? this.day,
+    weighted: weighted ?? this.weighted,
+  );
+  TokenLedgerRow copyWithCompanion(TokenLedgerCompanion data) {
+    return TokenLedgerRow(
+      runId: data.runId.present ? data.runId.value : this.runId,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      day: data.day.present ? data.day.value : this.day,
+      weighted: data.weighted.present ? data.weighted.value : this.weighted,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TokenLedgerRow(')
+          ..write('runId: $runId, ')
+          ..write('projectId: $projectId, ')
+          ..write('day: $day, ')
+          ..write('weighted: $weighted')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(runId, projectId, day, weighted);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TokenLedgerRow &&
+          other.runId == this.runId &&
+          other.projectId == this.projectId &&
+          other.day == this.day &&
+          other.weighted == this.weighted);
+}
+
+class TokenLedgerCompanion extends UpdateCompanion<TokenLedgerRow> {
+  final Value<String> runId;
+  final Value<String> projectId;
+  final Value<String> day;
+  final Value<int> weighted;
+  final Value<int> rowid;
+  const TokenLedgerCompanion({
+    this.runId = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.day = const Value.absent(),
+    this.weighted = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  TokenLedgerCompanion.insert({
+    required String runId,
+    required String projectId,
+    required String day,
+    required int weighted,
+    this.rowid = const Value.absent(),
+  }) : runId = Value(runId),
+       projectId = Value(projectId),
+       day = Value(day),
+       weighted = Value(weighted);
+  static Insertable<TokenLedgerRow> custom({
+    Expression<String>? runId,
+    Expression<String>? projectId,
+    Expression<String>? day,
+    Expression<int>? weighted,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (runId != null) 'run_id': runId,
+      if (projectId != null) 'project_id': projectId,
+      if (day != null) 'day': day,
+      if (weighted != null) 'weighted': weighted,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  TokenLedgerCompanion copyWith({
+    Value<String>? runId,
+    Value<String>? projectId,
+    Value<String>? day,
+    Value<int>? weighted,
+    Value<int>? rowid,
+  }) {
+    return TokenLedgerCompanion(
+      runId: runId ?? this.runId,
+      projectId: projectId ?? this.projectId,
+      day: day ?? this.day,
+      weighted: weighted ?? this.weighted,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (runId.present) {
+      map['run_id'] = Variable<String>(runId.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
+    if (day.present) {
+      map['day'] = Variable<String>(day.value);
+    }
+    if (weighted.present) {
+      map['weighted'] = Variable<int>(weighted.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TokenLedgerCompanion(')
+          ..write('runId: $runId, ')
+          ..write('projectId: $projectId, ')
+          ..write('day: $day, ')
+          ..write('weighted: $weighted, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $LessonsTable extends Lessons with TableInfo<$LessonsTable, LessonRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $LessonsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta('projectId');
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+    'project_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _roleIdMeta = const VerificationMeta('roleId');
+  @override
+  late final GeneratedColumn<String> roleId = GeneratedColumn<String>(
+    'role_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _ruleKeyMeta = const VerificationMeta('ruleKey');
+  @override
+  late final GeneratedColumn<String> ruleKey = GeneratedColumn<String>(
+    'rule_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _jsonMeta = const VerificationMeta('json');
+  @override
+  late final GeneratedColumn<String> json = GeneratedColumn<String>(
+    'json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, projectId, roleId, status, ruleKey, json];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'lessons';
+  @override
+  VerificationContext validateIntegrity(Insertable<LessonRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(_projectIdMeta, projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta));
+    }
+    if (data.containsKey('role_id')) {
+      context.handle(_roleIdMeta, roleId.isAcceptableOrUnknown(data['role_id']!, _roleIdMeta));
+    }
+    if (data.containsKey('status')) {
+      context.handle(_statusMeta, status.isAcceptableOrUnknown(data['status']!, _statusMeta));
+    } else if (isInserting) {
+      context.missing(_statusMeta);
+    }
+    if (data.containsKey('rule_key')) {
+      context.handle(_ruleKeyMeta, ruleKey.isAcceptableOrUnknown(data['rule_key']!, _ruleKeyMeta));
+    } else if (isInserting) {
+      context.missing(_ruleKeyMeta);
+    }
+    if (data.containsKey('json')) {
+      context.handle(_jsonMeta, json.isAcceptableOrUnknown(data['json']!, _jsonMeta));
+    } else if (isInserting) {
+      context.missing(_jsonMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  LessonRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return LessonRow(
+      id: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      projectId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}project_id']),
+      roleId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}role_id']),
+      status: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}status'])!,
+      ruleKey: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}rule_key'])!,
+      json: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}json'])!,
+    );
+  }
+
+  @override
+  $LessonsTable createAlias(String alias) {
+    return $LessonsTable(attachedDatabase, alias);
+  }
+}
+
+class LessonRow extends DataClass implements Insertable<LessonRow> {
+  final String id;
+  final String? projectId;
+  final String? roleId;
+
+  /// A `LessonStatus.name`.
+  final String status;
+
+  /// Lower-cased rule, to count a repeat as a hit.
+  final String ruleKey;
+  final String json;
+  const LessonRow({
+    required this.id,
+    this.projectId,
+    this.roleId,
+    required this.status,
+    required this.ruleKey,
+    required this.json,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    if (!nullToAbsent || projectId != null) {
+      map['project_id'] = Variable<String>(projectId);
+    }
+    if (!nullToAbsent || roleId != null) {
+      map['role_id'] = Variable<String>(roleId);
+    }
+    map['status'] = Variable<String>(status);
+    map['rule_key'] = Variable<String>(ruleKey);
+    map['json'] = Variable<String>(json);
+    return map;
+  }
+
+  LessonsCompanion toCompanion(bool nullToAbsent) {
+    return LessonsCompanion(
+      id: Value(id),
+      projectId: projectId == null && nullToAbsent ? const Value.absent() : Value(projectId),
+      roleId: roleId == null && nullToAbsent ? const Value.absent() : Value(roleId),
+      status: Value(status),
+      ruleKey: Value(ruleKey),
+      json: Value(json),
+    );
+  }
+
+  factory LessonRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return LessonRow(
+      id: serializer.fromJson<String>(json['id']),
+      projectId: serializer.fromJson<String?>(json['projectId']),
+      roleId: serializer.fromJson<String?>(json['roleId']),
+      status: serializer.fromJson<String>(json['status']),
+      ruleKey: serializer.fromJson<String>(json['ruleKey']),
+      json: serializer.fromJson<String>(json['json']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'projectId': serializer.toJson<String?>(projectId),
+      'roleId': serializer.toJson<String?>(roleId),
+      'status': serializer.toJson<String>(status),
+      'ruleKey': serializer.toJson<String>(ruleKey),
+      'json': serializer.toJson<String>(json),
+    };
+  }
+
+  LessonRow copyWith({
+    String? id,
+    Value<String?> projectId = const Value.absent(),
+    Value<String?> roleId = const Value.absent(),
+    String? status,
+    String? ruleKey,
+    String? json,
+  }) => LessonRow(
+    id: id ?? this.id,
+    projectId: projectId.present ? projectId.value : this.projectId,
+    roleId: roleId.present ? roleId.value : this.roleId,
+    status: status ?? this.status,
+    ruleKey: ruleKey ?? this.ruleKey,
+    json: json ?? this.json,
+  );
+  LessonRow copyWithCompanion(LessonsCompanion data) {
+    return LessonRow(
+      id: data.id.present ? data.id.value : this.id,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      roleId: data.roleId.present ? data.roleId.value : this.roleId,
+      status: data.status.present ? data.status.value : this.status,
+      ruleKey: data.ruleKey.present ? data.ruleKey.value : this.ruleKey,
+      json: data.json.present ? data.json.value : this.json,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LessonRow(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('roleId: $roleId, ')
+          ..write('status: $status, ')
+          ..write('ruleKey: $ruleKey, ')
+          ..write('json: $json')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, projectId, roleId, status, ruleKey, json);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is LessonRow &&
+          other.id == this.id &&
+          other.projectId == this.projectId &&
+          other.roleId == this.roleId &&
+          other.status == this.status &&
+          other.ruleKey == this.ruleKey &&
+          other.json == this.json);
+}
+
+class LessonsCompanion extends UpdateCompanion<LessonRow> {
+  final Value<String> id;
+  final Value<String?> projectId;
+  final Value<String?> roleId;
+  final Value<String> status;
+  final Value<String> ruleKey;
+  final Value<String> json;
+  final Value<int> rowid;
+  const LessonsCompanion({
+    this.id = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.roleId = const Value.absent(),
+    this.status = const Value.absent(),
+    this.ruleKey = const Value.absent(),
+    this.json = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  LessonsCompanion.insert({
+    required String id,
+    this.projectId = const Value.absent(),
+    this.roleId = const Value.absent(),
+    required String status,
+    required String ruleKey,
+    required String json,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       status = Value(status),
+       ruleKey = Value(ruleKey),
+       json = Value(json);
+  static Insertable<LessonRow> custom({
+    Expression<String>? id,
+    Expression<String>? projectId,
+    Expression<String>? roleId,
+    Expression<String>? status,
+    Expression<String>? ruleKey,
+    Expression<String>? json,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (projectId != null) 'project_id': projectId,
+      if (roleId != null) 'role_id': roleId,
+      if (status != null) 'status': status,
+      if (ruleKey != null) 'rule_key': ruleKey,
+      if (json != null) 'json': json,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  LessonsCompanion copyWith({
+    Value<String>? id,
+    Value<String?>? projectId,
+    Value<String?>? roleId,
+    Value<String>? status,
+    Value<String>? ruleKey,
+    Value<String>? json,
+    Value<int>? rowid,
+  }) {
+    return LessonsCompanion(
+      id: id ?? this.id,
+      projectId: projectId ?? this.projectId,
+      roleId: roleId ?? this.roleId,
+      status: status ?? this.status,
+      ruleKey: ruleKey ?? this.ruleKey,
+      json: json ?? this.json,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
+    if (roleId.present) {
+      map['role_id'] = Variable<String>(roleId.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (ruleKey.present) {
+      map['rule_key'] = Variable<String>(ruleKey.value);
+    }
+    if (json.present) {
+      map['json'] = Variable<String>(json.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LessonsCompanion(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('roleId: $roleId, ')
+          ..write('status: $status, ')
+          ..write('ruleKey: $ruleKey, ')
+          ..write('json: $json, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -5343,9 +7361,31 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $RunnerHostsTable runnerHosts = $RunnerHostsTable(this);
   late final $ProjectHostPinsTable projectHostPins = $ProjectHostPinsTable(this);
   late final $LocalDeployRunsTable localDeployRuns = $LocalDeployRunsTable(this);
+  late final $AgentRunsTable agentRuns = $AgentRunsTable(this);
+  late final $AgentRunEventsTable agentRunEvents = $AgentRunEventsTable(this);
+  late final $AgentThreadsTable agentThreads = $AgentThreadsTable(this);
+  late final $AgentMessagesTable agentMessages = $AgentMessagesTable(this);
+  late final $TokenLedgerTable tokenLedger = $TokenLedgerTable(this);
+  late final $LessonsTable lessons = $LessonsTable(this);
   late final Index localDeployRunsProjectStarted = Index(
     'local_deploy_runs_project_started',
     'CREATE INDEX local_deploy_runs_project_started ON local_deploy_runs (project_id, started_at)',
+  );
+  late final Index agentRunsProjectStatus = Index(
+    'agent_runs_project_status',
+    'CREATE INDEX agent_runs_project_status ON agent_runs (project_id, status)',
+  );
+  late final Index agentRunEventsRun = Index(
+    'agent_run_events_run',
+    'CREATE INDEX agent_run_events_run ON agent_run_events (run_id, id)',
+  );
+  late final Index agentMessagesThread = Index(
+    'agent_messages_thread',
+    'CREATE INDEX agent_messages_thread ON agent_messages (thread_id, created_at)',
+  );
+  late final Index tokenLedgerProjectDay = Index(
+    'token_ledger_project_day',
+    'CREATE INDEX token_ledger_project_day ON token_ledger (project_id, day)',
   );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
@@ -5365,7 +7405,17 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     runnerHosts,
     projectHostPins,
     localDeployRuns,
+    agentRuns,
+    agentRunEvents,
+    agentThreads,
+    agentMessages,
+    tokenLedger,
+    lessons,
     localDeployRunsProjectStarted,
+    agentRunsProjectStatus,
+    agentRunEventsRun,
+    agentMessagesThread,
+    tokenLedgerProjectDay,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -5376,6 +7426,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     WritePropagation(
       on: TableUpdateQuery.onTableName('runner_hosts', limitUpdateKind: UpdateKind.delete),
       result: [TableUpdate('project_host_pins', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName('agent_threads', limitUpdateKind: UpdateKind.delete),
+      result: [TableUpdate('agent_messages', kind: UpdateKind.delete)],
     ),
   ]);
 }
@@ -8317,6 +10371,1225 @@ typedef $$LocalDeployRunsTableProcessedTableManager =
       LocalDeployRunRow,
       PrefetchHooks Function()
     >;
+typedef $$AgentRunsTableCreateCompanionBuilder = AgentRunsCompanion Function({
+  required String id,
+  required String projectId,
+  required String status,
+  required DateTime updatedAt,
+  required String json,
+  Value<int> rowid,
+});
+typedef $$AgentRunsTableUpdateCompanionBuilder = AgentRunsCompanion Function({
+  Value<String> id,
+  Value<String> projectId,
+  Value<String> status,
+  Value<DateTime> updatedAt,
+  Value<String> json,
+  Value<int> rowid,
+});
+
+class $$AgentRunsTableFilterComposer extends Composer<_$AppDatabase, $AgentRunsTable> {
+  $$AgentRunsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get json =>
+      $composableBuilder(column: $table.json, builder: (column) => ColumnFilters(column));
+}
+
+class $$AgentRunsTableOrderingComposer extends Composer<_$AppDatabase, $AgentRunsTable> {
+  $$AgentRunsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get json =>
+      $composableBuilder(column: $table.json, builder: (column) => ColumnOrderings(column));
+}
+
+class $$AgentRunsTableAnnotationComposer extends Composer<_$AppDatabase, $AgentRunsTable> {
+  $$AgentRunsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id => $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get json => $composableBuilder(column: $table.json, builder: (column) => column);
+}
+
+class $$AgentRunsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $AgentRunsTable,
+          AgentRunRow,
+          $$AgentRunsTableFilterComposer,
+          $$AgentRunsTableOrderingComposer,
+          $$AgentRunsTableAnnotationComposer,
+          $$AgentRunsTableCreateCompanionBuilder,
+          $$AgentRunsTableUpdateCompanionBuilder,
+          (AgentRunRow, BaseReferences<_$AppDatabase, $AgentRunsTable, AgentRunRow>),
+          AgentRunRow,
+          PrefetchHooks Function()
+        > {
+  $$AgentRunsTableTableManager(_$AppDatabase db, $AgentRunsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$AgentRunsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$AgentRunsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$AgentRunsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> projectId = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<String> json = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AgentRunsCompanion(
+                id: id,
+                projectId: projectId,
+                status: status,
+                updatedAt: updatedAt,
+                json: json,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String projectId,
+                required String status,
+                required DateTime updatedAt,
+                required String json,
+                Value<int> rowid = const Value.absent(),
+              }) => AgentRunsCompanion.insert(
+                id: id,
+                projectId: projectId,
+                status: status,
+                updatedAt: updatedAt,
+                json: json,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$AgentRunsTable, AgentRunRow>(table),
+                  BaseReferences<_$AppDatabase, $AgentRunsTable, AgentRunRow>(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AgentRunsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $AgentRunsTable,
+      AgentRunRow,
+      $$AgentRunsTableFilterComposer,
+      $$AgentRunsTableOrderingComposer,
+      $$AgentRunsTableAnnotationComposer,
+      $$AgentRunsTableCreateCompanionBuilder,
+      $$AgentRunsTableUpdateCompanionBuilder,
+      (AgentRunRow, BaseReferences<_$AppDatabase, $AgentRunsTable, AgentRunRow>),
+      AgentRunRow,
+      PrefetchHooks Function()
+    >;
+typedef $$AgentRunEventsTableCreateCompanionBuilder = AgentRunEventsCompanion Function({
+  Value<int> id,
+  required String runId,
+  required String kind,
+  required String body,
+  required DateTime at,
+});
+typedef $$AgentRunEventsTableUpdateCompanionBuilder = AgentRunEventsCompanion Function({
+  Value<int> id,
+  Value<String> runId,
+  Value<String> kind,
+  Value<String> body,
+  Value<DateTime> at,
+});
+
+class $$AgentRunEventsTableFilterComposer extends Composer<_$AppDatabase, $AgentRunEventsTable> {
+  $$AgentRunEventsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get runId =>
+      $composableBuilder(column: $table.runId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get at =>
+      $composableBuilder(column: $table.at, builder: (column) => ColumnFilters(column));
+}
+
+class $$AgentRunEventsTableOrderingComposer extends Composer<_$AppDatabase, $AgentRunEventsTable> {
+  $$AgentRunEventsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get runId =>
+      $composableBuilder(column: $table.runId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get at =>
+      $composableBuilder(column: $table.at, builder: (column) => ColumnOrderings(column));
+}
+
+class $$AgentRunEventsTableAnnotationComposer extends Composer<_$AppDatabase, $AgentRunEventsTable> {
+  $$AgentRunEventsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id => $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get runId => $composableBuilder(column: $table.runId, builder: (column) => column);
+
+  GeneratedColumn<String> get kind => $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get body => $composableBuilder(column: $table.body, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get at => $composableBuilder(column: $table.at, builder: (column) => column);
+}
+
+class $$AgentRunEventsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $AgentRunEventsTable,
+          AgentRunEventRow,
+          $$AgentRunEventsTableFilterComposer,
+          $$AgentRunEventsTableOrderingComposer,
+          $$AgentRunEventsTableAnnotationComposer,
+          $$AgentRunEventsTableCreateCompanionBuilder,
+          $$AgentRunEventsTableUpdateCompanionBuilder,
+          (AgentRunEventRow, BaseReferences<_$AppDatabase, $AgentRunEventsTable, AgentRunEventRow>),
+          AgentRunEventRow,
+          PrefetchHooks Function()
+        > {
+  $$AgentRunEventsTableTableManager(_$AppDatabase db, $AgentRunEventsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$AgentRunEventsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$AgentRunEventsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$AgentRunEventsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            Value<String> runId = const Value.absent(),
+            Value<String> kind = const Value.absent(),
+            Value<String> body = const Value.absent(),
+            Value<DateTime> at = const Value.absent(),
+          }) => AgentRunEventsCompanion(id: id, runId: runId, kind: kind, body: body, at: at),
+          createCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            required String runId,
+            required String kind,
+            required String body,
+            required DateTime at,
+          }) => AgentRunEventsCompanion.insert(id: id, runId: runId, kind: kind, body: body, at: at),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$AgentRunEventsTable, AgentRunEventRow>(table),
+                  BaseReferences<_$AppDatabase, $AgentRunEventsTable, AgentRunEventRow>(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AgentRunEventsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $AgentRunEventsTable,
+      AgentRunEventRow,
+      $$AgentRunEventsTableFilterComposer,
+      $$AgentRunEventsTableOrderingComposer,
+      $$AgentRunEventsTableAnnotationComposer,
+      $$AgentRunEventsTableCreateCompanionBuilder,
+      $$AgentRunEventsTableUpdateCompanionBuilder,
+      (AgentRunEventRow, BaseReferences<_$AppDatabase, $AgentRunEventsTable, AgentRunEventRow>),
+      AgentRunEventRow,
+      PrefetchHooks Function()
+    >;
+typedef $$AgentThreadsTableCreateCompanionBuilder = AgentThreadsCompanion Function({
+  required String id,
+  required String projectId,
+  required String kind,
+  required String title,
+  Value<String?> runId,
+  Value<int?> issueNumber,
+  Value<String> participantsJson,
+  Value<bool> needsYou,
+  required DateTime updatedAt,
+  Value<int> rowid,
+});
+typedef $$AgentThreadsTableUpdateCompanionBuilder = AgentThreadsCompanion Function({
+  Value<String> id,
+  Value<String> projectId,
+  Value<String> kind,
+  Value<String> title,
+  Value<String?> runId,
+  Value<int?> issueNumber,
+  Value<String> participantsJson,
+  Value<bool> needsYou,
+  Value<DateTime> updatedAt,
+  Value<int> rowid,
+});
+
+final class $$AgentThreadsTableReferences
+    extends BaseReferences<_$AppDatabase, $AgentThreadsTable, AgentThreadRow> {
+  $$AgentThreadsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MultiTypedResultKey<$AgentMessagesTable, List<AgentMessageRow>> _agentMessagesRefsTable(
+    _$AppDatabase db,
+  ) => MultiTypedResultKey.fromTable(
+    db.agentMessages,
+    aliasName: 'agent_threads__id__agent_messages__thread_id',
+  );
+
+  $$AgentMessagesTableProcessedTableManager get agentMessagesRefs {
+    final manager = $$AgentMessagesTableTableManager(
+      $_db,
+      $_db.agentMessages,
+    ).filter((f) => f.threadId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_agentMessagesRefsTable($_db));
+    return ProcessedTableManager(manager.$state.copyWith(prefetchedData: cache));
+  }
+}
+
+class $$AgentThreadsTableFilterComposer extends Composer<_$AppDatabase, $AgentThreadsTable> {
+  $$AgentThreadsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get runId =>
+      $composableBuilder(column: $table.runId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get issueNumber =>
+      $composableBuilder(column: $table.issueNumber, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get participantsJson =>
+      $composableBuilder(column: $table.participantsJson, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get needsYou =>
+      $composableBuilder(column: $table.needsYou, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => ColumnFilters(column));
+
+  Expression<bool> agentMessagesRefs(Expression<bool> Function($$AgentMessagesTableFilterComposer f) f) {
+    final $$AgentMessagesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.agentMessages,
+      getReferencedColumn: (t) => t.threadId,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$AgentMessagesTableFilterComposer(
+            $db: $db,
+            $table: $db.agentMessages,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$AgentThreadsTableOrderingComposer extends Composer<_$AppDatabase, $AgentThreadsTable> {
+  $$AgentThreadsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get runId =>
+      $composableBuilder(column: $table.runId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get issueNumber =>
+      $composableBuilder(column: $table.issueNumber, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get participantsJson =>
+      $composableBuilder(column: $table.participantsJson, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get needsYou =>
+      $composableBuilder(column: $table.needsYou, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
+}
+
+class $$AgentThreadsTableAnnotationComposer extends Composer<_$AppDatabase, $AgentThreadsTable> {
+  $$AgentThreadsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id => $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<String> get kind => $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get title => $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get runId => $composableBuilder(column: $table.runId, builder: (column) => column);
+
+  GeneratedColumn<int> get issueNumber =>
+      $composableBuilder(column: $table.issueNumber, builder: (column) => column);
+
+  GeneratedColumn<String> get participantsJson =>
+      $composableBuilder(column: $table.participantsJson, builder: (column) => column);
+
+  GeneratedColumn<bool> get needsYou =>
+      $composableBuilder(column: $table.needsYou, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  Expression<T> agentMessagesRefs<T extends Object>(
+    Expression<T> Function($$AgentMessagesTableAnnotationComposer a) f,
+  ) {
+    final $$AgentMessagesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.agentMessages,
+      getReferencedColumn: (t) => t.threadId,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$AgentMessagesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.agentMessages,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$AgentThreadsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $AgentThreadsTable,
+          AgentThreadRow,
+          $$AgentThreadsTableFilterComposer,
+          $$AgentThreadsTableOrderingComposer,
+          $$AgentThreadsTableAnnotationComposer,
+          $$AgentThreadsTableCreateCompanionBuilder,
+          $$AgentThreadsTableUpdateCompanionBuilder,
+          (AgentThreadRow, $$AgentThreadsTableReferences),
+          AgentThreadRow,
+          PrefetchHooks Function({bool agentMessagesRefs})
+        > {
+  $$AgentThreadsTableTableManager(_$AppDatabase db, $AgentThreadsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$AgentThreadsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$AgentThreadsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$AgentThreadsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> projectId = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String?> runId = const Value.absent(),
+                Value<int?> issueNumber = const Value.absent(),
+                Value<String> participantsJson = const Value.absent(),
+                Value<bool> needsYou = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AgentThreadsCompanion(
+                id: id,
+                projectId: projectId,
+                kind: kind,
+                title: title,
+                runId: runId,
+                issueNumber: issueNumber,
+                participantsJson: participantsJson,
+                needsYou: needsYou,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String projectId,
+                required String kind,
+                required String title,
+                Value<String?> runId = const Value.absent(),
+                Value<int?> issueNumber = const Value.absent(),
+                Value<String> participantsJson = const Value.absent(),
+                Value<bool> needsYou = const Value.absent(),
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => AgentThreadsCompanion.insert(
+                id: id,
+                projectId: projectId,
+                kind: kind,
+                title: title,
+                runId: runId,
+                issueNumber: issueNumber,
+                participantsJson: participantsJson,
+                needsYou: needsYou,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$AgentThreadsTable, AgentThreadRow>(table),
+                  $$AgentThreadsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({agentMessagesRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [if (agentMessagesRefs) db.agentMessages],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (agentMessagesRefs)
+                    await $_getPrefetchedDataByColumns<
+                      AgentThreadRow,
+                      $AgentThreadsTable,
+                      AgentMessageRow,
+                      $AgentMessagesTable
+                    >(
+                      currentTable: table,
+                      referencedTable: $$AgentThreadsTableReferences._agentMessagesRefsTable(db),
+                      managerFromTypedResult: (p0) =>
+                          $$AgentThreadsTableReferences(db, table, p0).agentMessagesRefs,
+                      currentColumn: 'id',
+                      referencedColumn: 'thread_id',
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$AgentThreadsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $AgentThreadsTable,
+      AgentThreadRow,
+      $$AgentThreadsTableFilterComposer,
+      $$AgentThreadsTableOrderingComposer,
+      $$AgentThreadsTableAnnotationComposer,
+      $$AgentThreadsTableCreateCompanionBuilder,
+      $$AgentThreadsTableUpdateCompanionBuilder,
+      (AgentThreadRow, $$AgentThreadsTableReferences),
+      AgentThreadRow,
+      PrefetchHooks Function({bool agentMessagesRefs})
+    >;
+typedef $$AgentMessagesTableCreateCompanionBuilder = AgentMessagesCompanion Function({
+  required String id,
+  required String threadId,
+  required DateTime createdAt,
+  required String json,
+  Value<int> rowid,
+});
+typedef $$AgentMessagesTableUpdateCompanionBuilder = AgentMessagesCompanion Function({
+  Value<String> id,
+  Value<String> threadId,
+  Value<DateTime> createdAt,
+  Value<String> json,
+  Value<int> rowid,
+});
+
+final class $$AgentMessagesTableReferences
+    extends BaseReferences<_$AppDatabase, $AgentMessagesTable, AgentMessageRow> {
+  $$AgentMessagesTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $AgentThreadsTable _threadIdTable(_$AppDatabase db) =>
+      db.agentThreads.createAlias('agent_messages__thread_id__agent_threads__id');
+
+  $$AgentThreadsTableProcessedTableManager get threadId {
+    final $_column = $_itemColumn<String>('thread_id')!;
+
+    final manager = $$AgentThreadsTableTableManager(
+      $_db,
+      $_db.agentThreads,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_threadIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(manager.$state.copyWith(prefetchedData: [item]));
+  }
+}
+
+class $$AgentMessagesTableFilterComposer extends Composer<_$AppDatabase, $AgentMessagesTable> {
+  $$AgentMessagesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get json =>
+      $composableBuilder(column: $table.json, builder: (column) => ColumnFilters(column));
+
+  $$AgentThreadsTableFilterComposer get threadId {
+    final $$AgentThreadsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.threadId,
+      referencedTable: $db.agentThreads,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$AgentThreadsTableFilterComposer(
+            $db: $db,
+            $table: $db.agentThreads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$AgentMessagesTableOrderingComposer extends Composer<_$AppDatabase, $AgentMessagesTable> {
+  $$AgentMessagesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get json =>
+      $composableBuilder(column: $table.json, builder: (column) => ColumnOrderings(column));
+
+  $$AgentThreadsTableOrderingComposer get threadId {
+    final $$AgentThreadsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.threadId,
+      referencedTable: $db.agentThreads,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$AgentThreadsTableOrderingComposer(
+            $db: $db,
+            $table: $db.agentThreads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$AgentMessagesTableAnnotationComposer extends Composer<_$AppDatabase, $AgentMessagesTable> {
+  $$AgentMessagesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id => $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<String> get json => $composableBuilder(column: $table.json, builder: (column) => column);
+
+  $$AgentThreadsTableAnnotationComposer get threadId {
+    final $$AgentThreadsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.threadId,
+      referencedTable: $db.agentThreads,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$AgentThreadsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.agentThreads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$AgentMessagesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $AgentMessagesTable,
+          AgentMessageRow,
+          $$AgentMessagesTableFilterComposer,
+          $$AgentMessagesTableOrderingComposer,
+          $$AgentMessagesTableAnnotationComposer,
+          $$AgentMessagesTableCreateCompanionBuilder,
+          $$AgentMessagesTableUpdateCompanionBuilder,
+          (AgentMessageRow, $$AgentMessagesTableReferences),
+          AgentMessageRow,
+          PrefetchHooks Function({bool threadId})
+        > {
+  $$AgentMessagesTableTableManager(_$AppDatabase db, $AgentMessagesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$AgentMessagesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$AgentMessagesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$AgentMessagesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> threadId = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<String> json = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AgentMessagesCompanion(
+                id: id,
+                threadId: threadId,
+                createdAt: createdAt,
+                json: json,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String threadId,
+                required DateTime createdAt,
+                required String json,
+                Value<int> rowid = const Value.absent(),
+              }) => AgentMessagesCompanion.insert(
+                id: id,
+                threadId: threadId,
+                createdAt: createdAt,
+                json: json,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$AgentMessagesTable, AgentMessageRow>(table),
+                  $$AgentMessagesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({threadId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (threadId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.threadId,
+                        referencedTable: $$AgentMessagesTableReferences._threadIdTable(db),
+                        referencedColumn: $$AgentMessagesTableReferences._threadIdTable(db).id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$AgentMessagesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $AgentMessagesTable,
+      AgentMessageRow,
+      $$AgentMessagesTableFilterComposer,
+      $$AgentMessagesTableOrderingComposer,
+      $$AgentMessagesTableAnnotationComposer,
+      $$AgentMessagesTableCreateCompanionBuilder,
+      $$AgentMessagesTableUpdateCompanionBuilder,
+      (AgentMessageRow, $$AgentMessagesTableReferences),
+      AgentMessageRow,
+      PrefetchHooks Function({bool threadId})
+    >;
+typedef $$TokenLedgerTableCreateCompanionBuilder = TokenLedgerCompanion Function({
+  required String runId,
+  required String projectId,
+  required String day,
+  required int weighted,
+  Value<int> rowid,
+});
+typedef $$TokenLedgerTableUpdateCompanionBuilder = TokenLedgerCompanion Function({
+  Value<String> runId,
+  Value<String> projectId,
+  Value<String> day,
+  Value<int> weighted,
+  Value<int> rowid,
+});
+
+class $$TokenLedgerTableFilterComposer extends Composer<_$AppDatabase, $TokenLedgerTable> {
+  $$TokenLedgerTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get runId =>
+      $composableBuilder(column: $table.runId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get day =>
+      $composableBuilder(column: $table.day, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get weighted =>
+      $composableBuilder(column: $table.weighted, builder: (column) => ColumnFilters(column));
+}
+
+class $$TokenLedgerTableOrderingComposer extends Composer<_$AppDatabase, $TokenLedgerTable> {
+  $$TokenLedgerTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get runId =>
+      $composableBuilder(column: $table.runId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get day =>
+      $composableBuilder(column: $table.day, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get weighted =>
+      $composableBuilder(column: $table.weighted, builder: (column) => ColumnOrderings(column));
+}
+
+class $$TokenLedgerTableAnnotationComposer extends Composer<_$AppDatabase, $TokenLedgerTable> {
+  $$TokenLedgerTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get runId => $composableBuilder(column: $table.runId, builder: (column) => column);
+
+  GeneratedColumn<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<String> get day => $composableBuilder(column: $table.day, builder: (column) => column);
+
+  GeneratedColumn<int> get weighted =>
+      $composableBuilder(column: $table.weighted, builder: (column) => column);
+}
+
+class $$TokenLedgerTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $TokenLedgerTable,
+          TokenLedgerRow,
+          $$TokenLedgerTableFilterComposer,
+          $$TokenLedgerTableOrderingComposer,
+          $$TokenLedgerTableAnnotationComposer,
+          $$TokenLedgerTableCreateCompanionBuilder,
+          $$TokenLedgerTableUpdateCompanionBuilder,
+          (TokenLedgerRow, BaseReferences<_$AppDatabase, $TokenLedgerTable, TokenLedgerRow>),
+          TokenLedgerRow,
+          PrefetchHooks Function()
+        > {
+  $$TokenLedgerTableTableManager(_$AppDatabase db, $TokenLedgerTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$TokenLedgerTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$TokenLedgerTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$TokenLedgerTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> runId = const Value.absent(),
+                Value<String> projectId = const Value.absent(),
+                Value<String> day = const Value.absent(),
+                Value<int> weighted = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TokenLedgerCompanion(
+                runId: runId,
+                projectId: projectId,
+                day: day,
+                weighted: weighted,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String runId,
+                required String projectId,
+                required String day,
+                required int weighted,
+                Value<int> rowid = const Value.absent(),
+              }) => TokenLedgerCompanion.insert(
+                runId: runId,
+                projectId: projectId,
+                day: day,
+                weighted: weighted,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$TokenLedgerTable, TokenLedgerRow>(table),
+                  BaseReferences<_$AppDatabase, $TokenLedgerTable, TokenLedgerRow>(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$TokenLedgerTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $TokenLedgerTable,
+      TokenLedgerRow,
+      $$TokenLedgerTableFilterComposer,
+      $$TokenLedgerTableOrderingComposer,
+      $$TokenLedgerTableAnnotationComposer,
+      $$TokenLedgerTableCreateCompanionBuilder,
+      $$TokenLedgerTableUpdateCompanionBuilder,
+      (TokenLedgerRow, BaseReferences<_$AppDatabase, $TokenLedgerTable, TokenLedgerRow>),
+      TokenLedgerRow,
+      PrefetchHooks Function()
+    >;
+typedef $$LessonsTableCreateCompanionBuilder = LessonsCompanion Function({
+  required String id,
+  Value<String?> projectId,
+  Value<String?> roleId,
+  required String status,
+  required String ruleKey,
+  required String json,
+  Value<int> rowid,
+});
+typedef $$LessonsTableUpdateCompanionBuilder = LessonsCompanion Function({
+  Value<String> id,
+  Value<String?> projectId,
+  Value<String?> roleId,
+  Value<String> status,
+  Value<String> ruleKey,
+  Value<String> json,
+  Value<int> rowid,
+});
+
+class $$LessonsTableFilterComposer extends Composer<_$AppDatabase, $LessonsTable> {
+  $$LessonsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get roleId =>
+      $composableBuilder(column: $table.roleId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get ruleKey =>
+      $composableBuilder(column: $table.ruleKey, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get json =>
+      $composableBuilder(column: $table.json, builder: (column) => ColumnFilters(column));
+}
+
+class $$LessonsTableOrderingComposer extends Composer<_$AppDatabase, $LessonsTable> {
+  $$LessonsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get roleId =>
+      $composableBuilder(column: $table.roleId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get ruleKey =>
+      $composableBuilder(column: $table.ruleKey, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get json =>
+      $composableBuilder(column: $table.json, builder: (column) => ColumnOrderings(column));
+}
+
+class $$LessonsTableAnnotationComposer extends Composer<_$AppDatabase, $LessonsTable> {
+  $$LessonsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id => $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<String> get roleId =>
+      $composableBuilder(column: $table.roleId, builder: (column) => column);
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get ruleKey =>
+      $composableBuilder(column: $table.ruleKey, builder: (column) => column);
+
+  GeneratedColumn<String> get json => $composableBuilder(column: $table.json, builder: (column) => column);
+}
+
+class $$LessonsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $LessonsTable,
+          LessonRow,
+          $$LessonsTableFilterComposer,
+          $$LessonsTableOrderingComposer,
+          $$LessonsTableAnnotationComposer,
+          $$LessonsTableCreateCompanionBuilder,
+          $$LessonsTableUpdateCompanionBuilder,
+          (LessonRow, BaseReferences<_$AppDatabase, $LessonsTable, LessonRow>),
+          LessonRow,
+          PrefetchHooks Function()
+        > {
+  $$LessonsTableTableManager(_$AppDatabase db, $LessonsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$LessonsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$LessonsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$LessonsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String?> projectId = const Value.absent(),
+                Value<String?> roleId = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String> ruleKey = const Value.absent(),
+                Value<String> json = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LessonsCompanion(
+                id: id,
+                projectId: projectId,
+                roleId: roleId,
+                status: status,
+                ruleKey: ruleKey,
+                json: json,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<String?> projectId = const Value.absent(),
+                Value<String?> roleId = const Value.absent(),
+                required String status,
+                required String ruleKey,
+                required String json,
+                Value<int> rowid = const Value.absent(),
+              }) => LessonsCompanion.insert(
+                id: id,
+                projectId: projectId,
+                roleId: roleId,
+                status: status,
+                ruleKey: ruleKey,
+                json: json,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$LessonsTable, LessonRow>(table),
+                  BaseReferences<_$AppDatabase, $LessonsTable, LessonRow>(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$LessonsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $LessonsTable,
+      LessonRow,
+      $$LessonsTableFilterComposer,
+      $$LessonsTableOrderingComposer,
+      $$LessonsTableAnnotationComposer,
+      $$LessonsTableCreateCompanionBuilder,
+      $$LessonsTableUpdateCompanionBuilder,
+      (LessonRow, BaseReferences<_$AppDatabase, $LessonsTable, LessonRow>),
+      LessonRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -8341,4 +11614,12 @@ class $AppDatabaseManager {
       $$ProjectHostPinsTableTableManager(_db, _db.projectHostPins);
   $$LocalDeployRunsTableTableManager get localDeployRuns =>
       $$LocalDeployRunsTableTableManager(_db, _db.localDeployRuns);
+  $$AgentRunsTableTableManager get agentRuns => $$AgentRunsTableTableManager(_db, _db.agentRuns);
+  $$AgentRunEventsTableTableManager get agentRunEvents =>
+      $$AgentRunEventsTableTableManager(_db, _db.agentRunEvents);
+  $$AgentThreadsTableTableManager get agentThreads => $$AgentThreadsTableTableManager(_db, _db.agentThreads);
+  $$AgentMessagesTableTableManager get agentMessages =>
+      $$AgentMessagesTableTableManager(_db, _db.agentMessages);
+  $$TokenLedgerTableTableManager get tokenLedger => $$TokenLedgerTableTableManager(_db, _db.tokenLedger);
+  $$LessonsTableTableManager get lessons => $$LessonsTableTableManager(_db, _db.lessons);
 }

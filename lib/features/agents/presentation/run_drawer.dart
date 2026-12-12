@@ -77,6 +77,7 @@ class RunDrawer extends ConsumerWidget {
     final role = roleOrCustom(activeRoleOf(run), roles);
     final plan = run.handoffs[HandoffKind.plan];
     final lessons = ref.watch(runLessonsProvider(run.id)).value ?? const <Lesson>[];
+    final log = ref.watch(agentRunLogProvider(run.id)).value ?? const <RunLogLine>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -133,6 +134,11 @@ class RunDrawer extends ConsumerWidget {
               const SizedBox(height: 18),
               const _Heading('Steps'),
               _Timeline(run: run, roles: roles),
+              if (log.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                const _Heading('Live output'),
+                _LiveLog(lines: log),
+              ],
               if (plan != null) ...[
                 const SizedBox(height: 18),
                 const _Heading('Plan'),
@@ -249,6 +255,69 @@ Future<void> rejectWithReason(BuildContext context, WidgetRef ref, AgentRun run)
   controller.dispose();
   if (reason == null || reason.isEmpty) return;
   await ref.read(agentActionsProvider).reject(run, reason);
+}
+
+/// The newest lines a run streamed: tool calls, text, errors.
+class _LiveLog extends StatelessWidget {
+  const _LiveLog({required this.lines});
+  final List<RunLogLine> lines;
+
+  static const _shown = 12;
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = lines.length > _shown ? lines.sublist(lines.length - _shown) : lines;
+    return Container(
+      key: const Key('runDrawer.log'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.input,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(color: AppColors.borderStrong),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final l in shown)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Icon(
+                      switch (l.kind) {
+                        RunLogKind.tool => Icons.build_outlined,
+                        RunLogKind.error => Icons.error_outline,
+                        RunLogKind.info => Icons.info_outline,
+                        RunLogKind.text => Icons.notes,
+                      },
+                      size: 13,
+                      color: l.kind == RunLogKind.error ? AgentColors.blockedText : AppColors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l.body,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        fontFamily: l.kind == RunLogKind.tool ? AppFonts.mono : null,
+                        color: l.kind == RunLogKind.text ? AppColors.text : AppColors.textMuted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _Heading extends StatelessWidget {

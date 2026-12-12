@@ -544,6 +544,12 @@ abstract interface class AgentRunRepo {
 
   /// Weighted tokens [projectId] used on [day] (local date).
   Future<int> usedOn(String projectId, DateTime day);
+
+  /// Records one line of what a run streamed (the run drawer's live output).
+  Future<void> log(String runId, RunLogKind kind, String body);
+
+  /// What [runId] streamed, oldest first (the newest few hundred lines).
+  Stream<List<RunLogLine>> watchLog(String runId);
 }
 
 /// A git worktree per task, and the repo's checks run in it.

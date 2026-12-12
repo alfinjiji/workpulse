@@ -187,6 +187,19 @@ void main() {
       expect(find.byKey(const Key('runDrawer')), findsOneWidget);
       expect(find.byKey(const Key('runDrawer.approve')), findsOneWidget);
       expect(find.text('Approve plan'), findsWidgets);
+      expect(find.byKey(const Key('runDrawer.log')), findsNothing, reason: 'nothing streamed yet');
+    });
+
+    testWidgets('the run drawer shows what a running agent streams', (tester) async {
+      await pumpAgents(tester);
+      await settle(tester);
+      final strip = find.byKey(const Key('card.agent.nestofar-62'));
+      await tester.ensureVisible(strip);
+      await tester.tap(strip);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('runDrawer.log')), findsOneWidget);
+      expect(find.text('Edit · face_queue.ts'), findsOneWidget);
+      expect(find.text('Reusing the thumbnail queue: same retry and back-off.'), findsOneWidget);
     });
 
     testWidgets('Assign agent adds the agent label and starts a run', (tester) async {

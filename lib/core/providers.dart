@@ -7,6 +7,16 @@ import 'package:workpulse_core/workpulse_core.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import '../features/agents/data/agent_recovery.dart';
+import '../features/agents/data/agent_step_runner.dart';
+import '../features/agents/data/checks_runner.dart';
+import '../features/agents/data/claude_cli_runtime.dart';
+import '../features/agents/data/db_agent_chat_repo.dart';
+import '../features/agents/data/db_agent_run_repo.dart';
+import '../features/agents/data/db_lesson_store.dart';
+import '../features/agents/data/git_workspace.dart';
+import '../features/agents/data/ollama_local_model.dart';
+import '../features/agents/data/resource_governor.dart';
 import '../features/auth/data/github_auth.dart';
 import '../features/board/data/github_board_repo.dart';
 import '../features/deployments/data/db_deploy_secret_binding_store.dart';
@@ -871,29 +881,115 @@ class DismissedUpdate extends Notifier<String?> {
 
 final dismissedUpdateProvider = NotifierProvider<DismissedUpdate, String?>(DismissedUpdate.new);
 
-// --- Agents (beta, #93) --------------------------------------------------------
-// Every agent port is a fake until the real adapters land (#94).
+// --- Agents (beta, #93, #94) ---------------------------------------------------
+// Real adapters: the user's Claude Code CLI, drift tables, git worktrees,
+// Ollama when present. Demo mode (and widget tests) keep the fakes.
 
 /// Agents (beta): off unless turned on in Settings → Updates → Preview features.
 final agentsEnabledProvider = Provider<bool>(
   (ref) => ref.watch(appSettingsProvider.select((s) => s.agentsEnabled)),
 );
 
-final agentRuntimeProvider = Provider<AgentRuntime>(
-  (ref) => FakeAgentRuntime(latency: ref.watch(demoLatencyProvider)),
+/// Low-priority launching (`setsid`, `nice`, `ionice`) where installed.
+final commandWrapperProvider = Provider<CommandWrapper>((_) => CommandWrapper.detect());
+
+/// Coding slots, one heavy job at a time, low-RAM and battery pauses.
+final resourceGovernorProvider = Provider<ResourceGovernor>((ref) {
+  final governor = ResourceGovernor(
+    concurrency: () => ref.read(appSettingsProvider).agentConcurrency,
+    pauseLowRam: () => ref.read(appSettingsProvider).agentPauseLowRam,
+    pauseOnBattery: () => ref.read(appSettingsProvider).agentPauseOnBattery,
+    resources: ref.watch(githubDemoProvider)
+        ? null
+        : ref.watch(systemMonitorProvider).watch(const Duration(seconds: 15)),
+  );
+  ref.onDispose(governor.dispose);
+  return governor;
+});
+
+final agentRuntimeProvider = Provider<AgentRuntime>((ref) {
+  if (ref.watch(githubDemoProvider)) return FakeAgentRuntime(latency: ref.watch(demoLatencyProvider));
+  return ClaudeCliRuntime(wrap: ref.watch(commandWrapperProvider));
+});
+
+/// Ollama when it runs, else the same request to Haiku through Claude Code.
+final localModelProvider = Provider<LocalModel>((ref) {
+  if (ref.watch(githubDemoProvider)) return FakeLocalModel(isAvailable: true);
+  return FallbackLocalModel(
+    local: OllamaLocalModel(
+      model: () => ref.read(appSettingsProvider).agentLocalModel,
+      governor: ref.watch(resourceGovernorProvider),
+    ),
+    runtime: ref.watch(agentRuntimeProvider),
+  );
+});
+
+final lessonStoreProvider = Provider<LessonStore>((ref) {
+  if (ref.watch(githubDemoProvider)) return FakeLessonStore(latency: ref.watch(demoLatencyProvider));
+  return DbLessonStore(ref.watch(databaseProvider));
+});
+
+/// Runs in drift. Created at startup reads, which also recovers runs a
+/// previous session left mid-step (resume, or blocked when the worktree is gone).
+final agentRunRepoProvider = Provider<AgentRunRepo>((ref) {
+  if (ref.watch(githubDemoProvider)) return FakeAgentRunRepo(latency: ref.watch(demoLatencyProvider));
+  final repo = DbAgentRunRepo(ref.watch(databaseProvider));
+  final workspace = ref.watch(agentWorkspaceProvider);
+  unawaited(
+    recoverAgentRuns(
+      runs: repo,
+      engine: const WorkflowEngine(),
+      worktreeExists: (run) =>
+          workspace is! GitAgentWorkspace || workspace.exists(workspace.pathFor(run.repo!, run.branch!)),
+    ),
+  );
+  return repo;
+});
+
+final agentWorkspaceProvider = Provider<AgentWorkspace>((ref) {
+  if (ref.watch(githubDemoProvider)) return FakeAgentWorkspace(latency: ref.watch(demoLatencyProvider));
+  final registry = ref.watch(projectRegistryProvider);
+  final home = Platform.environment['HOME'] ?? '';
+  return GitAgentWorkspace(
+    clonePath: (repo) async {
+      final local = (await registry.watchProjects().first)
+          .where((p) => p.repo?.fullName == repo.fullName)
+          .firstOrNull
+          ?.localPath;
+      if (local == null || local.trim().isEmpty) return null;
+      return local == '~' || local.startsWith('~/') ? home + local.substring(1) : local;
+    },
+    checks: ChecksRunner(
+      governor: ref.watch(resourceGovernorProvider),
+      wrap: ref.watch(commandWrapperProvider),
+    ),
+  );
+});
+
+final agentChatRepoProvider = Provider<AgentChatRepo>((ref) {
+  if (ref.watch(githubDemoProvider)) return FakeAgentChatRepo(latency: ref.watch(demoLatencyProvider));
+  return DbAgentChatRepo(ref.watch(databaseProvider));
+});
+
+/// Runs one workflow step for real (the orchestrator, #95, decides when).
+final agentStepRunnerProvider = Provider<AgentStepRunner>(
+  (ref) => AgentStepRunner(
+    runtime: ref.watch(agentRuntimeProvider),
+    runs: ref.watch(agentRunRepoProvider),
+    workspace: ref.watch(agentWorkspaceProvider),
+    lessons: ref.watch(lessonStoreProvider),
+    governor: ref.watch(resourceGovernorProvider),
+    settingsFor: (id) => ref.read(appSettingsProvider).agentSettingsFor(id),
+    modelFor: (roleId) =>
+        ref.read(appSettingsProvider).agentModels[roleId] ??
+        roleById(roleId)?.defaultModel ??
+        ModelTier.sonnet,
+  ),
 );
-final localModelProvider = Provider<LocalModel>((ref) => FakeLocalModel(isAvailable: true));
-final lessonStoreProvider = Provider<LessonStore>(
-  (ref) => FakeLessonStore(latency: ref.watch(demoLatencyProvider)),
-);
-final agentRunRepoProvider = Provider<AgentRunRepo>(
-  (ref) => FakeAgentRunRepo(latency: ref.watch(demoLatencyProvider)),
-);
-final agentWorkspaceProvider = Provider<AgentWorkspace>(
-  (ref) => FakeAgentWorkspace(latency: ref.watch(demoLatencyProvider)),
-);
-final agentChatRepoProvider = Provider<AgentChatRepo>(
-  (ref) => FakeAgentChatRepo(latency: ref.watch(demoLatencyProvider)),
+
+/// A run's live output (run drawer).
+final agentRunLogProvider = StreamProvider.family<List<RunLogLine>, String>(
+  (ref, runId) => ref.watch(agentRunRepoProvider).watchLog(runId),
 );
 
 /// Runs that are not finished, every project.
