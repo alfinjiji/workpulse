@@ -20,6 +20,8 @@ import 'list_format.dart';
 import 'notes_controller.dart';
 import 'sticky_dialog.dart';
 import 'sticky_view_dialog.dart';
+import 'todo_dialog.dart';
+import 'todos_view.dart';
 
 /// The whole note as Markdown, for the clipboard: the title as a heading,
 /// then the body (without repeating a body that already starts with it).
@@ -69,13 +71,14 @@ Future<void> deleteNoteWithConfirm(BuildContext context, WidgetRef ref, Note not
 /// The Notes screen's tabs; the URL's `?view=` picks one.
 enum NotesTab {
   notes('Notes'),
+  todos('Todos'),
   sticky('Sticky board');
 
   const NotesTab(this.label);
   final String label;
 }
 
-/// Notes (Markdown, autosaved) and the sticky board.
+/// Notes (Markdown, autosaved), todos and the sticky board.
 class NotesPage extends ConsumerStatefulWidget {
   const NotesPage({super.key});
 
@@ -115,6 +118,16 @@ class _NotesPageState extends ConsumerState<NotesPage> {
     setState(() => _selected = note.id);
   }
 
+  /// The filtered project, else the selected one.
+  Future<void> _newTodo() {
+    final selected = ref.read(selectedProjectProvider);
+    final project = _projects.length == 1 ? _projects.first : (selected.isEmpty ? null : selected);
+    return showDialog<void>(
+      context: context,
+      builder: (_) => TodoDialog(projectId: project == 'general' ? null : project),
+    );
+  }
+
   Future<void> _newSticky(int position) => showDialog<bool>(
     context: context,
     builder: (_) => StickyDialog(color: _newColor, position: position),
@@ -125,13 +138,15 @@ class _NotesPageState extends ConsumerState<NotesPage> {
     final projects = ref.watch(projectsProvider).value ?? const <Project>[];
     final notes = ref.watch(notesProvider).value ?? const <Note>[];
     final stickies = ref.watch(stickiesProvider).value ?? const <Sticky>[];
-    final sticky = _tab == NotesTab.sticky;
+    final todos = ref.watch(todosProvider).value ?? const <Todo>[];
     final filterProjects = [...projects, const Project(id: 'general', name: 'General')];
     final counts = {
       for (final p in filterProjects)
-        p.id: sticky
-            ? stickies.where((s) => (s.projectId ?? 'general') == p.id).length
-            : notes.where((n) => (n.projectId ?? 'general') == p.id).length,
+        p.id: switch (_tab) {
+          NotesTab.notes => notes.where((n) => (n.projectId ?? 'general') == p.id).length,
+          NotesTab.todos => todos.where((t) => !t.done && (t.projectId ?? 'general') == p.id).length,
+          NotesTab.sticky => stickies.where((s) => (s.projectId ?? 'general') == p.id).length,
+        },
     };
 
     return Column(
@@ -177,8 +192,16 @@ class _NotesPageState extends ConsumerState<NotesPage> {
                     onAll: () => setState(() => _projects = {}),
                   ),
                   FilledButton(
-                    onPressed: sticky ? () => _newSticky(stickies.length) : _newNote,
-                    child: Text(sticky ? '+ New sticky' : '+ New note'),
+                    onPressed: switch (_tab) {
+                      NotesTab.notes => _newNote,
+                      NotesTab.todos => _newTodo,
+                      NotesTab.sticky => () => _newSticky(stickies.length),
+                    },
+                    child: Text(switch (_tab) {
+                      NotesTab.notes => '+ New note',
+                      NotesTab.todos => '+ New task',
+                      NotesTab.sticky => '+ New sticky',
+                    }),
                   ),
                 ],
               ),
@@ -186,29 +209,34 @@ class _NotesPageState extends ConsumerState<NotesPage> {
           ),
         ),
         Expanded(
-          child: sticky
-              ? _StickyBoard(
-                  stickies: stickies.where((s) => _inFilter(s.projectId)).toList()
-                    ..sort((a, b) => a.position.compareTo(b.position)),
-                  allIds: (stickies.toList()..sort((a, b) => a.position.compareTo(b.position)))
-                      .map((s) => s.id)
-                      .toList(),
-                  newColor: _newColor,
-                  onNewColor: (c) => setState(() => _newColor = c),
-                  onNew: () => _newSticky(stickies.length),
-                  onOpenNote: (id) {
-                    setState(() => _selected = id);
-                    _show(NotesTab.notes);
-                  },
-                )
-              : _NotesView(
-                  notes: sortNotes(notes.where((n) => _inFilter(n.projectId))),
-                  selectedId: _selected,
-                  onSelect: (id) async {
-                    await ref.read(noteAutosaveProvider).flush();
-                    setState(() => _selected = id);
-                  },
-                ),
+          child: switch (_tab) {
+            NotesTab.sticky => _StickyBoard(
+              stickies: stickies.where((s) => _inFilter(s.projectId)).toList()
+                ..sort((a, b) => a.position.compareTo(b.position)),
+              allIds: (stickies.toList()..sort((a, b) => a.position.compareTo(b.position)))
+                  .map((s) => s.id)
+                  .toList(),
+              newColor: _newColor,
+              onNewColor: (c) => setState(() => _newColor = c),
+              onNew: () => _newSticky(stickies.length),
+              onOpenNote: (id) {
+                setState(() => _selected = id);
+                _show(NotesTab.notes);
+              },
+            ),
+            NotesTab.todos => TodosView(
+              todos: todos.where((t) => _inFilter(t.projectId)).toList(),
+              onNew: _newTodo,
+            ),
+            NotesTab.notes => _NotesView(
+              notes: sortNotes(notes.where((n) => _inFilter(n.projectId))),
+              selectedId: _selected,
+              onSelect: (id) async {
+                await ref.read(noteAutosaveProvider).flush();
+                setState(() => _selected = id);
+              },
+            ),
+          },
         ),
       ],
     );
