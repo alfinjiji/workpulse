@@ -106,6 +106,12 @@ class FakeGitHubBoardRepo implements GitHubBoardRepo {
 
   /// When true, writes fail with [NetworkFailure] (to exercise error states).
   bool failWrites = false;
+
+  /// When set, GitHub refuses new issues with this reason.
+  String? refuseCreate;
+
+  /// Labels the fake repos don't have; optional ones are dropped.
+  final missingLabels = <String>{};
   final _boards = <String, ValueStream<Board>>{};
   final _changes = StreamController<BoardChange>.broadcast();
   final _conflicts = StreamController<SyncConflict>.broadcast();
@@ -199,6 +205,7 @@ class FakeGitHubBoardRepo implements GitHubBoardRepo {
     if (task.title.trim().isEmpty) return const Err(UnknownFailure('A title is required'));
     await Future<void>.delayed(latency);
     if (failWrites) return const Err(NetworkFailure());
+    if (refuseCreate case final reason?) return Err(UnknownFailure(reason));
     final number = draft ? null : _nextNumber++;
     final item = BoardItem(
       id: '$projectId-new-${DateTime.now().microsecondsSinceEpoch}',
@@ -207,7 +214,11 @@ class FakeGitHubBoardRepo implements GitHubBoardRepo {
       title: task.title.trim(),
       body: task.body,
       statusOptionId: task.statusOptionId,
-      labels: task.labels,
+      labels: {
+        ...task.labels,
+        for (final l in task.optionalLabels)
+          if (!missingLabels.contains(l)) l,
+      }.toList(),
       assignees: task.assignees,
       updatedAt: DateTime.now(),
     );

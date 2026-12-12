@@ -70,6 +70,7 @@ abstract final class BoardOps {
       'body': task.body,
       'statusOptionId': task.statusOptionId,
       'labels': task.labels,
+      if (task.optionalLabels.isNotEmpty) 'optionalLabels': task.optionalLabels,
       'assignees': task.assignees,
       if (task.repo != null) 'repo': task.repo!.fullName,
     },
@@ -92,6 +93,7 @@ abstract final class BoardOps {
       statusOptionId: t['statusOptionId'] as String? ?? '',
       asDraft: draft,
       labels: (t['labels'] as List<Object?>?)?.cast<String>() ?? const [],
+      optionalLabels: (t['optionalLabels'] as List<Object?>?)?.cast<String>() ?? const [],
       assignees: (t['assignees'] as List<Object?>?)?.cast<String>() ?? const [],
       repo: RepoRef.parse(t['repo'] as String?),
     );

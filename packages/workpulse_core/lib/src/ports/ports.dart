@@ -78,6 +78,7 @@ abstract interface class GitHubBoardRepo {
 
   /// Returns the created item once GitHub confirms it, or the queued local
   /// item (`number` null, [BoardItem.isLocal]) if GitHub can't be reached yet.
+  /// [Err] with GitHub's reason when it refuses; nothing stays queued then.
   Future<AppResult<BoardItem>> createIssue(String projectId, NewTask task);
   Future<AppResult<BoardItem>> createDraft(String projectId, NewTask task);
   Future<AppResult<BoardItem>> convertDraft(String projectId, String itemId);

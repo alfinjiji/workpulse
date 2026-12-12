@@ -259,6 +259,7 @@ class NewTask {
     this.body = '',
     this.asDraft = false,
     this.labels = const [],
+    this.optionalLabels = const [],
     this.assignees = const [],
     this.repo,
   });
@@ -271,6 +272,10 @@ class NewTask {
   /// project shares one board across several repos.
   final RepoRef? repo;
   final List<String> labels;
+
+  /// Set when the repo already has them, left out otherwise (labels a model
+  /// suggested).
+  final List<String> optionalLabels;
   final List<String> assignees;
 }
 

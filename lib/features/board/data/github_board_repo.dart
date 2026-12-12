@@ -479,6 +479,17 @@ class GitHubBoardRepoImpl implements GitHubBoardRepo {
     final (op, answer) = await _enqueueAndWait(
       () => worker.enqueue(type, BoardOps.create(projectId, localId, task)),
     );
+    // Refused (not just unreachable): say why and drop the op, so asking
+    // again can't create a second card. Once GitHub has the issue or card,
+    // the op stays queued to finish the job.
+    if (answer case OutboxChanged(op: OutboxOp(:final lastError, :final lastErrorKind))
+        when lastErrorKind != OutboxErrorKind.offline && lastErrorKind != OutboxErrorKind.rateLimited) {
+      final queued = worker.ops.where((o) => o.id == op.id).firstOrNull;
+      if (queued != null && queued.payload['issueId'] == null && queued.payload['projectItemId'] == null) {
+        await worker.discard(op.id);
+        return Err(UnknownFailure(lastError ?? BoardOps.failureText(type)));
+      }
+    }
     return Ok(_resultItem(projectId, op, answer, fallbackId: localId));
   }
 
