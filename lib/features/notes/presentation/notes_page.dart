@@ -19,6 +19,7 @@ import '../../pulls/presentation/project_filter.dart';
 import 'list_format.dart';
 import 'notes_controller.dart';
 import 'sticky_dialog.dart';
+import 'sticky_view_dialog.dart';
 
 /// The whole note as Markdown, for the clipboard: the title as a heading,
 /// then the body (without repeating a body that already starts with it).
@@ -65,6 +66,15 @@ Future<void> deleteNoteWithConfirm(BuildContext context, WidgetRef ref, Note not
   );
 }
 
+/// The Notes screen's tabs; the URL's `?view=` picks one.
+enum NotesTab {
+  notes('Notes'),
+  sticky('Sticky board');
+
+  const NotesTab(this.label);
+  final String label;
+}
+
 /// Notes (Markdown, autosaved) and the sticky board.
 class NotesPage extends ConsumerStatefulWidget {
   const NotesPage({super.key});
@@ -74,10 +84,19 @@ class NotesPage extends ConsumerStatefulWidget {
 }
 
 class _NotesPageState extends ConsumerState<NotesPage> {
-  bool _sticky = false;
+  var _tab = NotesTab.notes;
   Set<String> _projects = {};
   String? _selected;
   StickyColor _newColor = StickyColor.yellow;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final view = GoRouterState.of(context).uri.queryParameters['view'];
+    _tab = NotesTab.values.asNameMap()[view] ?? NotesTab.notes;
+  }
+
+  void _show(NotesTab tab) => context.go('${AppRoute.notes.path}?view=${tab.name}');
 
   bool _inFilter(String? projectId) => _projects.isEmpty || _projects.contains(projectId ?? 'general');
 
@@ -106,10 +125,11 @@ class _NotesPageState extends ConsumerState<NotesPage> {
     final projects = ref.watch(projectsProvider).value ?? const <Project>[];
     final notes = ref.watch(notesProvider).value ?? const <Note>[];
     final stickies = ref.watch(stickiesProvider).value ?? const <Sticky>[];
+    final sticky = _tab == NotesTab.sticky;
     final filterProjects = [...projects, const Project(id: 'general', name: 'General')];
     final counts = {
       for (final p in filterProjects)
-        p.id: _sticky
+        p.id: sticky
             ? stickies.where((s) => (s.projectId ?? 'general') == p.id).length
             : notes.where((n) => (n.projectId ?? 'general') == p.id).length,
     };
@@ -140,11 +160,11 @@ class _NotesPageState extends ConsumerState<NotesPage> {
                 spacing: 10,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Segmented<bool>(
+                  Segmented<NotesTab>(
                     semanticLabel: 'Notes view',
-                    options: const {false: 'Notes', true: 'Sticky board'},
-                    value: _sticky,
-                    onChanged: (v) => setState(() => _sticky = v),
+                    options: {for (final t in NotesTab.values) t: t.label},
+                    value: _tab,
+                    onChanged: _show,
                   ),
                   ProjectFilterButton(
                     projects: filterProjects,
@@ -157,8 +177,8 @@ class _NotesPageState extends ConsumerState<NotesPage> {
                     onAll: () => setState(() => _projects = {}),
                   ),
                   FilledButton(
-                    onPressed: _sticky ? () => _newSticky(stickies.length) : _newNote,
-                    child: Text(_sticky ? '+ New sticky' : '+ New note'),
+                    onPressed: sticky ? () => _newSticky(stickies.length) : _newNote,
+                    child: Text(sticky ? '+ New sticky' : '+ New note'),
                   ),
                 ],
               ),
@@ -166,7 +186,7 @@ class _NotesPageState extends ConsumerState<NotesPage> {
           ),
         ),
         Expanded(
-          child: _sticky
+          child: sticky
               ? _StickyBoard(
                   stickies: stickies.where((s) => _inFilter(s.projectId)).toList()
                     ..sort((a, b) => a.position.compareTo(b.position)),
@@ -176,10 +196,10 @@ class _NotesPageState extends ConsumerState<NotesPage> {
                   newColor: _newColor,
                   onNewColor: (c) => setState(() => _newColor = c),
                   onNew: () => _newSticky(stickies.length),
-                  onOpenNote: (id) => setState(() {
-                    _sticky = false;
-                    _selected = id;
-                  }),
+                  onOpenNote: (id) {
+                    setState(() => _selected = id);
+                    _show(NotesTab.notes);
+                  },
                 )
               : _NotesView(
                   notes: sortNotes(notes.where((n) => _inFilter(n.projectId))),
@@ -890,19 +910,7 @@ class _StickyBoard extends ConsumerWidget {
                       child: InkWell(
                         key: Key('sticky.delete.${s.id}'),
                         customBorder: const CircleBorder(),
-                        onTap: () async {
-                          final repo = ref.read(notesRepoProvider);
-                          final messenger = ScaffoldMessenger.of(context);
-                          await repo.deleteSticky(s.id);
-                          messenger.showSnackBar(
-                            SnackBar(
-                              content: const Text('Sticky deleted'),
-                              persist: false,
-                              duration: const Duration(seconds: 6),
-                              action: SnackBarAction(label: 'Undo', onPressed: () => repo.upsertSticky(s)),
-                            ),
-                          );
-                        },
+                        onTap: () => unawaited(deleteStickyWithUndo(context, ref, s)),
                         child: const Padding(
                           padding: EdgeInsets.all(2),
                           child: Icon(Icons.close, size: 16, color: Color(0x991A1D23)),
@@ -944,7 +952,7 @@ class _StickyBoard extends ConsumerWidget {
           children: [
             const Expanded(
               child: Text(
-                'Drag to reorder. Double-click to edit.',
+                'Drag to reorder. Click to open.',
                 style: TextStyle(fontSize: 12, color: AppColors.textMuted),
               ),
             ),
@@ -985,12 +993,10 @@ class _StickyBoard extends ConsumerWidget {
                   data: s.id,
                   feedback: Material(type: MaterialType.transparency, child: card(s, dragging: true)),
                   childWhenDragging: Opacity(opacity: .3, child: card(s)),
-                  child: GestureDetector(
+                  child: InkWell(
                     key: Key('sticky.${s.id}'),
-                    onDoubleTap: () => showDialog<bool>(
-                      context: context,
-                      builder: (_) => StickyDialog(sticky: s, color: s.color, position: s.position),
-                    ),
+                    borderRadius: BorderRadius.circular(AppRadii.lg + 2),
+                    onTap: () => showStickyView(context, ids: [for (final x in stickies) x.id], id: s.id),
                     child: Container(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(AppRadii.lg + 2),
