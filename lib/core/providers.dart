@@ -870,3 +870,55 @@ class DismissedUpdate extends Notifier<String?> {
 }
 
 final dismissedUpdateProvider = NotifierProvider<DismissedUpdate, String?>(DismissedUpdate.new);
+
+// --- Agents (beta, #93) --------------------------------------------------------
+// Every agent port is a fake until the real adapters land (#94).
+
+/// Agents (beta): off unless turned on in Settings → Updates → Preview features.
+final agentsEnabledProvider = Provider<bool>(
+  (ref) => ref.watch(appSettingsProvider.select((s) => s.agentsEnabled)),
+);
+
+final agentRuntimeProvider = Provider<AgentRuntime>(
+  (ref) => FakeAgentRuntime(latency: ref.watch(demoLatencyProvider)),
+);
+final localModelProvider = Provider<LocalModel>((ref) => FakeLocalModel(isAvailable: true));
+final lessonStoreProvider = Provider<LessonStore>(
+  (ref) => FakeLessonStore(latency: ref.watch(demoLatencyProvider)),
+);
+final agentRunRepoProvider = Provider<AgentRunRepo>(
+  (ref) => FakeAgentRunRepo(latency: ref.watch(demoLatencyProvider)),
+);
+final agentWorkspaceProvider = Provider<AgentWorkspace>(
+  (ref) => FakeAgentWorkspace(latency: ref.watch(demoLatencyProvider)),
+);
+final agentChatRepoProvider = Provider<AgentChatRepo>(
+  (ref) => FakeAgentChatRepo(latency: ref.watch(demoLatencyProvider)),
+);
+
+/// Runs that are not finished, every project.
+final agentRunsProvider = StreamProvider<List<AgentRun>>(
+  (ref) => ref.watch(agentRunRepoProvider).watchActive(),
+);
+
+/// Runs stopped at a gate: the Agents sidebar badge.
+final agentRunsWaitingProvider = Provider<int>(
+  (ref) => (ref.watch(agentRunsProvider).value ?? const <AgentRun>[])
+      .where((r) => r.status == AgentRunStatus.waiting)
+      .length,
+);
+
+final lessonsProvider = StreamProvider<List<Lesson>>((ref) => ref.watch(lessonStoreProvider).watch());
+
+final agentThreadsProvider = StreamProvider<List<AgentThread>>(
+  (ref) => ref.watch(agentChatRepoProvider).watchThreads(),
+);
+
+final agentMessagesProvider = StreamProvider.family<List<AgentMessage>, String>(
+  (ref, threadId) => ref.watch(agentChatRepoProvider).watchMessages(threadId),
+);
+
+/// Where `claude` is and whether it is signed in.
+final cliInfoProvider = FutureProvider<AppResult<CliInfo>>((ref) => ref.watch(agentRuntimeProvider).detect());
+
+final localModelAvailableProvider = FutureProvider<bool>((ref) => ref.watch(localModelProvider).available());

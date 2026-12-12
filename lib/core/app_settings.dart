@@ -35,6 +35,14 @@ class AppSettings {
     this.workspaceRoots = const ['~/projects', '~/work'],
     this.projectColors = const {},
     this.pipelinesEnabled = true,
+    this.agentsEnabled = false,
+    this.agentConcurrency = 1,
+    this.agentProjects = const {},
+    this.agentGates = const GateSettings(),
+    this.agentModels = const {},
+    this.agentLocalModel = 'qwen3:1.7b',
+    this.agentPauseLowRam = true,
+    this.agentPauseOnBattery = true,
   });
 
   final bool confirmProd;
@@ -70,6 +78,34 @@ class AppSettings {
   /// projects opted in under Settings → Pipelines are read.
   final bool pipelinesEnabled;
 
+  /// Agents (beta): the Agents and Chats screens, Settings → Agents and the
+  /// agent parts of the board. Off by default.
+  final bool agentsEnabled;
+
+  /// Coding agents that may run at once (1–4).
+  final int agentConcurrency;
+
+  /// Project id → auto-pick and token caps. Gates come from [agentGates].
+  final Map<String, ProjectAgentSettings> agentProjects;
+
+  /// When agents stop and ask; the merge gate is always on.
+  final GateSettings agentGates;
+
+  /// Role id → model, where the user changed the role's default.
+  final Map<String, ModelTier> agentModels;
+
+  /// Ollama model for triage and lessons.
+  final String agentLocalModel;
+  final bool agentPauseLowRam;
+  final bool agentPauseOnBattery;
+
+  /// [projectId]'s agent settings with the global gates.
+  ProjectAgentSettings agentSettingsFor(String projectId) =>
+      (agentProjects[projectId] ?? const ProjectAgentSettings()).copyWith(gates: agentGates);
+
+  /// The model [role] runs on.
+  ModelTier modelFor(AgentRole role) => agentModels[role.id] ?? role.defaultModel;
+
   bool notifies(NotificationCategory c) => notify[c] ?? true;
 
   /// Whether [hour] (0–23) falls inside the do-not-disturb window, which may
@@ -101,6 +137,14 @@ class AppSettings {
     List<String>? workspaceRoots,
     Map<String, int>? projectColors,
     bool? pipelinesEnabled,
+    bool? agentsEnabled,
+    int? agentConcurrency,
+    Map<String, ProjectAgentSettings>? agentProjects,
+    GateSettings? agentGates,
+    Map<String, ModelTier>? agentModels,
+    String? agentLocalModel,
+    bool? agentPauseLowRam,
+    bool? agentPauseOnBattery,
   }) => AppSettings(
     confirmProd: confirmProd ?? this.confirmProd,
     prodReadOnlyReminder: prodReadOnlyReminder ?? this.prodReadOnlyReminder,
@@ -120,6 +164,25 @@ class AppSettings {
     workspaceRoots: workspaceRoots ?? this.workspaceRoots,
     projectColors: projectColors ?? this.projectColors,
     pipelinesEnabled: pipelinesEnabled ?? this.pipelinesEnabled,
+    agentsEnabled: agentsEnabled ?? this.agentsEnabled,
+    agentConcurrency: agentConcurrency ?? this.agentConcurrency,
+    agentProjects: agentProjects ?? this.agentProjects,
+    agentGates: agentGates ?? this.agentGates,
+    agentModels: agentModels ?? this.agentModels,
+    agentLocalModel: agentLocalModel ?? this.agentLocalModel,
+    agentPauseLowRam: agentPauseLowRam ?? this.agentPauseLowRam,
+    agentPauseOnBattery: agentPauseOnBattery ?? this.agentPauseOnBattery,
+  );
+
+  /// Changes [projectId]'s agent settings.
+  AppSettings withAgentProject(
+    String projectId,
+    ProjectAgentSettings Function(ProjectAgentSettings p) change,
+  ) => copyWith(
+    agentProjects: {
+      ...agentProjects,
+      projectId: change(agentProjects[projectId] ?? const ProjectAgentSettings()),
+    },
   );
 
   Map<String, Object?> toJson() => {
@@ -141,6 +204,14 @@ class AppSettings {
     'workspaceRoots': workspaceRoots,
     'projectColors': projectColors,
     'pipelinesEnabled': pipelinesEnabled,
+    'agentsEnabled': agentsEnabled,
+    'agentConcurrency': agentConcurrency,
+    'agentProjects': {for (final e in agentProjects.entries) e.key: e.value.toJson()},
+    'agentGates': agentGates.toJson(),
+    'agentModels': {for (final e in agentModels.entries) e.key: e.value.name},
+    'agentLocalModel': agentLocalModel,
+    'agentPauseLowRam': agentPauseLowRam,
+    'agentPauseOnBattery': agentPauseOnBattery,
   };
 
   static AppSettings fromJson(Object? json) {
@@ -176,6 +247,25 @@ class AppSettings {
             if (e.value is int) '${e.key}': e.value as int,
       },
       pipelinesEnabled: pick('pipelinesEnabled', d.pipelinesEnabled),
+      agentsEnabled: pick('agentsEnabled', d.agentsEnabled),
+      agentConcurrency: pick('agentConcurrency', d.agentConcurrency).clamp(1, 4),
+      agentProjects: {
+        if (json['agentProjects'] is Map)
+          for (final e in (json['agentProjects'] as Map).entries)
+            if (e.value is Map)
+              '${e.key}': ProjectAgentSettings.fromJson((e.value as Map).cast<String, Object?>()),
+      },
+      agentGates: json['agentGates'] is Map
+          ? GateSettings.fromJson((json['agentGates'] as Map).cast<String, Object?>())
+          : d.agentGates,
+      agentModels: {
+        if (json['agentModels'] is Map)
+          for (final e in (json['agentModels'] as Map).entries)
+            '${e.key}': ?ModelTier.values.where((t) => t.name == e.value).firstOrNull,
+      },
+      agentLocalModel: pick('agentLocalModel', d.agentLocalModel),
+      agentPauseLowRam: pick('agentPauseLowRam', d.agentPauseLowRam),
+      agentPauseOnBattery: pick('agentPauseOnBattery', d.agentPauseOnBattery),
     );
   }
 }

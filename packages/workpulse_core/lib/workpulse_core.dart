@@ -7,6 +7,7 @@ export 'src/agents/context_pack.dart';
 export 'src/agents/failure_trim.dart';
 export 'src/agents/lesson_ranker.dart';
 export 'src/agents/roles.dart';
+export 'src/agents/spec.dart';
 export 'src/agents/workflow_engine.dart';
 export 'src/crypto/crypto_box.dart';
 export 'src/crypto/encrypted_vault_repo.dart';

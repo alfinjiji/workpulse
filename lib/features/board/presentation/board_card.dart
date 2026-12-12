@@ -25,6 +25,8 @@ class BoardCard extends StatelessWidget {
     this.dimmed = false,
     this.showRepo = false,
     this.labelColors = const {},
+    this.agentAction,
+    this.agentStrip,
   });
 
   final BoardItem item;
@@ -42,6 +44,11 @@ class BoardCard extends StatelessWidget {
 
   /// GitHub's colour (`rrggbb`) of each label.
   final Map<String, String> labelColors;
+
+  /// Agents (beta): the Assign agent button (top row) and the agent's run
+  /// (bottom). Null when Agents is off.
+  final Widget? agentAction;
+  final Widget? agentStrip;
 
   @override
   Widget build(BuildContext context) {
@@ -93,6 +100,7 @@ class BoardCard extends StatelessWidget {
                     style: AppText.mono.copyWith(color: AppColors.textMuted),
                   ),
                 const Spacer(),
+                if (agentAction != null) SizedBox(width: 26, height: 22, child: agentAction),
                 if (item.assignees.isNotEmpty)
                   Tooltip(
                     message: item.assignees.join(', '),
@@ -139,6 +147,7 @@ class BoardCard extends StatelessWidget {
                 ),
               ),
             ],
+            ?agentStrip,
             if (item.isDraft) ...[
               const SizedBox(height: 6),
               InkWell(

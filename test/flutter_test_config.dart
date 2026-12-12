@@ -3,9 +3,11 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:workpulse/core/widgets/agent_avatar.dart';
 
 /// Loads the app's bundled fonts so widget tests lay out text the way the
-/// app does (the default test font is much wider than Inter).
+/// app does (the default test font is much wider than Inter), and stops the
+/// agent avatars' endless animation.
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   TestWidgetsFlutterBinding.ensureInitialized();
   Future<void> load(String family, String path) async {
@@ -16,5 +18,7 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
 
   await load('Inter', 'assets/fonts/Inter.ttf');
   await load('JetBrainsMono', 'assets/fonts/JetBrainsMono.ttf');
+  // The thinking ring spins forever; pumpAndSettle would never settle.
+  AgentAvatar.animate = false;
   await testMain();
 }

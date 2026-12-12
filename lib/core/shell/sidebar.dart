@@ -16,8 +16,15 @@ import '../../features/update/presentation/update_tile.dart';
 /// The screens in the sidebar, in order. Ctrl+1 … Ctrl+9 follow this list,
 /// so a hidden screen (no Docker, pipelines preview off) shifts the numbers
 /// of the ones after it and the tooltips always match the keys.
-List<AppRoute> sidebarRoutes(Capabilities caps, {bool pipelines = false}) => AppRoute.values
-    .where((r) => r.inSidebar && (!r.needsDocker || caps.hasDocker) && (!r.needsPipelines || pipelines))
+List<AppRoute> sidebarRoutes(Capabilities caps, {bool pipelines = false, bool agents = false}) => AppRoute
+    .values
+    .where(
+      (r) =>
+          r.inSidebar &&
+          (!r.needsDocker || caps.hasDocker) &&
+          (!r.needsPipelines || pipelines) &&
+          (!r.needsAgents || agents),
+    )
     .toList();
 
 /// Left navigation: brand, screens, projects, update card, resource meter
@@ -35,7 +42,12 @@ class Sidebar extends ConsumerWidget {
     final openTabs = ref.watch(terminalTabsProvider).tabs.length;
     final release = ref.watch(latestReleaseProvider).value;
 
-    final items = sidebarRoutes(caps, pipelines: ref.watch(pipelinesEnabledProvider));
+    final agents = ref.watch(agentsEnabledProvider);
+    final items = sidebarRoutes(caps, pipelines: ref.watch(pipelinesEnabledProvider), agents: agents);
+    final waitingRuns = agents ? ref.watch(agentRunsWaitingProvider) : 0;
+    final chatsNeedingYou = agents
+        ? (ref.watch(agentThreadsProvider).value ?? const <AgentThread>[]).where((t) => t.needsYou).length
+        : 0;
 
     return Container(
       width: 232,
@@ -58,6 +70,16 @@ class Sidebar extends ConsumerWidget {
                     shortcut: i < 9 ? 'Ctrl+${i + 1}' : null,
                     selected: r == active,
                     trailing: switch (r) {
+                      AppRoute.agents when waitingRuns > 0 => _Badge(
+                        key: const Key('sidebar.agentsBadge'),
+                        count: waitingRuns,
+                        tooltip: '$waitingRuns waiting for you',
+                      ),
+                      AppRoute.chats when chatsNeedingYou > 0 => _Badge(
+                        key: const Key('sidebar.chatsBadge'),
+                        count: chatsNeedingYou,
+                        tooltip: '$chatsNeedingYou need you',
+                      ),
                       AppRoute.pulls when openPrs != null => Text(
                         '$openPrs',
                         style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
@@ -100,6 +122,27 @@ class Sidebar extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// An amber count: things waiting for the user.
+class _Badge extends StatelessWidget {
+  const _Badge({super.key, required this.count, required this.tooltip});
+
+  final int count;
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: tooltip,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+      decoration: BoxDecoration(color: AppColors.warning, borderRadius: BorderRadius.circular(999)),
+      child: Text(
+        '$count',
+        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.onAccent),
+      ),
+    ),
+  );
 }
 
 class _Brand extends StatelessWidget {

@@ -24,6 +24,7 @@ import '../../projects/presentation/link_repo_dialog.dart';
 import '../../projects/presentation/project_dialogs.dart';
 import '../../servers/presentation/add_server_dialog.dart';
 import '../../servers/presentation/server_menu.dart';
+import 'agents_settings_section.dart';
 import 'deploy_secrets_section.dart';
 import 'project_pipeline_dialog.dart';
 import 'queue_policy_section.dart';
@@ -35,6 +36,7 @@ enum SettingsTab {
   vault('Vault'),
   docker('Docker & startup'),
   pipelines('Pipelines'),
+  agents('Agents'),
   notifications('Notifications'),
   updates('Updates');
 
@@ -62,10 +64,12 @@ class SettingsPage extends ConsumerWidget {
     final caps = ref.watch(capabilitiesProvider);
     final hasUpdate = ref.watch(latestReleaseProvider).value != null;
     final pipelines = ref.watch(pipelinesEnabledProvider);
+    final agents = ref.watch(agentsEnabledProvider);
     final tabs = SettingsTab.values.where(
       (t) => switch (t) {
         SettingsTab.docker => caps.hasDocker,
         SettingsTab.pipelines => pipelines,
+        SettingsTab.agents => agents,
         _ => true,
       },
     );
@@ -147,6 +151,7 @@ class SettingsPage extends ConsumerWidget {
                         SettingsTab.vault => const _Vault(),
                         SettingsTab.docker => const _Docker(),
                         SettingsTab.pipelines => const _Pipelines(),
+                        SettingsTab.agents => const AgentsSettings(),
                         SettingsTab.notifications => const _Notifications(),
                         SettingsTab.updates => const _Updates(),
                       },
@@ -914,6 +919,17 @@ class _Updates extends ConsumerWidget {
                 onChanged: kDemoBuild
                     ? null
                     : (v) => controller.update((s) => s.copyWith(pipelinesEnabled: v)),
+              ),
+            ),
+            SettingsRow(
+              title: 'Agents (beta)',
+              subtitle:
+                  'Engineering agents that turn a chat into an issue, a plan, code and a PR, using your '
+                  'Claude Code. Adds Agents, Chats and Settings → Agents.',
+              trailing: SettingsSwitch(
+                label: 'Agents beta',
+                value: settings.agentsEnabled,
+                onChanged: (v) => controller.update((s) => s.copyWith(agentsEnabled: v)),
               ),
             ),
           ],
