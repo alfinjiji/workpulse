@@ -912,13 +912,19 @@ class AgentThread {
   final bool needsYou;
   final DateTime updatedAt;
 
-  AgentThread copyWith({List<String>? participants, bool? needsYou, DateTime? updatedAt}) => AgentThread(
+  AgentThread copyWith({
+    String? runId,
+    int? issueNumber,
+    List<String>? participants,
+    bool? needsYou,
+    DateTime? updatedAt,
+  }) => AgentThread(
     id: id,
     projectId: projectId,
     kind: kind,
     title: title,
-    runId: runId,
-    issueNumber: issueNumber,
+    runId: runId ?? this.runId,
+    issueNumber: issueNumber ?? this.issueNumber,
     participants: participants ?? this.participants,
     needsYou: needsYou ?? this.needsYou,
     updatedAt: updatedAt ?? this.updatedAt,

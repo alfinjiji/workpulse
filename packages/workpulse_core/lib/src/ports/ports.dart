@@ -606,6 +606,10 @@ abstract interface class AgentChatRepo {
   Stream<List<AgentMessage>> watchMessages(String threadId);
   Future<AppResult<AgentThread>> createThread(AgentThread thread);
   Future<AppResult<void>> post(AgentMessage message);
+
+  /// Remembers what [threadId] led to: its run, and its issue once GitHub
+  /// numbered it. A null leaves that value as it is.
+  Future<AppResult<void>> link(String threadId, {String? runId, int? issueNumber});
   Future<AppResult<void>> markSeen(String threadId);
 
   /// Marks [threadId] as waiting on the user (a gate, a question, a block).

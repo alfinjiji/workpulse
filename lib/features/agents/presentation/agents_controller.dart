@@ -41,9 +41,10 @@ final agentRunByIssueProvider = Provider.family<AgentRun?, (String, int)>((ref, 
   return runs.where((r) => r.projectId == key.$1 && r.issueNumber == key.$2).firstOrNull;
 });
 
-/// The thread that belongs to [runId], if any.
+/// The task thread of [runId], if any. A requirement chat also remembers its
+/// run, but the agents don't talk there.
 AgentThread? threadForRun(List<AgentThread> threads, String runId) =>
-    threads.where((t) => t.runId == runId).firstOrNull;
+    threads.where((t) => t.kind == ThreadKind.task && t.runId == runId).firstOrNull;
 
 /// The chat the Chats screen shows; set before navigating there.
 class SelectedThread extends Notifier<String?> {
