@@ -15,6 +15,7 @@ import '../../../core/shell/title_bar.dart' show formatUptime;
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import '../../../core/widgets/status_dot.dart';
+import '../../agents/presentation/board_agent_widgets.dart';
 import '../../projects/presentation/link_repo_dialog.dart';
 import 'board_card.dart';
 import 'board_controller.dart';
@@ -280,6 +281,10 @@ class _BoardViewState extends ConsumerState<_BoardView> {
                 ),
               ),
               const SizedBox(width: 16),
+              if (ref.watch(agentsEnabledProvider)) ...[
+                const AskRequirementButton(),
+                const SizedBox(width: 10),
+              ],
               FilledButton.icon(
                 onPressed: _newTask,
                 icon: const Icon(Icons.add, size: 16),
@@ -364,6 +369,8 @@ class _BoardViewState extends ConsumerState<_BoardView> {
 
   Widget _column(BoardColumn col, List<BoardItem> items, BoardActions actions) {
     final isDone = col.id == board.columns.last.id;
+    // Agents (beta) treat the first column as Backlog.
+    final isBacklog = ref.watch(agentsEnabledProvider) && col.id == board.columns.first.id;
     final collapsed = isDone && !_showAllDone && items.length > 2;
     final shown = collapsed ? items.take(2).toList() : items;
     final hovering = _hoverColumn == col.id;
@@ -454,6 +461,7 @@ class _BoardViewState extends ConsumerState<_BoardView> {
                     ],
                   ),
                 ),
+                if (isBacklog) BacklogAgentBar(projectId: board.projectId),
                 Expanded(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
@@ -486,6 +494,10 @@ class _BoardViewState extends ConsumerState<_BoardView> {
                               style: TextStyle(fontSize: 12, color: AppColors.textFaint),
                             ),
                           ),
+                        if (isBacklog) ...[
+                          const SizedBox(height: 6),
+                          const AskRequirementButton(compact: true),
+                        ],
                       ],
                     ),
                   ),
@@ -543,7 +555,12 @@ class _BoardViewState extends ConsumerState<_BoardView> {
   }
 
   Widget _draggable(BoardItem item, BoardActions actions, {required bool dimmed}) {
+    final agents = ref.watch(agentsEnabledProvider);
     BoardCard card({bool dragging = false}) => BoardCard(
+      agentAction: agents && !dragging && !item.isDraft && item.number != null
+          ? AssignAgentButton(projectId: board.projectId, item: item)
+          : null,
+      agentStrip: agents ? CardAgentStrip(projectId: board.projectId, item: item) : null,
       key: dragging ? null : Key('card.${item.id}'),
       item: item,
       dragging: dragging,

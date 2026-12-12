@@ -2,6 +2,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/agents/presentation/agents_page.dart';
+import '../../features/agents/presentation/chats_page.dart';
+import '../../features/agents/presentation/requirement_chat_page.dart';
 import '../../features/auth/presentation/login_page.dart';
 import '../../features/board/presentation/board_page.dart';
 import '../../features/deployments/presentation/deployments_page.dart';
@@ -29,6 +32,8 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.listen(accountProvider, (_, _) => authChanged.value++);
   // …and when the pipelines preview is turned off on a pipelines screen.
   ref.listen(pipelinesEnabledProvider, (_, _) => authChanged.value++);
+  // …and when Agents (beta) is turned off on an agents screen.
+  ref.listen(agentsEnabledProvider, (_, _) => authChanged.value++);
 
   final router = GoRouter(
     initialLocation: AppRoute.board.path,
@@ -44,6 +49,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (route != null && route.needsPipelines && !ref.read(pipelinesEnabledProvider)) {
         return AppRoute.board.path;
       }
+      if (route != null && route.needsAgents && !ref.read(agentsEnabledProvider)) {
+        return AppRoute.board.path;
+      }
       return null;
     },
     routes: [
@@ -52,6 +60,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state, child) => AppShell(location: state.uri.path, child: child),
         routes: [
           _route(AppRoute.board, BoardPage.new),
+          _route(AppRoute.requirement, RequirementChatPage.new),
+          _route(AppRoute.chats, ChatsPage.new),
+          _route(AppRoute.agents, AgentsPage.new),
           _route(AppRoute.pulls, PullsPage.new),
           _route(AppRoute.deployments, DeploymentsPage.new),
           _route(AppRoute.local, LocalProjectsPage.new),

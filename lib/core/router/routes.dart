@@ -3,6 +3,10 @@ import 'package:material_ui/material_ui.dart';
 /// Every screen in the app. Sidebar items are the ones with [inSidebar].
 enum AppRoute {
   board('/board', 'Board', Icons.view_week_outlined),
+  // Before [chats] so `/chats/new` is matched here, not as a chat.
+  requirement('/chats/new', 'New requirement', Icons.edit_note, inSidebar: false, needsAgents: true),
+  chats('/chats', 'Chats', Icons.forum_outlined, needsAgents: true),
+  agents('/agents', 'Agents', Icons.smart_toy_outlined, needsAgents: true),
   pulls('/pulls', 'Pull requests', Icons.merge_outlined),
   deployments('/deployments', 'Deployments', Icons.rocket_launch_outlined, needsPipelines: true),
   local('/local', 'Local & Docker', Icons.inventory_2_outlined, needsDocker: true),
@@ -22,6 +26,7 @@ enum AppRoute {
     this.inSidebar = true,
     this.needsDocker = false,
     this.needsPipelines = false,
+    this.needsAgents = false,
   });
 
   final String path;
@@ -32,6 +37,9 @@ enum AppRoute {
 
   /// Only shown (and routable) while the pipelines preview is on.
   final bool needsPipelines;
+
+  /// Only shown (and routable) while Agents (beta) is on.
+  final bool needsAgents;
 
   static AppRoute? fromLocation(String location) {
     for (final r in values) {

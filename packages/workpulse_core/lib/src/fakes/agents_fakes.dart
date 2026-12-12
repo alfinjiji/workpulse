@@ -32,16 +32,41 @@ class FakeAgentRuntime implements AgentRuntime {
 
   static const usage = TokenUsage(input: 1200, output: 300, cacheRead: 4000);
 
+  final _specTurns = <String, int>{};
+
   List<RunEvent> defaultEvents(AgentInvocation inv) => [
     RunText('Working on ${inv.step.name}…'),
     const RunToolUse('Read', summary: 'lib/main.dart'),
     const RunUsage(usage),
     RunResult(
-      text: 'Done: ${inv.step.name}',
+      text: inv.step == WorkflowStep.spec ? _specReply(inv) : 'Done: ${inv.step.name}',
       sessionId: inv.resumeSessionId ?? 'fake-session-${++_sessions}',
       usage: usage,
     ),
   ];
+
+  /// The requirement engineer on fakes: questions first, then a spec titled
+  /// after the user's first message.
+  String _specReply(AgentInvocation inv) {
+    final turn = _specTurns[inv.runId] = (_specTurns[inv.runId] ?? 0) + 1;
+    if (turn == 1) {
+      return 'Good starting point. Two questions so the spec is precise:\n'
+          '1. Who can use it?\n   - Everyone\n   - Admins only\n'
+          '2. How big is it?\n   - Small (S)\n   - Medium (M)\n   - Large (L)';
+    }
+    final first = RegExp(r'^User: (.+)$', multiLine: true).firstMatch(inv.prompt)?.group(1)?.trim();
+    final title = first == null || first.isEmpty
+        ? 'New feature'
+        : first.length > 60
+        ? '${first.substring(0, 60).trimRight()}…'
+        : first;
+    return '# $title\n'
+        '## Story\nAs a user, I can $title, so my work goes faster.\n'
+        '## Acceptance criteria\n- Works from the main screen\n- Shows a clear error when it fails\n'
+        '- Covered by tests\n'
+        '## Out of scope\n- Mobile layout\n'
+        '## Details\nSize: M\nLabels: feature';
+  }
 
   @override
   Future<AppResult<CliInfo>> detect() async {

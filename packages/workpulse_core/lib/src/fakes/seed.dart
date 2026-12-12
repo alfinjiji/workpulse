@@ -1003,20 +1003,20 @@ env: [DATABASE_URL, STRIPE_SECRET_KEY, SSH_DEPLOY_KEY]
 
     return [
       run(
-        'run-88',
-        88,
-        'Album cover picker',
+        'run-62',
+        62,
+        'Face-grouping job queue',
         'dev',
         WorkflowStep.code,
         AgentRunStatus.running,
         ago: const Duration(minutes: 2),
-        handoffs: {HandoffKind.plan: _plan88},
+        handoffs: {HandoffKind.plan: _plan62},
       ),
       run(
-        'run-90',
-        90,
-        'Retry failed thumbnail jobs',
-        'dev',
+        'run-59',
+        59,
+        'Tenant custom domains',
+        'ops',
         WorkflowStep.code,
         AgentRunStatus.blocked,
         ago: const Duration(minutes: 40),
@@ -1026,12 +1026,12 @@ env: [DATABASE_URL, STRIPE_SECRET_KEY, SSH_DEPLOY_KEY]
         output: 31000,
         cacheRead: 520000,
         blockedReason: 'Checks still fail: 1 test failing',
-        failures: const ["test/thumbs/retry_test.dart:41: Expected: 3 attempts  Actual: 4"],
+        failures: const ["test/domains/caddy_test.dart:41: Expected: 200  Actual: 502"],
       ),
       run(
-        'run-91',
-        91,
-        'Tenant storage quota dashboard',
+        'run-64',
+        64,
+        'QR code for album invite',
         'uiux',
         WorkflowStep.plan,
         AgentRunStatus.waiting,
@@ -1042,18 +1042,18 @@ env: [DATABASE_URL, STRIPE_SECRET_KEY, SSH_DEPLOY_KEY]
         input: 22000,
         output: 6000,
         cacheRead: 60000,
-        handoffs: {HandoffKind.plan: _plan91},
+        handoffs: {HandoffKind.plan: _plan64},
       ),
       run(
-        'run-84',
-        84,
-        'Invite links expire after 7 days',
+        'run-55',
+        55,
+        'Album privacy toggles',
         'dev',
         WorkflowStep.prOpen,
         AgentRunStatus.waiting,
         gate: Gate.merge,
         size: TaskSize.s,
-        prNumber: 89,
+        prNumber: 69,
         ago: const Duration(hours: 1),
         input: 61000,
         output: 14000,
@@ -1062,16 +1062,16 @@ env: [DATABASE_URL, STRIPE_SECRET_KEY, SSH_DEPLOY_KEY]
     ];
   }
 
-  static const _plan88 =
-      'Files: lib/albums/cover_picker.dart (new), lib/albums/album_page.dart.\n'
-      'Steps: 1. grid of album photos with a selected ring; 2. PATCH /albums/:id cover_photo_id; '
-      '3. optimistic update with rollback.\nTests: widget test for selection, repo test for the PATCH.';
+  static const _plan62 =
+      'Files: jobs/face_grouping.ts (new), jobs/queue.ts, db/migrations/0042_face_groups.sql.\n'
+      'Steps: 1. enqueue a job per uploaded photo; 2. batch 50 photos per worker run; '
+      '3. retry with backoff, dead-letter after 5 tries.\nTests: queue unit tests, one end-to-end job test.';
 
-  static const _plan91 =
-      'Files: lib/admin/quota_page.dart (new), lib/admin/quota_repo.dart (new), api/routes/quota.ts.\n'
-      'Design: one card per tenant, bar = used / quota, red above 90%.\n'
-      'Steps: 1. GET /tenants/quota; 2. page with sort by usage; 3. empty and error states.\n'
-      'Risks: the usage query scans uploads; add an index on (tenant_id, size).';
+  static const _plan64 =
+      'Files: web/album/invite_qr.tsx (new), web/album/invite_dialog.tsx, api/routes/invites.ts.\n'
+      'Design: QR in the invite dialog, download as PNG, regenerate with the link.\n'
+      'Steps: 1. render the invite link as a QR; 2. PNG download; 3. invalidate on link reset.\n'
+      'Risks: QR library size; load it lazily with the dialog.';
 
   static List<Lesson> lessons() => [
     Lesson(
@@ -1135,27 +1135,37 @@ env: [DATABASE_URL, STRIPE_SECRET_KEY, SSH_DEPLOY_KEY]
       updatedAt: now.subtract(const Duration(minutes: 3)),
     ),
     AgentThread(
-      id: 'thread-91',
+      id: 'thread-64',
       projectId: 'nestofar',
       kind: ThreadKind.task,
-      title: 'Tenant storage quota dashboard',
-      runId: 'run-91',
-      issueNumber: 91,
+      title: 'QR code for album invite',
+      runId: 'run-64',
+      issueNumber: 64,
       participants: const ['principal', 'arch', 'uiux'],
       needsYou: true,
       updatedAt: now.subtract(const Duration(minutes: 6)),
     ),
     AgentThread(
-      id: 'thread-88',
+      id: 'thread-62',
       projectId: 'nestofar',
       kind: ThreadKind.task,
-      title: 'Album cover picker',
-      runId: 'run-88',
-      issueNumber: 88,
+      title: 'Face-grouping job queue',
+      runId: 'run-62',
+      issueNumber: 62,
       participants: const ['principal', 'dev'],
       updatedAt: now.subtract(const Duration(minutes: 2)),
     ),
   ];
+
+  /// The requirement chat's spec, in the format [SpecDraft.parse] reads.
+  static const kSeedSpec =
+      '# Bulk download of an album\n'
+      '## Story\nAs a guest, I can download every photo of an album as one zip.\n'
+      '## Acceptance criteria\n- Originals, zipped on the server\n- Host setting "Allow guest downloads"\n'
+      '- Download link valid for 24 h\n'
+      '## Out of scope\n- Video transcoding\n'
+      '## Open\n- Zip name: album title or date?\n'
+      '## Details\nSize: M\nLabels: backend, feature';
 
   static List<AgentMessage> agentMessages() {
     var i = 0;
@@ -1195,34 +1205,32 @@ env: [DATABASE_URL, STRIPE_SECRET_KEY, SSH_DEPLOY_KEY]
       m(
         'thread-req-1',
         'req',
-        '## Story\nAs a guest, I can download every photo of an album as one zip.\n'
-            '## Acceptance criteria\n- Originals, zipped on the server\n- Host setting "Allow guest downloads"\n'
-            '- Link valid 24 h\n## Out of scope\nVideo transcoding\n## Details\nnestofar · M · backend, feature',
+        kSeedSpec,
         kind: MessageKind.handoff,
         handoff: HandoffKind.spec,
         minutesAgo: 3,
       ),
       m(
-        'thread-91',
+        'thread-64',
         'principal',
         'Size L and UI: bringing in the architect for the plan.',
         to: 'arch',
         minutesAgo: 14,
       ),
-      m('thread-91', 'arch', _plan91, kind: MessageKind.handoff, handoff: HandoffKind.plan, minutesAgo: 8),
-      m('thread-91', 'system', 'Plan waiting for your approval', kind: MessageKind.event, minutesAgo: 6),
+      m('thread-64', 'arch', _plan64, kind: MessageKind.handoff, handoff: HandoffKind.plan, minutesAgo: 8),
+      m('thread-64', 'system', 'Plan waiting for your approval', kind: MessageKind.event, minutesAgo: 6),
       m(
-        'thread-88',
+        'thread-62',
         'principal',
-        _plan88,
+        _plan62,
         kind: MessageKind.handoff,
         handoff: HandoffKind.plan,
         minutesAgo: 20,
       ),
       m(
-        'thread-88',
+        'thread-62',
         'dev',
-        'Starting on the picker grid; reusing PhotoTile.',
+        'Starting on the queue; reusing the thumbnail worker.',
         to: 'principal',
         minutesAgo: 4,
       ),

@@ -51,10 +51,10 @@ void main() {
   group('Seed (agents)', () {
     test('runs cover coding, blocked, plan gate and merge gate', () {
       final runs = {for (final r in Seed.agentRuns()) r.issueNumber: r};
-      expect(runs[88]!.status, AgentRunStatus.running);
-      expect(runs[90]!.status, AgentRunStatus.blocked);
-      expect((runs[91]!.status, runs[91]!.gate), (AgentRunStatus.waiting, Gate.plan));
-      expect((runs[84]!.gate, runs[84]!.prNumber), (Gate.merge, 89));
+      expect(runs[62]!.status, AgentRunStatus.running);
+      expect(runs[59]!.status, AgentRunStatus.blocked);
+      expect((runs[64]!.status, runs[64]!.gate), (AgentRunStatus.waiting, Gate.plan));
+      expect((runs[55]!.gate, runs[55]!.prNumber), (Gate.merge, 69));
       for (final r in runs.values) {
         expect(Seed.projectById(r.projectId), isNotNull);
         expect(roleById(r.roleId), isNotNull);
@@ -151,22 +151,22 @@ void main() {
 
     test('chat repo posts messages and tracks participants', () async {
       final chat = FakeAgentChatRepo();
-      final before = await chat.watchMessages('thread-88').first;
+      final before = await chat.watchMessages('thread-62').first;
       final r = await chat.post(
-        AgentMessage(id: 'n1', threadId: 'thread-88', from: 'qa', text: 'Tests added', createdAt: Seed.now),
+        AgentMessage(id: 'n1', threadId: 'thread-62', from: 'qa', text: 'Tests added', createdAt: Seed.now),
       );
       expect(r.isOk, isTrue);
-      expect(await chat.watchMessages('thread-88').first, hasLength(before.length + 1));
+      expect(await chat.watchMessages('thread-62').first, hasLength(before.length + 1));
       final threads = await chat.watchThreads(projectId: 'nestofar').first;
-      expect(threads.firstWhere((t) => t.id == 'thread-88').participants, contains('qa'));
+      expect(threads.firstWhere((t) => t.id == 'thread-62').participants, contains('qa'));
       expect(
         (await chat.post(AgentMessage(id: 'n2', threadId: 'nope', from: 'qa', text: '', createdAt: now)))
             .isOk,
         isFalse,
       );
-      await chat.markSeen('thread-91');
+      await chat.markSeen('thread-64');
       final after = await chat.watchThreads().first;
-      expect(after.firstWhere((t) => t.id == 'thread-91').needsYou, isFalse);
+      expect(after.firstWhere((t) => t.id == 'thread-64').needsYou, isFalse);
     });
   });
 }
