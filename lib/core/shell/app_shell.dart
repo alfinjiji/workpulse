@@ -51,6 +51,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     ref.read(notificationSourcesProvider);
     ref.read(pipelineNotificationsProvider);
     ref.read(crashReportingSyncProvider);
+    // Stickies and todos can be edited from any screen, so sync starts here.
+    ref.listenManual(notesSyncSchedulerProvider, (_, _) {});
     // Marks deploys from this machine that a previous session left running as failed.
     if (ref.read(pipelinesEnabledProvider)) ref.read(localDeployerProvider);
     // The agent run loop starts once Agents (beta) is on (it idles while off).

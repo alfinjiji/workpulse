@@ -408,4 +408,52 @@ void main() {
     expect((await repo.watchStickies().first).single.text, 'Kept too');
     expect(await repo.watchTodos().first, isEmpty);
   });
+
+  test('todos: add, complete, delete and sync through the drift adapter', () async {
+    var now = DateTime.utc(2026, 12, 12, 10);
+    final repo = DriftNotesRepo(db, clock: () => now);
+    addTearDown(repo.dispose);
+    var changes = 0;
+    repo.changes.listen((_) => changes++);
+    final added = await repo.upsertTodo(
+      Todo(
+        id: 'todo-1',
+        title: ' Ship\nit ',
+        projectId: 'nestofar',
+        due: DateTime(2026, 12, 24),
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    var read = (await repo.watchTodos().first).single;
+    expect((read.title, read.projectId, read.due), ('Ship\nit', 'nestofar', DateTime(2026, 12, 24)));
+    await repo.upsertTodo(added.completed(true, now));
+    expect((await repo.watchTodos().first).single.done, isTrue);
+
+    // What sync writes back reads the same as what it read.
+    final local = (await repo.todos()).single;
+    await repo.apply(
+      notes: const [],
+      stickies: const [],
+      todos: [local.record],
+      readHashes: {'todo-1': local.record.hash},
+    );
+    final synced = (await repo.todos()).single;
+    expect(synced.changedSinceSync, isFalse);
+
+    now = now.add(const Duration(minutes: 1));
+    await repo.deleteTodo('todo-1');
+    expect(await repo.watchTodos().first, isEmpty);
+    expect((await repo.todos()).single.record.deleted, isTrue);
+    await repo.apply(
+      notes: const [],
+      stickies: const [],
+      todos: [SyncRecord(id: 'todo-2', updatedAt: now, data: SyncRecord.fromTodo(added).data)],
+      readHashes: const {},
+    );
+    read = (await repo.watchTodos().first).single;
+    expect((read.id, read.title), ('todo-2', 'Ship\nit'));
+    await pumpEventQueue();
+    expect(changes, 3, reason: 'local edits announce themselves; sync writes do not');
+  });
 }

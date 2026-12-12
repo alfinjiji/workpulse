@@ -5,6 +5,7 @@ import 'package:workpulse_core/workpulse_core.dart';
 class MemoryLocal implements NotesSyncLocal {
   final notesById = <String, (SyncRecord, String?)>{};
   final stickiesById = <String, (SyncRecord, String?)>{};
+  final todosById = <String, (SyncRecord, String?)>{};
 
   void edit(Note n) => notesById[n.id] = (SyncRecord.fromNote(n), notesById[n.id]?.$2);
   void remove(String id, DateTime at) =>
@@ -22,9 +23,13 @@ class MemoryLocal implements NotesSyncLocal {
   Future<List<LocalRecord>> stickies() async => [for (final (r, h) in stickiesById.values) LocalRecord(r, h)];
 
   @override
+  Future<List<LocalRecord>> todos() async => [for (final (r, h) in todosById.values) LocalRecord(r, h)];
+
+  @override
   Future<void> apply({
     required List<SyncRecord> notes,
     required List<SyncRecord> stickies,
+    required List<SyncRecord> todos,
     required Map<String, String> readHashes,
   }) async {
     void put(Map<String, (SyncRecord, String?)> into, List<SyncRecord> rows) {
@@ -39,6 +44,7 @@ class MemoryLocal implements NotesSyncLocal {
 
     put(notesById, notes);
     put(stickiesById, stickies);
+    put(todosById, todos);
   }
 }
 
@@ -216,7 +222,58 @@ void main() {
     // Simulate: apply arrives after the user typed again.
     final read = {'n1': SyncRecord.fromNote(note('n1', 'v1', 1)).hash};
     a.edit(note('n1', 'typed meanwhile', 9));
-    await a.apply(notes: [SyncRecord.fromNote(note('n1', 'v1', 1))], stickies: const [], readHashes: read);
+    await a.apply(
+      notes: [SyncRecord.fromNote(note('n1', 'v1', 1))],
+      stickies: const [],
+      todos: const [],
+      readHashes: read,
+    );
     expect(a.visible.single.body, 'typed meanwhile');
+  });
+
+  group('todos', () {
+    Todo todo(String id, String title, int minute, {bool done = false, DateTime? due}) =>
+        Todo(id: id, title: title, done: done, due: due, createdAt: t(0), updatedAt: t(minute));
+    void edit(MemoryLocal on, Todo x) =>
+        on.todosById[x.id] = (SyncRecord.fromTodo(x), on.todosById[x.id]?.$2);
+    Todo read(MemoryLocal on, String id) => on.todosById[id]!.$1.toTodo();
+
+    test('travel both ways; the newest edit wins without a conflict copy', () async {
+      edit(a, todo('t1', 'Ship it', 1, due: DateTime(2026, 12, 24)));
+      await syncA.sync();
+      await syncB.sync();
+      expect(read(b, 't1').title, 'Ship it');
+      expect(read(b, 't1').due, DateTime(2026, 12, 24));
+
+      edit(a, todo('t1', 'Ship it today', 3));
+      edit(b, todo('t1', 'Ship it', 2, done: true));
+      await syncB.sync();
+      await syncA.sync();
+      await syncB.sync();
+      expect(b.todosById.keys, ['t1']);
+      expect((read(b, 't1').title, read(b, 't1').done), ('Ship it today', false));
+    });
+
+    test('a delete reaches the other machine', () async {
+      edit(a, todo('t1', 'Old', 1));
+      await syncA.sync();
+      await syncB.sync();
+      a.todosById['t1'] = (
+        SyncRecord(id: 't1', updatedAt: t(5), data: const {}, deleted: true),
+        a.todosById['t1']!.$2,
+      );
+      await syncA.sync();
+      await syncB.sync();
+      expect(b.todosById['t1']!.$1.deleted, isTrue);
+    });
+
+    test('a file written without todos still decodes, and they are put back', () async {
+      expect(NotesSyncFile.decode('{"v":1,"notes":[],"stickies":[]}').todos, isEmpty);
+      edit(a, todo('t1', 'Keep me', 1));
+      await syncA.sync();
+      drive.file = NotesSyncFile(notes: drive.file!.notes, stickies: drive.file!.stickies);
+      await syncA.sync();
+      expect(drive.file!.todos.single.toTodo().title, 'Keep me');
+    });
   });
 }

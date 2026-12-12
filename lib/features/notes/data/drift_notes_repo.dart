@@ -129,9 +129,15 @@ class DriftNotesRepo implements NotesRepo, NotesSyncLocal {
   ];
 
   @override
+  Future<List<LocalRecord>> todos() async => [
+    for (final r in await _db.select(_db.todoRows).get()) LocalRecord(_todoRecord(r), r.syncedHash),
+  ];
+
+  @override
   Future<void> apply({
     required List<SyncRecord> notes,
     required List<SyncRecord> stickies,
+    required List<SyncRecord> todos,
     required Map<String, String> readHashes,
   }) => _db.transaction(() async {
     final noteRows = {for (final r in await _db.select(_db.noteRows).get()) r.id: r};
@@ -189,12 +195,38 @@ class DriftNotesRepo implements NotesRepo, NotesSyncLocal {
             _stickyCompanion(s).copyWith(deleted: Value(rec.deleted), syncedHash: Value(rec.hash)),
           );
     }
+    final todoRows = {for (final r in await _db.select(_db.todoRows).get()) r.id: r};
+    for (final rec in todos) {
+      final cur = todoRows.remove(rec.id);
+      if (!untouched(rec.id, cur == null ? null : _todoRecord(cur).hash)) {
+        if (readHashes[rec.id] == rec.hash) {
+          await (_db.update(
+            _db.todoRows,
+          )..where((t) => t.id.equals(rec.id))).write(TodoRowsCompanion(syncedHash: Value(rec.hash)));
+        }
+        continue;
+      }
+      // A tombstone carries no content: keep what the row had.
+      final t = rec.deleted && cur != null ? _todo(cur) : rec.toTodo();
+      await _db
+          .into(_db.todoRows)
+          .insertOnConflictUpdate(
+            _todoCompanion(t).copyWith(
+              updatedAt: Value(rec.updatedAt),
+              deleted: Value(rec.deleted),
+              syncedHash: Value(rec.hash),
+            ),
+          );
+    }
     // Tombstones the merge dropped (expired) go for good.
     for (final r in noteRows.values.where((r) => r.deleted && readHashes[r.id] == 'deleted')) {
       await (_db.delete(_db.noteRows)..where((n) => n.id.equals(r.id))).go();
     }
     for (final r in stickyRows.values.where((r) => r.deleted && readHashes[r.id] == 'deleted')) {
       await (_db.delete(_db.stickyRows)..where((n) => n.id.equals(r.id))).go();
+    }
+    for (final r in todoRows.values.where((r) => r.deleted && readHashes[r.id] == 'deleted')) {
+      await (_db.delete(_db.todoRows)..where((t) => t.id.equals(r.id))).go();
     }
   });
 
@@ -230,6 +262,10 @@ class DriftNotesRepo implements NotesRepo, NotesSyncLocal {
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
   );
+
+  static SyncRecord _todoRecord(TodoRow r) => r.deleted
+      ? SyncRecord(id: r.id, updatedAt: r.updatedAt, data: const {}, deleted: true)
+      : SyncRecord.fromTodo(_todo(r));
 
   static TodoRowsCompanion _todoCompanion(Todo t) => TodoRowsCompanion.insert(
     id: t.id,
