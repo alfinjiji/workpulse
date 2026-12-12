@@ -4,8 +4,8 @@ import 'dart:io';
 
 import 'package:workpulse_core/workpulse_core.dart';
 
-/// Runs `docker compose -p <name> -f <file> up -d | down` in the project
-/// folder and streams every output line to [output] (the log panel).
+/// Runs `docker compose -p <name> -f <file> up -d | down` in each of the
+/// project's folders and streams every output line to [output] (the log panel).
 class DockerComposeRunner implements ComposeRunner {
   DockerComposeRunner({this.executable = 'docker'});
 
@@ -16,18 +16,35 @@ class DockerComposeRunner implements ComposeRunner {
   Stream<String> get output => _out.stream;
 
   @override
-  Future<AppResult<void>> up(Project project) => _run(project, ['up', '-d', '--remove-orphans']);
+  Future<AppResult<void>> up(Project project) async {
+    if (!project.hasLocalStack) return Err(NotFoundFailure('${project.name} has no compose file'));
+    final stacks = project.enabledStacks;
+    for (final s in stacks) {
+      // Two folders sharing one name would remove each other as orphans.
+      final alone = stacks.where((o) => o.name == s.name).length == 1;
+      final r = await _run(s, ['up', '-d', if (alone) '--remove-orphans']);
+      if (r case Err()) return r;
+    }
+    return const Ok(null);
+  }
 
+  /// Takes every folder down, even after one fails.
   @override
-  Future<AppResult<void>> down(Project project) => _run(project, ['down']);
+  Future<AppResult<void>> down(Project project) async {
+    AppResult<void> result = const Ok(null);
+    for (final s in project.enabledStacks) {
+      final r = await _run(s, ['down']);
+      if (r case Err()) result = r;
+    }
+    return result;
+  }
 
-  Future<AppResult<void>> _run(Project p, List<String> verb) async {
-    if (!p.hasLocalStack) return Err(NotFoundFailure('${p.name} has no compose file'));
-    final args = ['compose', '-p', p.composeProject, '-f', p.composeFile!, ...verb];
+  Future<AppResult<void>> _run(ComposeStack s, List<String> verb) async {
+    final args = ['compose', '-p', s.name, '-f', s.composeFile, ...verb];
     _out.add('\$ docker ${args.join(' ')}');
     final Process proc;
     try {
-      proc = await Process.start(executable, args, workingDirectory: p.localPath);
+      proc = await Process.start(executable, args, workingDirectory: s.dir);
     } on ProcessException catch (e) {
       _out.add(e.message);
       return const Err(DockerFailure('The docker CLI was not found'));

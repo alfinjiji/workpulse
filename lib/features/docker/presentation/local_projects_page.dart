@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/app_settings.dart';
+import '../../../core/folder_picker.dart';
 import '../../../core/link_opener.dart';
 import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
@@ -12,23 +13,40 @@ import '../../../core/shell/title_bar.dart' show formatUptime;
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import '../../../core/widgets/status_dot.dart';
-import '../../projects/presentation/link_repo_dialog.dart';
+import '../../projects/presentation/project_dialogs.dart';
 import '../../terminal/presentation/terminal_controller.dart';
+import 'add_project_dialog.dart';
 import 'container_role_icon.dart';
 import 'local_projects_controller.dart';
 import 'logs_dialog.dart';
 import 'remove_containers_dialog.dart';
 import 'workspace_roots_dialog.dart';
 
-/// Local Docker Compose projects. One runs at a time.
+/// Desktop-sized buttons: compact, so a list of projects stays calm.
+const _compact = ButtonStyle(
+  minimumSize: WidgetStatePropertyAll(Size(0, 32)),
+  padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)),
+  textStyle: WidgetStatePropertyAll(
+    TextStyle(fontFamily: AppFonts.sans, fontSize: 13, fontWeight: FontWeight.w500),
+  ),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+);
+
+/// Tinted, for Start: the page keeps one solid button.
+final _tonal = FilledButton.styleFrom(
+  backgroundColor: AppColors.accentBg,
+  foregroundColor: AppColors.accentSoft,
+  side: const BorderSide(color: Color(0xFF2B3D66)),
+  minimumSize: const Size(96, 32),
+);
+
+/// Local Docker Compose projects, one card each. One runs at a time.
 class LocalProjectsPage extends ConsumerWidget {
   const LocalProjectsPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final projects = (ref.watch(projectsProvider).value ?? const <Project>[])
-        .where((p) => p.localPath != null)
-        .toList();
+    final snapshot = ref.watch(localSnapshotProvider).value ?? const LocalSnapshot();
     final state = ref.watch(switchStateProvider).value ?? const SwitchIdle();
     final focus = switch (state) {
       SwitchActive(:final project) ||
@@ -38,149 +56,582 @@ class LocalProjectsPage extends ConsumerWidget {
       SwitchIdle() => null,
     };
     final busy = state is SwitchStopping || state is SwitchStarting;
-    // A combined project's repos run together: each gets an active card.
     final stack = [?focus, ...state.stack.where((p) => p != focus)];
-    final others = projects.where((p) => !stack.contains(p)).toList();
-    final composeCount = projects.where((p) => p.hasLocalStack).length;
+    // The running project is listed even if it was since removed from Local.
+    final groups = ProjectGroup.of([
+      ...snapshot.visible,
+      ...stack.where((p) => !snapshot.visible.contains(p)),
+    ]);
+    bool runs(ProjectGroup g) => stack.any((p) => g.contains(p.id));
+    final ordered = [...groups.where(runs), ...groups.where((g) => !runs(g))];
     final roots = ref.watch(appSettingsProvider.select((s) => s.workspaceRoots));
-    final scanner = ref.watch(localRegistryProvider);
+    final active = [for (final p in stack) ...p.composeProjects];
     final strays = (ref.watch(runningStacksProvider).value ?? const <String>{})
-        .where((s) => !stack.any((p) => p.composeProject == s))
+        .where((s) => !active.contains(s))
         .toList();
-    final unlinked = ref.watch(unlinkedWorkspacesProvider);
+    final folders = snapshot.all.fold(0, (n, p) => n + p.stacks.length);
+    final theme = Theme.of(context);
 
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 24),
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
-          decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: AppColors.border)),
-          ),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            runSpacing: 12,
-            children: [
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Local projects', style: AppText.pageTitle),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Workspace roots: ${roots.join(', ')} · $composeCount compose projects found',
-                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 10,
-                children: [
-                  // Demo data has nothing to rescan: hide rather than show a dead button.
-                  if (scanner != null) OutlinedButton(onPressed: scanner.rescan, child: const Text('Rescan')),
-                  OutlinedButton(
-                    onPressed: () =>
-                        showDialog<void>(context: context, builder: (_) => const WorkspaceRootsDialog()),
-                    child: const Text('Add workspace root'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: const Color(0xFF121A2B),
-              border: Border.all(color: const Color(0xFF2B3D66)),
-              borderRadius: BorderRadius.circular(AppRadii.lg),
+    return Theme(
+      data: theme.copyWith(
+        filledButtonTheme: FilledButtonThemeData(style: _compact.merge(theme.filledButtonTheme.style)),
+        outlinedButtonTheme: OutlinedButtonThemeData(style: _compact.merge(theme.outlinedButtonTheme.style)),
+        textButtonTheme: TextButtonThemeData(style: _compact.merge(theme.textButtonTheme.style)),
+      ),
+      child: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: AppColors.border)),
             ),
-            child: const Row(
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: 12,
               children: [
-                Icon(Icons.info_outline, size: 16, color: AppColors.accentSoft),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Only one project runs at a time; a combined project runs all its repos together. Starting another one stops and downs the current stacks first. Named volumes are kept.',
-                    style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-                  ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Local projects', style: AppText.pageTitle),
+                    const SizedBox(height: 4),
+                    Text(
+                      'One project runs at a time; all its ticked folders start together. '
+                      'Roots: ${roots.join(', ')} · $folders compose folders',
+                      style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    OutlinedButton(
+                      key: const Key('local.rescan'),
+                      onPressed: () => ref.read(localProjectsServiceProvider).rescan(),
+                      child: const Text('Rescan'),
+                    ),
+                    OutlinedButton(
+                      key: const Key('local.roots'),
+                      onPressed: () =>
+                          showDialog<void>(context: context, builder: (_) => const WorkspaceRootsDialog()),
+                      child: const Text('Workspace roots'),
+                    ),
+                    FilledButton.icon(
+                      key: const Key('local.add'),
+                      onPressed: () => _add(context),
+                      icon: const Icon(Icons.add, size: 16),
+                      label: const Text('Add project'),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-        ),
-        const _DockerAccessBanner(),
-        if (strays.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-            child: _Notice(
-              icon: Icons.warning_amber_rounded,
-              text: 'Also running outside WorkPulse: ${strays.join(', ')}',
-              action: _ProgressButton(
-                key: const Key('local.stopOthers'),
-                label: 'Stop others',
-                busyLabel: 'Stopping…',
-                enabled: !busy,
-                run: () async => switch (await ref.read(projectSwitcherProvider).stopOthers()) {
-                  Ok() => 'Stopped ${strays.join(', ')}',
-                  Err(:final error) => error.message,
-                },
-              ),
-            ),
-          ),
-        if (focus != null)
-          for (final p in stack)
+          const _DockerAccessBanner(),
+          if (strays.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-              child: _ActiveProject(key: Key('local.active.${p.id}'), project: p, state: state),
-            )
-        else
-          const Padding(
-            padding: EdgeInsets.fromLTRB(24, 16, 24, 0),
-            child: Text(
-              'No project is running. Start one below.',
-              style: TextStyle(fontSize: 14, color: AppColors.textMuted),
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 10),
-          child: Text(focus == null ? 'PROJECTS' : 'OTHER PROJECTS', style: AppText.overline),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Wrap(
-            spacing: 16,
-            runSpacing: 16,
-            children: [for (final p in others) _ProjectCard(project: p, disabled: busy)],
-          ),
-        ),
-        _StoppedContainers(activeProject: focus?.composeProject),
-        const _ComposeLogPanel(),
-        if (unlinked.isNotEmpty) ...[
-          const Padding(
-            padding: EdgeInsets.fromLTRB(24, 24, 24, 10),
-            child: Text('UNLINKED COMPOSE FOLDERS', style: AppText.overline),
-          ),
-          for (final w in unlinked)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
               child: _Notice(
-                icon: Icons.folder_outlined,
-                text:
-                    '${w.name}  ·  ${w.path}${w.repo == null ? '  ·  no GitHub remote' : '  ·  ${w.repo!.fullName}'}',
-                action: OutlinedButton(
-                  onPressed: () => showDialog<bool>(context: context, builder: (_) => const LinkRepoDialog()),
-                  child: const Text('Link repo'),
+                icon: Icons.warning_amber_rounded,
+                text: 'Also running outside WorkPulse: ${strays.join(', ')}',
+                action: _ProgressButton(
+                  key: const Key('local.stopOthers'),
+                  label: 'Stop others',
+                  busyLabel: 'Stopping…',
+                  enabled: !busy,
+                  run: () async => switch (await ref.read(projectSwitcherProvider).stopOthers()) {
+                    Ok() => 'Stopped ${strays.join(', ')}',
+                    Err(:final error) => error.message,
+                  },
                 ),
               ),
             ),
+          if (groups.isEmpty)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 16, 24, 0),
+              child: Text(
+                'No local projects yet. Add a folder, or add a workspace root and rescan.',
+                style: TextStyle(fontSize: 14, color: AppColors.textMuted),
+              ),
+            ),
+          for (final g in ordered)
+            Padding(
+              key: ValueKey('local.group.${g.id}'),
+              padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+              child: runs(g)
+                  ? _RunningCard(
+                      key: Key('local.active.${g.id}'),
+                      group: g,
+                      running: [
+                        for (final p in stack)
+                          if (g.contains(p.id)) p,
+                      ],
+                      state: state,
+                    )
+                  : _ProjectCard(group: g, disabled: busy),
+            ),
+          if (snapshot.others.isNotEmpty) ...[
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 24, 24, 2),
+              child: Text('OTHER COMPOSE FOLDERS', style: AppText.overline),
+            ),
+            for (final f in snapshot.others) _OtherFolder(folder: f, groups: groups),
+          ],
+          if (snapshot.hidden.isNotEmpty) _HiddenList(entries: snapshot.hidden),
+          _StoppedContainers(active: active),
+          const _ComposeLogPanel(),
+        ],
+      ),
+    );
+  }
+}
+
+Future<void> _add(BuildContext context, {String? path, String? projectId}) => showDialog<bool>(
+  context: context,
+  builder: (_) => AddProjectDialog(initialPath: path, projectId: projectId),
+);
+
+void _openTerminal(BuildContext context, WidgetRef ref, Project project, String? dir) {
+  ref.read(terminalTabsProvider.notifier).openHost(project, dir: dir);
+  context.go(AppRoute.terminal.path);
+}
+
+Widget _iconButton({Key? key, required IconData icon, required String tooltip, VoidCallback? onPressed}) =>
+    IconButton(
+      key: key,
+      tooltip: tooltip,
+      iconSize: 16,
+      color: AppColors.textNav,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+      style: const ButtonStyle(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+      onPressed: onPressed,
+      icon: Icon(icon),
+    );
+
+/// The folder's name within its project.
+String _folderName(ProjectGroup g, Project p, ComposeStack s) {
+  final label = s.label.isEmpty ? p.name : s.label;
+  if (!g.isCombined) return label;
+  return p.stacks.length == 1 ? p.name : '${p.name} · $label';
+}
+
+class _CardHeader extends StatelessWidget {
+  const _CardHeader({required this.group, required this.pills, required this.actions});
+
+  final ProjectGroup group;
+  final List<Widget> pills;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final folders = group.members.fold(0, (n, p) => n + p.stacks.length);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        runSpacing: 8,
+        spacing: 12,
+        children: [
+          Wrap(
+            spacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ProjectSwatch(group.members.first.id, size: 12),
+              Text(group.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              if (folders > 0)
+                Text(
+                  '$folders folder${folders == 1 ? '' : 's'}',
+                  style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                ),
+              ...pills,
+            ],
+          ),
+          Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: actions),
+        ],
+      ),
+    );
+  }
+}
+
+enum _MenuAction { addFolder, rename, remove }
+
+class _ProjectMenu extends ConsumerWidget {
+  const _ProjectMenu({required this.group, required this.running});
+
+  final ProjectGroup group;
+  final bool running;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final linked = !group.primary.isLocalOnly;
+    PopupMenuItem<_MenuAction> item(_MenuAction value, String label, [Color? color]) => PopupMenuItem(
+      key: Key('local.menu.${value.name}'),
+      value: value,
+      height: 36,
+      child: Text(label, style: TextStyle(fontSize: 13, color: color)),
+    );
+    return PopupMenuButton<_MenuAction>(
+      key: Key('local.menu.${group.id}'),
+      tooltip: 'More actions for ${group.name}',
+      color: AppColors.surface,
+      padding: EdgeInsets.zero,
+      style: IconButton.styleFrom(
+        minimumSize: const Size(32, 32),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      icon: const Icon(Icons.more_horiz, size: 18, color: AppColors.textNav),
+      onSelected: (action) => switch (action) {
+        _MenuAction.addFolder => _add(context, projectId: group.primary.id),
+        _MenuAction.rename => showDialog<bool>(
+          context: context,
+          builder: (_) => RenameProjectDialog(group: group),
+        ),
+        _MenuAction.remove => _remove(context, ref),
+      },
+      itemBuilder: (_) => [
+        if (linked) item(_MenuAction.addFolder, 'Add folder…'),
+        if (linked) item(_MenuAction.rename, 'Rename…'),
+        if (!running) item(_MenuAction.remove, 'Remove from Local', AppColors.dangerText),
+      ],
+    );
+  }
+
+  Future<void> _remove(BuildContext context, WidgetRef ref) async {
+    final service = ref.read(localProjectsServiceProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AppDialog(
+        title: 'Remove ${group.name} from Local?',
+        width: 480,
+        body: const Text(
+          'It leaves the Local page only. Board, pull requests and vault stay, and no files, containers '
+          'or volumes are deleted. You can restore it under Hidden.',
+          style: TextStyle(fontSize: 13, height: 1.5),
+        ),
+        footer: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            OutlinedButton(onPressed: () => Navigator.of(dialog).pop(false), child: const Text('Cancel')),
+            const SizedBox(width: 10),
+            OutlinedButton(
+              key: const Key('local.remove.confirm'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.dangerText,
+                side: const BorderSide(color: AppColors.dangerBorder),
+              ),
+              onPressed: () => Navigator.of(dialog).pop(true),
+              child: const Text('Remove from Local'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    await service.hideProjects([for (final p in group.members) p.id]);
+    messenger.showSnackBar(SnackBar(content: Text('Removed ${group.name} from Local')));
+  }
+}
+
+/// A project that is not running: one row per folder.
+class _ProjectCard extends ConsumerWidget {
+  const _ProjectCard({required this.group, required this.disabled});
+
+  final ProjectGroup group;
+  final bool disabled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final startable = group.members.where((p) => p.hasLocalStack).firstOrNull;
+    final folders = group.members.fold(0, (n, p) => n + p.enabledStacks.length);
+    return Container(
+      key: Key('local.card.${group.id}'),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: AppColors.column,
+        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(AppRadii.xl),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _CardHeader(
+            group: group,
+            pills: [
+              if (startable == null)
+                const StatusPill(label: 'needs setup', fg: AppColors.warning, bg: Color(0xFF2A2212)),
+            ],
+            actions: [
+              if (startable != null)
+                FilledButton.icon(
+                  key: Key('local.start.${startable.id}'),
+                  style: _tonal,
+                  onPressed: disabled
+                      ? null
+                      : () async {
+                          final messenger = ScaffoldMessenger.of(context);
+                          final f = await startProject(context, ref, startable);
+                          if (f != null) messenger.showSnackBar(SnackBar(content: Text(f.message)));
+                        },
+                  icon: const Icon(Icons.play_arrow, size: 15),
+                  label: Text(folders > 1 ? 'Start all' : 'Start'),
+                ),
+              _ProjectMenu(group: group, running: false),
+            ],
+          ),
+          for (final p in group.members)
+            if (p.stacks.isEmpty)
+              _EmptyRow(project: p)
+            else
+              for (final s in p.stacks) _FolderRow(group: group, project: p, stack: s, disabled: disabled),
+        ],
+      ),
+    );
+  }
+}
+
+class _Row extends StatelessWidget {
+  const _Row({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(minHeight: 44),
+    padding: const EdgeInsets.fromLTRB(8, 4, 12, 4),
+    decoration: const BoxDecoration(
+      border: Border(top: BorderSide(color: AppColors.border)),
+    ),
+    child: Row(children: children),
+  );
+}
+
+class _FolderRow extends ConsumerWidget {
+  const _FolderRow({required this.group, required this.project, required this.stack, required this.disabled});
+
+  final ProjectGroup group;
+  final Project project;
+  final ComposeStack stack;
+  final bool disabled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final services = ref.watch(containersProvider(stack.name)).value?.length ?? 0;
+    final name = _folderName(group, project, stack);
+    final service = ref.read(localProjectsServiceProvider);
+    return _Row(
+      key: Key('local.folder.${stack.dir}'),
+      children: [
+        Checkbox(
+          key: Key('local.tick.${stack.dir}'),
+          value: stack.enabled,
+          semanticLabel: 'Start $name with its project',
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          onChanged: disabled ? null : (v) => service.setTicked(stack.dir, v ?? true),
+        ),
+        const SizedBox(width: 8),
+        SizedBox(
+          width: 150,
+          child: Text(
+            name,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                // Only a stack that ran before has containers to count.
+                '${tildePath(stack.dir)}${services > 0 ? ' · $services container${services == 1 ? '' : 's'}' : ''}',
+                style: AppText.mono.copyWith(color: AppColors.textMuted),
+              ),
+              if (stack.name != project.composeProject)
+                Tooltip(
+                  message: 'Keeps the containers and volumes this folder already uses',
+                  child: StatusPill(
+                    label: 'compose: ${stack.name}',
+                    fg: AppColors.textSecondary,
+                    bg: AppColors.navActive,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const StatusDot(AppColors.idle),
+        const SizedBox(width: 8),
+        const SizedBox(
+          width: 64,
+          child: Text('Stopped', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+        ),
+        _iconButton(
+          key: Key('local.shell.${stack.dir}'),
+          icon: Icons.terminal,
+          tooltip: 'Open terminal in $name',
+          onPressed: () => _openTerminal(context, ref, project, stack.dir),
+        ),
+        _iconButton(
+          key: Key('local.hide.${stack.dir}'),
+          icon: Icons.visibility_off_outlined,
+          tooltip: 'Hide the folder $name',
+          onPressed: disabled ? null : () => service.hideFolder(stack.dir),
+        ),
+      ],
+    );
+  }
+}
+
+/// A repo with nothing to start: no folder, or no compose file in it.
+class _EmptyRow extends ConsumerWidget {
+  const _EmptyRow({required this.project});
+
+  final Project project;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final path = project.localPath;
+    return _Row(
+      children: [
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            path == null ? '${project.name}: no local folder' : 'No compose file found in ${tildePath(path)}',
+            style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+          ),
+        ),
+        if (path == null)
+          OutlinedButton(
+            key: Key('local.setFolder.${project.id}'),
+            onPressed: () => _add(context, projectId: project.id),
+            child: const Text('Set folder…'),
+          )
+        else ...[
+          OutlinedButton(
+            key: Key('local.rescan.${project.id}'),
+            onPressed: () => ref.read(localProjectsServiceProvider).rescan(),
+            child: const Text('Rescan'),
+          ),
+          const SizedBox(width: 8),
+          _iconButton(
+            key: Key('local.shell.${project.id}'),
+            icon: Icons.terminal,
+            tooltip: 'Open terminal in ${project.name}',
+            onPressed: () => _openTerminal(context, ref, project, null),
+          ),
         ],
       ],
     );
   }
+}
+
+/// A compose folder no project claims.
+class _OtherFolder extends ConsumerWidget {
+  const _OtherFolder({required this.folder, required this.groups});
+
+  final LocalFolder folder;
+  final List<ProjectGroup> groups;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // `…/shop/shop-qa` probably belongs to the project called `shop`.
+    final parts = folder.path.split('/');
+    final parent = parts.length > 2 ? parts[parts.length - 2].toLowerCase() : '';
+    final suggested = groups
+        .where((g) => g.name.toLowerCase() == parent && !g.primary.isLocalOnly)
+        .firstOrNull;
+    final service = ref.read(localProjectsServiceProvider);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+      child: Container(
+        key: Key('local.other.${folder.path}'),
+        padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+        decoration: BoxDecoration(
+          color: AppColors.column,
+          border: Border.all(color: AppColors.border),
+          borderRadius: BorderRadius.circular(AppRadii.xl),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Wrap(
+                spacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(folder.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  Text(tildePath(folder.path), style: AppText.mono.copyWith(color: AppColors.textMuted)),
+                ],
+              ),
+            ),
+            if (suggested != null) ...[
+              FilledButton(
+                key: Key('local.suggest.${folder.path}'),
+                style: _tonal,
+                onPressed: () => service.add(folder.path, projectId: suggested.primary.id),
+                child: Text('Add to ${suggested.name}'),
+              ),
+              const SizedBox(width: 8),
+            ],
+            OutlinedButton(
+              key: Key('local.addOther.${folder.path}'),
+              onPressed: () => _add(context, path: folder.path),
+              child: Text(folder.repo == null ? 'Add…' : 'Link…'),
+            ),
+            const SizedBox(width: 8),
+            _iconButton(
+              icon: Icons.visibility_off_outlined,
+              tooltip: 'Hide ${folder.name}',
+              onPressed: () => service.hideFolder(folder.path),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HiddenList extends ConsumerWidget {
+  const _HiddenList({required this.entries});
+
+  final List<HiddenEntry> entries;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Padding(
+    padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+    child: Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        key: const Key('local.hidden'),
+        tilePadding: EdgeInsets.zero,
+        title: Text('HIDDEN · ${entries.length}', style: AppText.overline),
+        children: [
+          for (final h in entries)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    tildePath(h.label),
+                    style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                  ),
+                ),
+                TextButton(
+                  key: Key('local.restore.${h.key}'),
+                  onPressed: () => ref.read(localProjectsServiceProvider).restore(h.key),
+                  child: const Text('Restore'),
+                ),
+              ],
+            ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// Explains why nothing works when the Docker socket is not usable.
@@ -285,19 +736,23 @@ class _ComposeLogPanel extends ConsumerWidget {
   }
 }
 
-class _ActiveProject extends ConsumerStatefulWidget {
-  const _ActiveProject({super.key, required this.project, required this.state});
+/// The running (starting, failed…) project: its containers, folder by folder.
+class _RunningCard extends ConsumerStatefulWidget {
+  const _RunningCard({super.key, required this.group, required this.running, required this.state});
 
-  final Project project;
+  final ProjectGroup group;
+
+  /// The members whose folders are up.
+  final List<Project> running;
   final SwitchState state;
 
   @override
-  ConsumerState<_ActiveProject> createState() => _ActiveProjectState();
+  ConsumerState<_RunningCard> createState() => _RunningCardState();
 }
 
 enum _Action { restart, stop, down }
 
-class _ActiveProjectState extends ConsumerState<_ActiveProject> {
+class _RunningCardState extends ConsumerState<_RunningCard> {
   /// The action still running; its button shows a spinner and the others wait.
   _Action? _pending;
 
@@ -322,12 +777,24 @@ class _ActiveProjectState extends ConsumerState<_ActiveProject> {
 
   @override
   Widget build(BuildContext context) {
-    final project = widget.project;
+    final group = widget.group;
     final state = widget.state;
-    final containers = ref.watch(containersProvider(project.composeProject)).value ?? const <ContainerInfo>[];
+    final sections = [
+      for (final p in widget.running)
+        for (final s in p.enabledStacks)
+          (
+            project: p,
+            stack: s,
+            containers: ref.watch(containersProvider(s.name)).value ?? const <ContainerInfo>[],
+          ),
+    ];
+    final containers = [for (final s in sections) ...s.containers];
     final running = containers.where((c) => c.isRunning).length;
-    final appUrl = project.appUrl ?? _appUrl(containers);
+    final appUrl = widget.running.map((p) => p.appUrl).nonNulls.firstOrNull ?? _appUrl(containers);
     final active = state is SwitchActive;
+    final name = group.name;
+    // A repo combined into the project while it was running is not up yet.
+    final waiting = group.members.where((p) => p.hasLocalStack && !widget.running.contains(p)).firstOrNull;
 
     final (badge, badgeFg, badgeBg) = switch (state) {
       SwitchActive() => ('ACTIVE', AppColors.successText, AppColors.successBg),
@@ -351,6 +818,7 @@ class _ActiveProjectState extends ConsumerState<_ActiveProject> {
 
     return Container(
       key: const Key('local.active'),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: AppColors.column,
         border: Border.all(color: state is SwitchFailed ? AppColors.dangerBorder : AppColors.successBorder),
@@ -359,132 +827,125 @@ class _ActiveProjectState extends ConsumerState<_ActiveProject> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.all(18),
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              runSpacing: 12,
-              spacing: 16,
-              children: [
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 10,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        ProjectSwatch(project.id, size: 12),
-                        Text(
-                          project.label,
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-                        ),
-                        StatusPill(label: badge, fg: badgeFg, bg: badgeBg),
-                        const StatusPill(
-                          label: 'Starts on login',
-                          fg: AppColors.textSecondary,
-                          bg: AppColors.navActive,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      [
-                        project.localPath,
-                        project.composeFile,
-                        project.repo?.fullName,
-                      ].whereType<String>().join(' · '),
-                      style: AppText.mono.copyWith(color: AppColors.textMuted),
-                    ),
-                  ],
+          _CardHeader(
+            group: group,
+            pills: [
+              StatusPill(label: badge, fg: badgeFg, bg: badgeBg),
+              const StatusPill(
+                label: 'Starts on login',
+                fg: AppColors.textSecondary,
+                bg: AppColors.navActive,
+              ),
+            ],
+            actions: [
+              if (active && waiting != null)
+                FilledButton.icon(
+                  key: Key('local.start.${waiting.id}'),
+                  style: _tonal,
+                  onPressed: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    final f = await startProject(context, ref, waiting);
+                    if (f != null) messenger.showSnackBar(SnackBar(content: Text(f.message)));
+                  },
+                  icon: const Icon(Icons.play_arrow, size: 15),
+                  label: Text('Start ${waiting.name}'),
                 ),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if (appUrl != null)
-                      FilledButton(
-                        onPressed: active ? () => ref.read(linkOpenerProvider).open(appUrl) : null,
-                        child: Text('Open app · :${appUrl.port} ↗'),
-                      ),
-                    _button(
-                      _Action.restart,
-                      'Restart all',
-                      'Restarting…',
-                      key: const Key('local.restartAll'),
-                      active
-                          ? () => _run(
-                              _Action.restart,
-                              () => restartAll(ref, containers),
-                              'Restarted ${_count(containers.length)} of ${project.name}',
-                            )
-                          : null,
-                    ),
-                    Tooltip(
-                      message: 'Stops the containers and keeps them. Down also removes them.',
-                      child: _button(
-                        _Action.stop,
-                        'Stop',
-                        'Stopping…',
-                        key: const Key('local.stop'),
-                        active
-                            ? () {
-                                final n = containers.where((c) => c.isRunning).length;
-                                _run(
-                                  _Action.stop,
-                                  () => stopAll(ref, containers),
-                                  'Stopped ${_count(n)} of ${project.name}; they are kept',
-                                );
-                              }
-                            : null,
-                      ),
-                    ),
-                    _button(
-                      _Action.down,
-                      'Down',
-                      'Taking down…',
-                      key: const Key('local.down'),
-                      active || state is SwitchFailed
-                          ? () {
-                              final n = containers.length;
-                              _run(
-                                _Action.down,
-                                () async =>
-                                    (await ref.read(projectSwitcherProvider).stopActive()).errorOrNull,
-                                '${project.name} is down · ${_count(n)} removed',
-                              );
-                            }
-                          : null,
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        ref.read(terminalTabsProvider.notifier).openHost(project);
-                        context.go(AppRoute.terminal.path);
-                      },
-                      icon: const Icon(Icons.terminal, size: 15),
-                      label: const Text('Host shell'),
-                    ),
-                  ],
+              if (appUrl != null)
+                FilledButton(
+                  onPressed: active ? () => ref.read(linkOpenerProvider).open(appUrl) : null,
+                  child: Text('Open app · :${appUrl.port} ↗'),
                 ),
-              ],
-            ),
+              _button(
+                _Action.restart,
+                'Restart all',
+                'Restarting…',
+                key: const Key('local.restartAll'),
+                active
+                    ? () => _run(
+                        _Action.restart,
+                        () => restartAll(ref, containers),
+                        'Restarted ${_count(containers.length)} of $name',
+                      )
+                    : null,
+              ),
+              Tooltip(
+                message: 'Stops the containers and keeps them. Down also removes them.',
+                child: _button(
+                  _Action.stop,
+                  'Stop',
+                  'Stopping…',
+                  key: const Key('local.stop'),
+                  active
+                      ? () {
+                          final n = containers.where((c) => c.isRunning).length;
+                          _run(
+                            _Action.stop,
+                            () => stopAll(ref, containers),
+                            'Stopped ${_count(n)} of $name; they are kept',
+                          );
+                        }
+                      : null,
+                ),
+              ),
+              _button(
+                _Action.down,
+                'Down',
+                'Taking down…',
+                key: const Key('local.down'),
+                active || state is SwitchFailed
+                    ? () {
+                        final n = containers.length;
+                        _run(
+                          _Action.down,
+                          () async => (await ref.read(projectSwitcherProvider).stopActive()).errorOrNull,
+                          '$name is down · ${_count(n)} removed',
+                        );
+                      }
+                    : null,
+              ),
+              _ProjectMenu(group: group, running: true),
+            ],
           ),
           if (state case SwitchFailed(:final failure))
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
               color: const Color(0xFF2A1619),
               child: Text(
-                '${project.name} did not start: ${failure.message}',
+                '$name did not start: ${failure.message}',
                 style: const TextStyle(fontSize: 13, color: AppColors.dangerText),
               ),
             ),
           if (state is SwitchStarting || state is SwitchStopping)
             const LinearProgressIndicator(minHeight: 2, backgroundColor: AppColors.border),
-          const Divider(),
-          _ContainerTable(containers: containers),
+          const Divider(height: 1),
+          const Padding(padding: EdgeInsets.fromLTRB(18, 8, 18, 0), child: _ContainerHead()),
+          for (final s in sections) ...[
+            Container(
+              margin: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.fromLTRB(18, 2, 12, 2),
+              color: AppColors.lane,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${_folderName(group, s.project, s.stack)} · ${tildePath(s.stack.dir)}',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                  ),
+                  _iconButton(
+                    key: Key('local.shell.${s.stack.dir}'),
+                    icon: Icons.terminal,
+                    tooltip: 'Host shell in ${_folderName(group, s.project, s.stack)}',
+                    onPressed: () => _openTerminal(context, ref, s.project, s.stack.dir),
+                  ),
+                ],
+              ),
+            ),
+            _ContainerTable(containers: s.containers),
+          ],
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
             child: Text(
               '$running/${containers.length} containers running',
               style: const TextStyle(fontSize: 12, color: AppColors.textFaint),
@@ -509,6 +970,31 @@ class _ActiveProjectState extends ConsumerState<_ActiveProject> {
   }
 }
 
+const _flex = [4, 3, 1, 1, 3];
+
+class _ContainerHead extends StatelessWidget {
+  const _ContainerHead();
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      for (final (i, title) in const ['CONTAINER', 'STATUS', 'CPU', 'MEMORY', 'ACTIONS'].indexed)
+        Expanded(
+          flex: _flex[i],
+          child: Text(
+            title,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: .6,
+              color: AppColors.textFaint,
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
 class _ContainerTable extends ConsumerWidget {
   const _ContainerTable({required this.containers});
 
@@ -516,37 +1002,12 @@ class _ContainerTable extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    const flex = [4, 3, 1, 1, 3];
-    Widget head(String t, int f) => Expanded(
-      flex: f,
-      child: Text(
-        t.toUpperCase(),
-        style: const TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          letterSpacing: .6,
-          color: AppColors.textFaint,
-        ),
-      ),
-    );
     final now = DateTime.now();
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 18),
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              children: [
-                head('Container', flex[0]),
-                head('Status', flex[1]),
-                head('CPU', flex[2]),
-                head('Memory', flex[3]),
-                head('Actions', flex[4]),
-              ],
-            ),
-          ),
           for (final c in containers)
             Padding(
               key: Key('container.${c.id}'),
@@ -554,7 +1015,7 @@ class _ContainerTable extends ConsumerWidget {
               child: Row(
                 children: [
                   Expanded(
-                    flex: flex[0],
+                    flex: _flex[0],
                     child: Row(
                       children: [
                         Container(
@@ -591,7 +1052,7 @@ class _ContainerTable extends ConsumerWidget {
                     ),
                   ),
                   Expanded(
-                    flex: flex[1],
+                    flex: _flex[1],
                     child: Row(
                       children: [
                         StatusDot(_stateColor(c)),
@@ -607,21 +1068,21 @@ class _ContainerTable extends ConsumerWidget {
                     ),
                   ),
                   Expanded(
-                    flex: flex[2],
+                    flex: _flex[2],
                     child: Text(
                       c.isRunning ? '${c.cpuPercent.toStringAsFixed(1)}%' : '–',
                       style: const TextStyle(fontSize: 13),
                     ),
                   ),
                   Expanded(
-                    flex: flex[3],
+                    flex: _flex[3],
                     child: Text(
                       c.isRunning ? formatBytes(c.memoryBytes, decimals: 0) : '–',
                       style: const TextStyle(fontSize: 13),
                     ),
                   ),
                   Expanded(
-                    flex: flex[4],
+                    flex: _flex[4],
                     child: Wrap(
                       spacing: 6,
                       children: [
@@ -678,98 +1139,6 @@ class _ContainerTable extends ConsumerWidget {
     if (c.health == ContainerHealth.unhealthy) return 'running · unhealthy';
     if (c.health == ContainerHealth.starting) return 'running · starting';
     return c.startedAt == null ? 'running' : 'running · ${formatUptime(now.difference(c.startedAt!))}';
-  }
-}
-
-class _ProjectCard extends ConsumerWidget {
-  const _ProjectCard({required this.project, required this.disabled});
-
-  final Project project;
-  final bool disabled;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final services = ref.watch(containersProvider(project.composeProject)).value?.length ?? 0;
-    final ready = project.hasLocalStack;
-    return Container(
-      key: Key('local.card.${project.id}'),
-      width: 300,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.column,
-        border: Border.all(color: AppColors.border),
-        borderRadius: BorderRadius.circular(AppRadii.xl),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              ProjectSwatch(project.id),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  project.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-                ),
-              ),
-              StatusPill(
-                label: ready ? 'stopped' : 'needs setup',
-                fg: ready ? AppColors.textMuted : AppColors.warning,
-                bg: ready ? AppColors.navActive : const Color(0xFF2A2212),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Tooltip(
-            message: '${project.localPath}',
-            waitDuration: const Duration(milliseconds: 600),
-            child: Text(
-              ready
-                  // Only a stack that ran before has containers to count.
-                  ? '${project.localPath}${services > 0 ? ' · $services container${services == 1 ? '' : 's'}' : ''}'
-                  : 'No compose file found in ${project.localPath}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-            ),
-          ),
-          const SizedBox(height: 14),
-          if (ready)
-            FilledButton(
-              key: Key('local.start.${project.id}'),
-              onPressed: disabled
-                  ? null
-                  : () async {
-                      final f = await startProject(context, ref, project);
-                      if (f != null && context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(f.message)));
-                      }
-                    },
-              child: const Text('Start'),
-            )
-          else
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Add a compose.yaml to the folder, then rescan.',
-                    style: TextStyle(fontSize: 12, color: AppColors.textFaint),
-                  ),
-                ),
-                if (ref.watch(localRegistryProvider) case final registry?)
-                  OutlinedButton(
-                    key: Key('local.rescan.${project.id}'),
-                    onPressed: registry.rescan,
-                    child: const Text('Rescan'),
-                  ),
-              ],
-            ),
-        ],
-      ),
-    );
   }
 }
 
@@ -850,10 +1219,10 @@ Future<void> _confirmAndRemove(
 /// Exited, dead and never-started containers of every compose project, with
 /// per-row Logs / Remove and a Remove all.
 class _StoppedContainers extends ConsumerStatefulWidget {
-  const _StoppedContainers({required this.activeProject});
+  const _StoppedContainers({required this.active});
 
-  /// Compose project name of the running project, to warn before removing its containers.
-  final String? activeProject;
+  /// Compose project names of the running project, to warn before removing its containers.
+  final List<String> active;
 
   @override
   ConsumerState<_StoppedContainers> createState() => _StoppedContainersState();
@@ -868,7 +1237,7 @@ class _StoppedContainersState extends ConsumerState<_StoppedContainers> {
         context,
         ref,
         all,
-        activeProject: widget.activeProject,
+        activeProject: widget.active.where((n) => all.any((c) => c.project == n)).firstOrNull,
         onConfirmed: () => setState(() => _removingAll = true),
       );
     } finally {
@@ -930,7 +1299,7 @@ class _StoppedContainersState extends ConsumerState<_StoppedContainers> {
                           project.isEmpty ? 'No project' : project,
                           style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                         ),
-                        if (project == widget.activeProject)
+                        if (widget.active.contains(project))
                           const StatusPill(
                             label: 'RUNNING PROJECT',
                             fg: AppColors.successText,
@@ -939,7 +1308,11 @@ class _StoppedContainersState extends ConsumerState<_StoppedContainers> {
                       ],
                     ),
                   ),
-                  for (final c in list) _StoppedRow(container: c, activeProject: widget.activeProject),
+                  for (final c in list)
+                    _StoppedRow(
+                      container: c,
+                      activeProject: widget.active.contains(c.project) ? c.project : null,
+                    ),
                 ],
               ],
             ),
@@ -1019,11 +1392,12 @@ class _SmallButton extends StatelessWidget {
   final VoidCallback? onPressed;
 
   @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
-    style: OutlinedButton.styleFrom(
+  Widget build(BuildContext context) => TextButton.icon(
+    style: TextButton.styleFrom(
+      foregroundColor: AppColors.textSecondary,
       minimumSize: const Size(0, 30),
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      textStyle: const TextStyle(fontFamily: AppFonts.sans, fontSize: 12, fontWeight: FontWeight.w500),
     ),
     onPressed: onPressed,
     icon: Icon(icon, size: 14),

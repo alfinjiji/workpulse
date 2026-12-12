@@ -19,7 +19,10 @@ final _candidatesProvider = FutureProvider.autoDispose<(List<RepoChoice>, List<B
 
 /// Pick a repo, then its Projects (v2) board. Pops `true` when linked.
 class LinkRepoDialog extends ConsumerStatefulWidget {
-  const LinkRepoDialog({super.key});
+  const LinkRepoDialog({super.key, this.initialRepo});
+
+  /// `owner/name` to start with, when linking the repo of a local folder.
+  final String? initialRepo;
 
   @override
   ConsumerState<LinkRepoDialog> createState() => _LinkRepoDialogState();
@@ -30,13 +33,25 @@ class _LinkRepoDialogState extends ConsumerState<LinkRepoDialog> {
   RepoChoice? _repo;
   BoardChoice? _board;
   bool _saving = false;
+  bool _preselected = false;
 
   @override
   Widget build(BuildContext context) {
     final data = ref.watch(_candidatesProvider);
     final (repos, userBoards) = data.value ?? (const <RepoChoice>[], const <BoardChoice>[]);
+    final wanted = repos
+        .where((r) => r.fullName.toLowerCase() == widget.initialRepo?.toLowerCase())
+        .firstOrNull;
+    if (wanted != null && !_preselected) {
+      _preselected = true;
+      _repo = wanted;
+      _board = wanted.boards.firstOrNull;
+    }
     final q = _q.trim().toLowerCase();
-    final shown = repos.where((r) => r.fullName.toLowerCase().contains(q)).take(50).toList();
+    final shown = [
+      ?wanted,
+      ...repos.where((r) => r != wanted),
+    ].where((r) => r.fullName.toLowerCase().contains(q)).take(50).toList();
     final boards = [
       ...?_repo?.boards,
       ...userBoards.where((b) => !(_repo?.boards.any((x) => x.id == b.id) ?? false)),

@@ -5,6 +5,7 @@ import '../failures.dart';
 import '../models/agents.dart';
 import '../models/docker.dart';
 import '../models/github.dart';
+import '../models/local.dart';
 import '../models/notes.dart';
 import '../models/notification.dart';
 import '../models/pipelines.dart';
@@ -43,6 +44,18 @@ abstract interface class ProjectRegistry {
   /// Shows [projectIds] as one project called [name] (sharing a board);
   /// a null [name] splits them back into separate projects.
   Future<void> setGroup(List<String> projectIds, String? name);
+}
+
+/// The folders on this machine that may hold projects.
+abstract interface class WorkspaceSource {
+  /// Compose folders and repo roots under [roots].
+  Future<List<LocalFolder>> scan(List<String> roots);
+
+  /// One folder chosen by the user; null when it is not a directory.
+  Future<LocalFolder?> inspect(String path);
+
+  /// What Docker already knows about compose projects; null when it can't say.
+  Future<ComposeEvidence?> composeEvidence();
 }
 
 /// A Projects (v2) board, read by polling and written through an outbox:

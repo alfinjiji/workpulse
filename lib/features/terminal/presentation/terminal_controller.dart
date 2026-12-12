@@ -48,6 +48,7 @@ class TerminalTab {
     _sub = session.output
         .cast<List<int>>()
         .transform(const Utf8Decoder(allowMalformed: true))
+        .map(PrivateSgrFilter().add)
         .listen(terminal.write);
     terminal.onOutput = (data) => session.write(Uint8List.fromList(utf8.encode(data)));
     terminal.onResize = (w, h, _, _) => session.resize(w, h);
@@ -140,10 +141,14 @@ class TerminalTabsController extends Notifier<TerminalTabsState> {
     return tab;
   }
 
-  Future<TerminalTab> openHost(Project project) => _open(
-    TerminalTab(id: 't${_seq++}', kind: TerminalKind.host, title: 'host · ${project.localPath ?? '~'}'),
-    () => ref.read(terminalLauncherProvider).hostShell(workingDirectory: project.localPath),
-  );
+  /// A shell in [dir], else the project's folder, else the home folder.
+  Future<TerminalTab> openHost(Project project, {String? dir}) {
+    final folder = dir ?? project.localPath;
+    return _open(
+      TerminalTab(id: 't${_seq++}', kind: TerminalKind.host, title: 'host · ${folder ?? '~'}'),
+      () => ref.read(terminalLauncherProvider).hostShell(workingDirectory: folder),
+    );
+  }
 
   /// Shows a deploy from this machine in a new tab. Ctrl+C or closing the
   /// tab cancels the deploy.

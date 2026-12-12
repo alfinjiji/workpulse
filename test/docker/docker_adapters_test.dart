@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:workpulse/features/docker/data/autostart_file.dart';
 import 'package:workpulse/features/docker/data/engine_client.dart';
-import 'package:workpulse/features/projects/data/local_project_registry.dart';
 import 'package:workpulse/features/projects/data/workspace_scanner.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
@@ -206,24 +205,31 @@ void main() {
     expect(found.last.repo, const RepoRef('acme', 'shop'));
   });
 
-  test('registry attaches folders to linked repos by remote', () {
-    const linked = [
-      Project(id: 'shop', name: 'shop', repo: RepoRef('acme', 'shop')),
-      Project(id: 'blog', name: 'blog', repo: RepoRef('acme', 'blog')),
-    ];
-    const local = [
-      LocalWorkspace(
-        path: '/w/my-shop',
-        composeFile: '/w/my-shop/compose.yaml',
-        repo: RepoRef('Acme', 'Shop'),
-      ),
-      LocalWorkspace(path: '/w/other', composeFile: '/w/other/compose.yaml'),
-    ];
-    final merged = LocalProjectRegistry.merge(linked, local);
-    expect(merged.first.localPath, '/w/my-shop');
-    expect(merged.first.composeProject, 'shop');
-    expect(merged.last.hasLocalStack, isFalse);
-    expect(LocalProjectRegistry.unlinked(linked, local).single.name, 'other');
+  test('scanner records repo roots and matches nested compose folders to them', () async {
+    final home = await Directory.systemTemp.createTemp('wp-nest');
+    addTearDown(() => home.delete(recursive: true));
+    final repo = await Directory('${home.path}/projects/app').create(recursive: true);
+    await Process.run('git', ['init', '-q'], workingDirectory: repo.path);
+    await Process.run('git', [
+      'remote',
+      'add',
+      'origin',
+      'git@github.com:acme/app.git',
+    ], workingDirectory: repo.path);
+    final infra = await Directory('${repo.path}/infra').create();
+    await File('${infra.path}/docker-compose.yml').writeAsString('name: app-infra # keep\nservices: {}\n');
+
+    final scanner = WorkspaceScanner(home: home.path);
+    final found = await scanner.scan(['~/projects']);
+    expect(found.map((f) => f.path), [repo.path, infra.path]);
+    expect(found.first.composeFile, isNull);
+    expect(found.last.repoRoot, repo.path);
+    expect(found.last.repo, const RepoRef('acme', 'app'));
+    expect(found.last.declaredName, 'app-infra');
+
+    await File('${infra.path}/.env').writeAsString('COMPOSE_PROJECT_NAME=from-env\n');
+    expect((await scanner.inspect('~/projects/app/infra/'))!.declaredName, 'from-env');
+    expect(await scanner.inspect('~/nope'), isNull);
   });
 
   test('autostart entry is written and removed', () async {

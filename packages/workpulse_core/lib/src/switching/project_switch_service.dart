@@ -87,7 +87,7 @@ class ProjectSwitchService implements ProjectSwitcher {
   /// few times and reports what is still running instead of claiming success.
   @override
   Future<AppResult<void>> stopOthers() async {
-    final keep = {for (final o in _owners) o.composeProject};
+    final keep = {for (final o in _owners) ...o.composeProjects};
     Future<List<String>> strays() async =>
         (await _engine.watchRunningProjects().first).where((n) => !keep.contains(n)).toList();
 
@@ -130,7 +130,7 @@ class ProjectSwitchService implements ProjectSwitcher {
     if (active == null) return const Ok(null);
     final running = await _engine.watchRunningProjects().first;
     final stack = await _stackOf(active);
-    if (stack.any((p) => running.contains(p.composeProject))) {
+    if (stack.any((p) => p.composeProjects.any(running.contains))) {
       _owners = stack;
       _state.value = SwitchActive(project: active, also: stack.skip(1).toList(), since: DateTime.now());
     } else {
@@ -144,21 +144,29 @@ class ProjectSwitchService implements ProjectSwitcher {
   Future<AppResult<void>> _down(Project from, {Project? to}) async {
     _state.value = SwitchStopping(from: from, to: to);
     var total = 0;
-    final progress = _engine.watchProject(from.composeProject).listen((cs) {
-      if (_state.value is! SwitchStopping) return;
-      // `down` removes containers, so the list shrinks; the first read is the total.
-      if (cs.length > total) total = cs.length;
-      _state.value = SwitchStopping(
-        from: from,
-        to: to,
-        done: total - cs.where((c) => c.isRunning).length,
-        total: total,
-      );
-    });
+    final seen = <String, List<ContainerInfo>>{};
+    final progress = [
+      for (final name in from.composeProjects)
+        _engine.watchProject(name).listen((list) {
+          if (_state.value is! SwitchStopping) return;
+          seen[name] = list;
+          final cs = [for (final l in seen.values) ...l];
+          // `down` removes containers, so the list shrinks; keep the largest total.
+          if (cs.length > total) total = cs.length;
+          _state.value = SwitchStopping(
+            from: from,
+            to: to,
+            done: total - cs.where((c) => c.isRunning).length,
+            total: total,
+          );
+        }),
+    ];
     try {
       return await _compose.down(from);
     } finally {
-      await progress.cancel();
+      for (final sub in progress) {
+        await sub.cancel();
+      }
     }
   }
 
@@ -216,17 +224,18 @@ class ProjectSwitchService implements ProjectSwitcher {
     final counts = <String, (int, int)>{};
     final progress = [
       for (final p in stack)
-        _engine.watchProject(p.composeProject).listen((cs) {
-          counts[p.id] = (cs.where((c) => c.isRunning).length, cs.length);
-          if (_state.value is SwitchStarting) {
-            _state.value = SwitchStarting(
-              project: next,
-              also: also,
-              running: counts.values.fold(0, (a, c) => a + c.$1),
-              total: counts.values.fold(0, (a, c) => a + c.$2),
-            );
-          }
-        }),
+        for (final name in p.composeProjects)
+          _engine.watchProject(name).listen((cs) {
+            counts[name] = (cs.where((c) => c.isRunning).length, cs.length);
+            if (_state.value is SwitchStarting) {
+              _state.value = SwitchStarting(
+                project: next,
+                also: also,
+                running: counts.values.fold(0, (a, c) => a + c.$1),
+                total: counts.values.fold(0, (a, c) => a + c.$2),
+              );
+            }
+          }),
     ];
     try {
       for (final p in stack) {
@@ -235,9 +244,9 @@ class ProjectSwitchService implements ProjectSwitcher {
       }
       try {
         await Future.wait([
-          for (final p in stack)
+          for (final name in stack.expand((p) => p.composeProjects))
             _engine
-                .watchProject(p.composeProject)
+                .watchProject(name)
                 .firstWhere((cs) => cs.isNotEmpty && cs.every((c) => c.isRunning))
                 .timeout(_startTimeout()),
         ]);
