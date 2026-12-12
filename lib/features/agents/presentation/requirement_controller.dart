@@ -24,35 +24,77 @@ final requirementThreadProvider = NotifierProvider<RequirementThread, String?>(R
 
 @immutable
 class RequirementState {
-  const RequirementState({this.busy = false, this.error, this.created = const {}});
+  const RequirementState({this.busyThread, this.errorThread, this.error});
 
-  /// Waiting for the requirement engineer, or creating the issue.
-  final bool busy;
+  /// The thread waiting for a reply, or creating its issue.
+  final String? busyThread;
+
+  /// The thread whose last reply or approval failed, with why.
+  final String? errorThread;
   final String? error;
 
-  /// Thread id → the issue created from it.
-  final Map<String, BoardItem> created;
+  bool get busy => busyThread != null;
+}
 
-  RequirementState copyWith({
-    bool? busy,
-    String? error,
-    bool clearError = false,
-    Map<String, BoardItem>? created,
-  }) => RequirementState(
-    busy: busy ?? this.busy,
-    error: clearError ? null : (error ?? this.error),
-    created: created ?? this.created,
-  );
+/// What a requirement chat's messages add up to.
+@immutable
+class RequirementChat {
+  const RequirementChat._({
+    required this.spec,
+    required this.previous,
+    required this.version,
+    required this.lastReply,
+    required this.questions,
+    required this.answered,
+    required this.awaitingReply,
+  });
+
+  factory RequirementChat.of(List<AgentMessage> messages) {
+    final specs = [
+      for (final m in messages)
+        if (m.handoff == HandoffKind.spec) m,
+    ];
+    SpecDraft draft(AgentMessage m) => SpecDraft.parse(splitReply(m.text).spec ?? m.text);
+    final lastAt = messages.lastIndexWhere((m) => !m.isFromUser && m.kind != MessageKind.event);
+    final reply = lastAt < 0 ? null : messages[lastAt];
+    return RequirementChat._(
+      spec: specs.isEmpty ? null : draft(specs.last),
+      previous: specs.length < 2 ? null : draft(specs[specs.length - 2]),
+      version: specs.length,
+      lastReply: reply,
+      questions: reply == null ? const [] : parseQuestions(splitReply(reply.text).chat).questions,
+      answered: messages.skip(lastAt + 1).any((m) => m.isFromUser),
+      awaitingReply: messages.isNotEmpty && messages.last.isFromUser,
+    );
+  }
+
+  /// The latest draft, and the one before it.
+  final SpecDraft? spec;
+  final SpecDraft? previous;
+
+  /// How many drafts there have been.
+  final int version;
+
+  /// The requirement engineer's latest reply, and the questions it asks.
+  final AgentMessage? lastReply;
+  final List<AgentQuestion> questions;
+
+  /// The user wrote something after [lastReply].
+  final bool answered;
+
+  /// The newest message is the user's.
+  final bool awaitingReply;
+
+  /// Nothing left to ask and the spec has all it needs.
+  bool get ready => questions.isEmpty && (spec?.isComplete ?? false);
 }
 
 /// The latest spec in a thread's messages.
-String? latestSpec(List<AgentMessage> messages) =>
-    messages.lastWhere((m) => m.handoff == HandoffKind.spec, orElse: () => _none).text.nullIfEmpty;
-
-final _none = AgentMessage(id: '', threadId: '', from: '', text: '', createdAt: DateTime(0));
-
-extension on String {
-  String? get nullIfEmpty => isEmpty ? null : this;
+String? latestSpec(List<AgentMessage> messages) {
+  for (final m in messages.reversed) {
+    if (m.handoff == HandoffKind.spec) return splitReply(m.text).spec ?? m.text;
+  }
+  return null;
 }
 
 class RequirementController extends Notifier<RequirementState> {
@@ -68,8 +110,8 @@ class RequirementController extends Notifier<RequirementState> {
     return ProjectGroup.find(projects, selected)?.primary.id ?? selected;
   }
 
-  AgentThread? _thread(String? id) =>
-      (ref.read(agentThreadsProvider).value ?? const <AgentThread>[]).where((t) => t.id == id).firstOrNull;
+  Future<AgentThread?> _thread(String? id) async =>
+      id == null ? null : (await _chat.watchThreads().first).where((t) => t.id == id).firstOrNull;
 
   Future<String> _ensureThread(String firstLine) async {
     final id = ref.read(requirementThreadProvider);
@@ -92,9 +134,11 @@ class RequirementController extends Notifier<RequirementState> {
   Future<void> send(String text) async {
     final message = text.trim();
     if (message.isEmpty || state.busy) return;
-    state = state.copyWith(busy: true, clearError: true);
+    state = RequirementState(busyThread: ref.read(requirementThreadProvider) ?? '');
     try {
       final threadId = await _ensureThread(message.split('\n').first);
+      if (!ref.mounted) return;
+      state = RequirementState(busyThread: threadId);
       await _chat.post(
         AgentMessage(
           id: 'msg-${DateTime.now().microsecondsSinceEpoch}',
@@ -104,62 +148,89 @@ class RequirementController extends Notifier<RequirementState> {
           createdAt: DateTime.now(),
         ),
       );
-      final history = await _chat.watchMessages(threadId).first;
-      final settings = ref.read(appSettingsProvider);
-      final invocation = AgentInvocation(
-        runId: threadId,
-        step: WorkflowStep.spec,
-        roleId: requirementEngineer.id,
-        model: settings.modelFor(requirementEngineer),
-        systemPrefix: buildPrefix(requirementEngineer),
-        prompt: [
-          for (final m in history)
-            if (m.kind != MessageKind.event) '${m.isFromUser ? 'User' : 'Requirement engineer'}: ${m.text}',
-        ].join('\n'),
-        allowedTools: requirementEngineer.allowedTools,
-        maxTurns: requirementEngineer.maxTurns,
-      );
-      RunResult? result;
-      String? error;
-      await for (final e in ref.read(agentRuntimeProvider).run(invocation)) {
-        if (e is RunResult) result = e;
-        if (e is RunError) error = e.message;
-      }
-      if (!ref.mounted) return;
-      if (result == null || result.isError) {
-        state = state.copyWith(error: error ?? "The requirement engineer didn't answer. Try again.");
-        return;
-      }
-      final spec = isSpecReply(result.text);
-      await _chat.post(
-        AgentMessage(
-          id: 'msg-${DateTime.now().microsecondsSinceEpoch}',
-          threadId: threadId,
-          from: requirementEngineer.id,
-          text: result.text,
-          kind: spec ? MessageKind.handoff : MessageKind.text,
-          handoff: spec ? HandoffKind.spec : null,
-          createdAt: DateTime.now(),
-        ),
-      );
+      await _reply(threadId);
     } finally {
-      if (ref.mounted) state = state.copyWith(busy: false);
+      if (ref.mounted) state = RequirementState(errorThread: state.errorThread, error: state.error);
     }
   }
 
-  /// Creates the Backlog issue from the thread's spec and starts its run.
-  Future<AppResult<BoardItem>> approve() async {
+  /// Asks again for the reply that failed, without posting the message twice.
+  Future<void> retry() async {
     final threadId = ref.read(requirementThreadProvider);
-    final thread = _thread(threadId);
-    if (thread == null || state.busy) return const Err(NotFoundFailure('No spec to approve'));
-    final messages = await _chat.watchMessages(thread.id).first;
-    final text = latestSpec(messages);
-    final spec = text == null ? null : SpecDraft.parse(text);
-    if (text == null || spec == null || !spec.isComplete) {
-      return const Err(UnknownFailure('The spec still has open questions'));
-    }
-    state = state.copyWith(busy: true, clearError: true);
+    if (threadId == null || state.busy) return;
+    state = RequirementState(busyThread: threadId);
     try {
+      await _reply(threadId);
+    } finally {
+      if (ref.mounted) state = RequirementState(errorThread: state.errorThread, error: state.error);
+    }
+  }
+
+  void _fail(String threadId, String error) =>
+      state = RequirementState(busyThread: state.busyThread, errorThread: threadId, error: error);
+
+  Future<void> _reply(String threadId) async {
+    final history = await _chat.watchMessages(threadId).first;
+    final settings = ref.read(appSettingsProvider);
+    // Only the newest draft is sent back; older ones would just cost tokens.
+    final newest = history.lastIndexWhere((m) => m.handoff == HandoffKind.spec);
+    final invocation = AgentInvocation(
+      runId: threadId,
+      step: WorkflowStep.spec,
+      roleId: requirementEngineer.id,
+      model: settings.modelFor(requirementEngineer),
+      systemPrefix: kRequirementChatPrompt,
+      prompt: [
+        for (final (i, m) in history.indexed)
+          if (m.kind != MessageKind.event)
+            '${m.isFromUser ? 'User' : 'Requirement engineer'}: '
+                '${m.handoff == HandoffKind.spec && i != newest ? splitReply(m.text).chat : m.text}',
+      ].join('\n'),
+      allowedTools: requirementEngineer.allowedTools,
+      maxTurns: requirementEngineer.maxTurns,
+    );
+    RunResult? result;
+    String? error;
+    await for (final e in ref.read(agentRuntimeProvider).run(invocation)) {
+      if (e is RunResult) result = e;
+      if (e is RunError) error = e.message;
+    }
+    if (!ref.mounted) return;
+    if (result == null || result.isError) {
+      _fail(threadId, error ?? "The requirement engineer didn't answer.");
+      return;
+    }
+    final spec = isSpecReply(result.text);
+    await _chat.post(
+      AgentMessage(
+        id: 'msg-${DateTime.now().microsecondsSinceEpoch}',
+        threadId: threadId,
+        from: requirementEngineer.id,
+        text: result.text,
+        kind: spec ? MessageKind.handoff : MessageKind.text,
+        handoff: spec ? HandoffKind.spec : null,
+        createdAt: DateTime.now(),
+      ),
+    );
+  }
+
+  /// Creates the Backlog issue from the thread's spec and starts its run.
+  /// A thread that already led to one is left alone.
+  Future<AppResult<BoardItem>> approve() async {
+    if (state.busy) return const Err(ConflictFailure('Still working'));
+    final threadId = ref.read(requirementThreadProvider);
+    if (threadId == null) return const Err(NotFoundFailure('No spec to approve'));
+    state = RequirementState(busyThread: threadId);
+    try {
+      final thread = await _thread(threadId);
+      if (thread == null) return const Err(NotFoundFailure('No spec to approve'));
+      if (thread.runId != null) return const Err(ConflictFailure('This spec is already approved'));
+      final messages = await _chat.watchMessages(thread.id).first;
+      final text = latestSpec(messages);
+      final spec = RequirementChat.of(messages).spec;
+      if (text == null || spec == null || !RequirementChat.of(messages).ready) {
+        return const Err(UnknownFailure('The spec still has open questions'));
+      }
       final board = await ref.read(boardProvider(thread.projectId).future);
       final created = await ref
           .read(boardActionsProvider)
@@ -169,15 +240,21 @@ class RequirementController extends Notifier<RequirementState> {
               title: spec.title,
               body: spec.toIssueBody(),
               statusOptionId: board.columns.first.id,
-              labels: spec.issueLabels,
+              labels: const [kSpecApprovedLabel],
+              optionalLabels: [
+                for (final l in spec.labels)
+                  if (l != kSpecApprovedLabel) l,
+              ],
             ),
           );
       if (!ref.mounted) return created;
       if (created case Err(:final error)) {
-        state = state.copyWith(error: error.message);
+        _fail(thread.id, error.message);
         return created;
       }
       final item = created.valueOrNull!;
+      // Remembered first, so nothing later can lead to a second issue.
+      await _chat.link(thread.id, runId: 'run-${thread.id}', issueNumber: item.number);
       await _startRun(thread, text, item);
       await _chat.post(
         AgentMessage(
@@ -192,10 +269,9 @@ class RequirementController extends Notifier<RequirementState> {
         ),
       );
       await _chat.markSeen(thread.id);
-      if (ref.mounted) state = state.copyWith(created: {...state.created, thread.id: item});
       return created;
     } finally {
-      if (ref.mounted) state = state.copyWith(busy: false);
+      if (ref.mounted) state = RequirementState(errorThread: state.errorThread, error: state.error);
     }
   }
 

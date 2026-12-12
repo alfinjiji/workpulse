@@ -7,6 +7,7 @@ import 'package:workpulse/core/router/router.dart';
 import 'package:workpulse/core/router/routes.dart';
 import 'package:workpulse/core/settings_store.dart';
 import 'package:workpulse/core/widgets/agent_avatar.dart';
+import 'package:workpulse/features/agents/presentation/requirement_controller.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../helpers/pump_app.dart';
@@ -18,6 +19,7 @@ void main() {
   Future<(ProviderContainer, FakeAgentRunRepo, FakeAgentChatRepo, FakeGitHubBoardRepo)> pumpAgents(
     WidgetTester tester, {
     MemorySettingsStore? settings,
+    FakeAgentRuntime? runtime,
   }) async {
     final runs = FakeAgentRunRepo();
     final chat = FakeAgentChatRepo();
@@ -30,6 +32,7 @@ void main() {
         agentRunRepoProvider.overrideWithValue(runs),
         agentChatRepoProvider.overrideWithValue(chat),
         boardRepoProvider.overrideWithValue(board),
+        if (runtime != null) agentRuntimeProvider.overrideWithValue(runtime),
       ],
     );
     return (c, runs, chat, board);
@@ -46,6 +49,26 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pumpAndSettle();
     }
+  }
+
+  /// Sends the first message of a requirement chat.
+  Future<void> describe(WidgetTester tester, String text) async {
+    await tester.enterText(find.byKey(const Key('req.input')), text);
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('req.send')));
+    await settle(tester);
+  }
+
+  /// Answers both of the fake engineer's questions from their cards.
+  Future<void> answer(WidgetTester tester) async {
+    for (final option in ['Everyone', 'Medium (M)']) {
+      await tester.ensureVisible(find.byKey(Key('req.option.$option')));
+      await tester.tap(find.byKey(Key('req.option.$option')));
+      await tester.pump();
+    }
+    await tester.ensureVisible(find.byKey(const Key('req.sendAnswers')));
+    await tester.tap(find.byKey(const Key('req.sendAnswers')));
+    await settle(tester);
   }
 
   group('flag off (the default)', () {
@@ -234,26 +257,30 @@ void main() {
     });
 
     testWidgets('requirement chat: describe, answer, approve creates a spec:approved issue', (tester) async {
-      final (c, runs, _, board) = await pumpAgents(tester);
+      final (c, runs, chats, board) = await pumpAgents(tester);
       await tester.tap(find.byKey(const Key('board.askRequirement')));
       await settle(tester);
       expect(location(c), AppRoute.requirement.path);
       expect(find.byKey(const Key('req.step.0')), findsOneWidget);
 
-      await tester.enterText(find.byKey(const Key('req.input')), 'Export invoices as CSV');
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('req.send')));
-      await settle(tester);
+      await describe(tester, 'Export invoices as CSV');
       expect(find.text('Who can use it?'), findsOneWidget);
+      expect(find.text('v1 · 2 open'), findsOneWidget);
+      expect(find.text('Answer 2 questions to continue.'), findsOneWidget);
+      // The draft's numbered or bulleted criteria are not questions.
+      expect(find.byKey(const Key('req.option.Works from the main screen')), findsNothing);
       final approve = find.byKey(const Key('req.approve'));
       expect(tester.widget<ButtonStyleButton>(approve).enabled, isFalse);
+      expect(find.textContaining('The spec is ready'), findsNothing);
 
-      await tester.tap(find.byKey(const Key('req.option.Everyone')));
-      await tester.tap(find.byKey(const Key('req.option.Medium (M)')));
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('req.send')));
-      await settle(tester);
-      expect(find.text('Draft · 6 of 6'), findsOneWidget);
+      await answer(tester);
+      expect(find.text('v2 · ready'), findsOneWidget);
+      expect(find.text('Updated'), findsWidgets);
+      expect(find.text('Review the spec and approve.'), findsOneWidget);
+      expect(find.textContaining('1. Who can use it? → Everyone'), findsOneWidget);
+      // The answered card is locked.
+      expect(find.byKey(const Key('req.option.Everyone')), findsNothing);
+      expect(find.byKey(const Key('req.sendAnswers')), findsNothing);
       expect(tester.widget<ButtonStyleButton>(approve).enabled, isTrue);
 
       await tester.tap(approve);
@@ -261,12 +288,81 @@ void main() {
       expect(find.byKey(const Key('req.created')), findsOneWidget);
       final items = (await tester.runAsync(() => board.watchBoard('nestofar').first))!.items;
       final issue = items.firstWhere((i) => i.title == 'Export invoices as CSV');
-      expect(issue.labels, contains('spec:approved'));
+      expect(issue.labels, containsAll(['spec:approved', 'feature']));
       expect(issue.statusOptionId, 'todo');
       expect(issue.body, contains('## Acceptance criteria'));
       final run = runs.all.firstWhere((r) => r.issueNumber == issue.number);
       expect(run.step, WorkflowStep.triage);
       expect(run.status, AgentRunStatus.unassigned, reason: 'auto-pick is off by default');
+
+      // The thread remembers it, so reopening cannot create a second issue.
+      final thread = (await tester.runAsync(() => chats.watchThreads().first))!
+          .firstWhere((t) => t.title == 'Export invoices as CSV');
+      expect((thread.runId, thread.issueNumber), (run.id, issue.number));
+      c.invalidate(requirementControllerProvider);
+      await go(tester, c, AppRoute.chats);
+      await go(tester, c, AppRoute.requirement);
+      expect(find.text('Issue #${issue.number} is in Backlog'), findsOneWidget);
+      expect(approve, findsNothing);
+    });
+
+    testWidgets('requirement chat: Other and one of two answers are sent as typed', (tester) async {
+      await pumpAgents(tester);
+      await tester.tap(find.byKey(const Key('board.askRequirement')));
+      await settle(tester);
+      await describe(tester, 'Share an album');
+      FilledButton send() => tester.widget(find.byKey(const Key('req.sendAnswers')));
+      expect(send().onPressed, isNull);
+      await tester.ensureVisible(find.byKey(const Key('req.other.0')));
+      await tester.tap(find.byKey(const Key('req.other.0')));
+      await tester.pump();
+      await tester.enterText(find.byKey(const Key('req.answer.0')), 'Only invited people');
+      await tester.pump();
+      expect(find.text('1 of 2 answered'), findsOneWidget);
+      expect(find.text('Send 1 of 2'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('req.sendAnswers')));
+      await tester.tap(find.byKey(const Key('req.sendAnswers')));
+      await settle(tester);
+      expect(find.textContaining('1. Who can use it? → Only invited people'), findsOneWidget);
+    });
+
+    testWidgets('requirement chat: a failed reply can be asked for again', (tester) async {
+      var fail = true;
+      final runtime = FakeAgentRuntime();
+      runtime.script = (inv) {
+        if (!fail) return runtime.defaultEvents(inv);
+        return const [RunError('Claude Code stopped')];
+      };
+      await pumpAgents(tester, runtime: runtime);
+      await tester.tap(find.byKey(const Key('board.askRequirement')));
+      await settle(tester);
+      await describe(tester, 'Share an album');
+      expect(find.text('Claude Code stopped'), findsOneWidget);
+      expect(runtime.invocations.single.systemPrefix, kRequirementChatPrompt);
+
+      fail = false;
+      await tester.tap(find.byKey(const Key('req.retry')));
+      await settle(tester);
+      expect(find.text('Who can use it?'), findsOneWidget);
+      expect(find.byKey(const Key('req.retry')), findsNothing);
+      // The message was not posted twice.
+      expect('User: Share an album'.allMatches(runtime.invocations.last.prompt), hasLength(1));
+    });
+
+    testWidgets('requirement chat: a refused issue shows why under Approve', (tester) async {
+      final (c, _, chats, board) = await pumpAgents(tester);
+      board.refuseCreate = 'Resource not accessible';
+      await tester.tap(find.byKey(const Key('board.askRequirement')));
+      await settle(tester);
+      await describe(tester, 'Share an album');
+      await answer(tester);
+      await tester.tap(find.byKey(const Key('req.approve')));
+      await settle(tester);
+      expect(tester.widget<Text>(find.byKey(const Key('req.approveError'))).data, 'Resource not accessible');
+      expect(find.byKey(const Key('req.created')), findsNothing);
+      final threads = (await tester.runAsync(() => chats.watchThreads().first))!;
+      expect(threads.firstWhere((t) => t.title == 'Share an album').runId, isNull);
+      expect(location(c), AppRoute.requirement.path);
     });
 
     testWidgets('Settings → Agents: concurrency warns above 2', (tester) async {
