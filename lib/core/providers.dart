@@ -8,13 +8,16 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../features/agents/data/agent_recovery.dart';
+import '../features/agents/data/agent_scheduler.dart';
 import '../features/agents/data/agent_step_runner.dart';
 import '../features/agents/data/checks_runner.dart';
 import '../features/agents/data/claude_cli_runtime.dart';
 import '../features/agents/data/db_agent_chat_repo.dart';
 import '../features/agents/data/db_agent_run_repo.dart';
 import '../features/agents/data/db_lesson_store.dart';
+import '../features/agents/data/git_agent_publisher.dart';
 import '../features/agents/data/git_workspace.dart';
+import '../features/agents/data/lesson_capture.dart';
 import '../features/agents/data/ollama_local_model.dart';
 import '../features/agents/data/resource_governor.dart';
 import '../features/auth/data/github_auth.dart';
@@ -971,9 +974,15 @@ final agentChatRepoProvider = Provider<AgentChatRepo>((ref) {
   return DbAgentChatRepo(ref.watch(databaseProvider));
 });
 
-/// Runs one workflow step for real (the orchestrator, #95, decides when).
-final agentStepRunnerProvider = Provider<AgentStepRunner>(
-  (ref) => AgentStepRunner(
+/// Every role: built-in, then the user's custom ones.
+final agentRoleListProvider = Provider<List<AgentRole>>(
+  (ref) => [...builtInRoles, ...ref.watch(appSettingsProvider.select((s) => s.agentCustomRoles))],
+);
+
+/// Runs one workflow step for real (the loop decides when).
+final agentStepRunnerProvider = Provider<AgentStepRunner>((ref) {
+  AgentRole? roleOf(String id) => roleById(id, roles: ref.read(agentRoleListProvider));
+  return AgentStepRunner(
     runtime: ref.watch(agentRuntimeProvider),
     runs: ref.watch(agentRunRepoProvider),
     workspace: ref.watch(agentWorkspaceProvider),
@@ -981,11 +990,49 @@ final agentStepRunnerProvider = Provider<AgentStepRunner>(
     governor: ref.watch(resourceGovernorProvider),
     settingsFor: (id) => ref.read(appSettingsProvider).agentSettingsFor(id),
     modelFor: (roleId) =>
-        ref.read(appSettingsProvider).agentModels[roleId] ??
-        roleById(roleId)?.defaultModel ??
-        ModelTier.sonnet,
-  ),
+        ref.read(appSettingsProvider).agentModels[roleId] ?? roleOf(roleId)?.defaultModel ?? ModelTier.sonnet,
+    roleOf: roleOf,
+    checkTools: (dir) => checkTools(checkCommands(dir)),
+  );
+});
+
+/// Pushes agent branches and opens their PRs (the app does it, never the agent).
+final agentPublisherProvider = Provider<AgentPublisher>((ref) {
+  if (ref.watch(githubDemoProvider)) return FakeAgentPublisher();
+  return GitAgentPublisher(client: ref.watch(githubClientProvider));
+});
+
+final lessonCaptureProvider = Provider<LessonCapture>(
+  (ref) => LessonCapture(model: ref.watch(localModelProvider), lessons: ref.watch(lessonStoreProvider)),
 );
+
+/// The agent run loop. Started by the shell once Agents (beta) is on; a
+/// record-only fake in demo mode and tests.
+final agentLoopProvider = Provider<AgentLoop>((ref) {
+  if (ref.watch(githubDemoProvider)) return FakeAgentLoop();
+  final lessons = ref.watch(lessonStoreProvider);
+  final loop = AgentScheduler(
+    runs: ref.watch(agentRunRepoProvider),
+    chats: ref.watch(agentChatRepoProvider),
+    board: ref.watch(boardRepoProvider),
+    steps: ref.watch(agentStepRunnerProvider),
+    workspace: ref.watch(agentWorkspaceProvider),
+    publisher: ref.watch(agentPublisherProvider),
+    localModel: ref.watch(localModelProvider),
+    lessons: ref.watch(lessonCaptureProvider),
+    lessonStore: lessons,
+    notify: (n) => ref.read(notificationCenterProvider).post(n),
+    settingsFor: (id) => ref.read(appSettingsProvider).agentSettingsFor(id),
+    autoPickProjects: () => [
+      for (final e in ref.read(appSettingsProvider).agentProjects.entries)
+        if (e.value.autoPick) e.key,
+    ],
+    enabled: () => ref.read(appSettingsProvider).agentsEnabled,
+  )..start();
+  if (lessons is DbLessonStore) unawaited(lessons.archiveExpired());
+  ref.onDispose(loop.dispose);
+  return loop;
+});
 
 /// A run's live output (run drawer).
 final agentRunLogProvider = StreamProvider.family<List<RunLogLine>, String>(

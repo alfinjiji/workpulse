@@ -1,4 +1,6 @@
 import '../models/agents.dart';
+import '../result.dart';
+import 'context_pack.dart';
 
 // The seven built-in roles (#92), their colours and accessories (from the
 // design's avatar system), default models and tool allowlists. Prompts are
@@ -156,3 +158,59 @@ List<String> checkTools(Iterable<String> commands) => [
   for (final c in commands)
     if (c.trim().isNotEmpty) 'Bash(${c.trim().split(RegExp(r'\s+')).take(2).join(' ')}:*)',
 ];
+
+/// Tools a custom role can be given in Settings. `Edit` or `Write` makes it
+/// a coding role (it gets a worktree and the project's check commands).
+const kCustomRoleTools = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'WebFetch'];
+
+/// Builds a custom role from the Settings editor, or says why it can't be
+/// saved. A new role gets a slug id from [name] that is unique among
+/// [takenIds] and the built-in roles; [id] keeps an edited role's id.
+Result<AgentRole, String> buildCustomRole({
+  String? id,
+  required String name,
+  required int color,
+  required AvatarAccessory accessory,
+  required String prompt,
+  required List<String> tools,
+  required ModelTier model,
+  Iterable<String> takenIds = const [],
+}) {
+  final trimmed = name.trim();
+  if (trimmed.isEmpty) return const Err('Give the role a name.');
+  if (prompt.trim().isEmpty) return const Err('Write what the role does.');
+  final tokens = estimateTokens(prompt);
+  if (tokens > kMaxRolePromptTokens) {
+    return Err('The prompt is $tokens tokens; keep it under $kMaxRolePromptTokens.');
+  }
+  if (tools.isEmpty) return const Err('Pick at least one tool.');
+  final taken = {...takenIds, for (final r in builtInRoles) r.id};
+  var roleId = id;
+  if (roleId == null) {
+    final slug = trimmed
+        .toLowerCase()
+        .replaceAll(RegExp('[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    final base = slug.isEmpty ? 'role' : slug;
+    roleId = base;
+    for (var n = 2; taken.contains(roleId); n++) {
+      roleId = '$base-$n';
+    }
+  }
+  return Ok(
+    AgentRole(
+      id: roleId!,
+      name: trimmed,
+      color: color,
+      accessory: accessory,
+      defaultModel: model,
+      allowedTools: [
+        for (final t in kCustomRoleTools)
+          if (tools.contains(t)) t,
+      ],
+      prompt: prompt.trim(),
+      canEdit: tools.contains('Edit') || tools.contains('Write'),
+      isCustom: true,
+    ),
+  );
+}

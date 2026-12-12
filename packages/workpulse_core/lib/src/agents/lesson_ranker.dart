@@ -18,9 +18,10 @@ Set<String> lessonTerms(String text) => {
   for (final m in RegExp(r'[a-z0-9_]{3,}').allMatches(text.toLowerCase())) m.group(0)!,
 };
 
-/// Share of [terms] found in [lesson]'s rule and tags, 0..1.
+/// Share of the words in [terms] (titles, rules, tags) found in [lesson]'s
+/// rule and tags, 0..1.
 double keywordScore(Lesson lesson, Iterable<String> terms) {
-  final wanted = terms.map((t) => t.toLowerCase()).toSet();
+  final wanted = {for (final t in terms) ...lessonTerms(t)};
   if (wanted.isEmpty) return 0;
   final have = {...lessonTerms(lesson.rule), for (final t in lesson.tags) t.toLowerCase()};
   return wanted.where(have.contains).length / wanted.length;

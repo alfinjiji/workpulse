@@ -217,6 +217,7 @@ class RequirementController extends Notifier<RequirementState> {
       run = kEngine.next(run, e, settings, now).run;
     }
     await ref.read(agentRunRepoProvider).save(run);
+    ref.read(agentLoopProvider).poke();
   }
 }
 

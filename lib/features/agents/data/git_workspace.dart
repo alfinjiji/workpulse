@@ -74,7 +74,31 @@ class GitAgentWorkspace implements AgentWorkspace {
   }
 
   @override
+  Future<AppResult<String>> diff(Worktree worktree, {int maxChars = 6000}) async {
+    if (!exists(worktree.path)) return Err(NotFoundFailure('The worktree ${worktree.path} is gone'));
+    final base = await _git(['merge-base', 'HEAD', 'origin/HEAD'], worktree.path);
+    // Committed and uncommitted changes since the branch left the default branch.
+    final r = await _git([
+      'diff',
+      '--no-color',
+      '-U2',
+      if (base.ok) base.out.trim() else 'HEAD',
+    ], worktree.path);
+    if (!r.ok) return Err(UnknownFailure("Couldn't read the diff: ${r.err.trim()}"));
+    final text = maskSecrets(r.out);
+    return Ok(
+      text.length > maxChars ? '${text.substring(0, maxChars)}\n[…diff cut at $maxChars characters]' : text,
+    );
+  }
+
+  @override
   Future<AppResult<void>> remove(Worktree worktree) async {
+    // A cleanup only knows the branch: the path follows from it.
+    if (worktree.path.isEmpty) {
+      return remove(
+        Worktree(repo: worktree.repo, path: pathFor(worktree.repo, worktree.branch), branch: worktree.branch),
+      );
+    }
     final clone = await _clonePath(worktree.repo);
     if (clone != null && Directory(clone).existsSync()) {
       await _git(['worktree', 'remove', '--force', worktree.path], clone);

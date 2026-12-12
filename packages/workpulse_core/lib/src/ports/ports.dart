@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import '../agents/workflow_engine.dart';
 import '../failures.dart';
 import '../models/agents.dart';
 import '../models/docker.dart';
@@ -557,6 +558,32 @@ abstract interface class AgentWorkspace {
   Future<AppResult<Worktree>> open(RepoRef repo, String branch);
   Future<AppResult<CheckReport>> runChecks(Worktree worktree);
   Future<AppResult<void>> remove(Worktree worktree);
+
+  /// The branch's changes since it left the default branch (`git diff`),
+  /// at most [maxChars] long: what the review reads instead of transcripts.
+  Future<AppResult<String>> diff(Worktree worktree, {int maxChars = 6000});
+}
+
+/// The app's side of publishing agent work: it pushes `agent/*` branches and
+/// opens the PR; agents never push. Merging happens only after the user
+/// approved the merge gate.
+abstract interface class AgentPublisher {
+  /// Pushes [worktree]'s branch and opens a PR whose body closes the issue.
+  /// Returns the PR number.
+  Future<AppResult<int>> openPr(Worktree worktree, {required String title, required String body});
+
+  Future<AppResult<void>> merge(RepoRef repo, int prNumber);
+}
+
+/// The run loop: picks issues, runs steps, and carries out the engine's
+/// effects. Screens hand it the transitions they cause (gate approvals …).
+abstract interface class AgentLoop {
+  /// Carries out [transition]'s effects and writes its chat lines; [before]
+  /// is the run as it was. The run itself is already saved.
+  Future<void> handle(AgentRun before, Transition transition);
+
+  /// Something changed (a gate was approved, a setting flipped): look for work now.
+  void poke();
 }
 
 /// Chat threads: requirement chats with the user and agent-to-agent task threads.
@@ -566,4 +593,7 @@ abstract interface class AgentChatRepo {
   Future<AppResult<AgentThread>> createThread(AgentThread thread);
   Future<AppResult<void>> post(AgentMessage message);
   Future<AppResult<void>> markSeen(String threadId);
+
+  /// Marks [threadId] as waiting on the user (a gate, a question, a block).
+  Future<AppResult<void>> flag(String threadId);
 }

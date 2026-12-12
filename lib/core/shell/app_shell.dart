@@ -52,6 +52,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     ref.read(crashReportingSyncProvider);
     // Marks deploys from this machine that a previous session left running as failed.
     if (ref.read(pipelinesEnabledProvider)) ref.read(localDeployerProvider);
+    // The agent run loop starts once Agents (beta) is on (it idles while off).
+    ref.listenManual(agentsEnabledProvider, (_, on) {
+      if (on) ref.read(agentLoopProvider);
+    }, fireImmediately: true);
     // The screen a crash happened on goes into its report.
     ref.read(crashReporterProvider).screen = () => mounted ? GoRouter.maybeOf(context)?.state.uri.path : null;
     _taps = ref.read(desktopNotifierProvider)?.taps.listen(_onDesktopTap);

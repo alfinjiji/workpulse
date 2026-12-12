@@ -149,6 +149,16 @@ class GitHubClient {
     );
   }
 
+  /// `PUT` on the REST API with a JSON body, e.g. merging a pull request.
+  Future<AppResult<Object?>> put(String path, Map<String, Object?> body, {String? token}) async {
+    final used = token ?? await _token();
+    return _send(
+      used,
+      () => _http.put(_api.resolve(path), headers: _headers(used), body: jsonEncode(body)),
+      write: true,
+    );
+  }
+
   Future<AppResult<Object?>> _send(
     String? token,
     Future<http.Response> Function() request, {
