@@ -1079,7 +1079,11 @@ class FakeUpdater implements Updater {
 }
 
 class FakeNotesRepo implements NotesRepo {
-  FakeNotesRepo() : _notes = ValueStream(Seed.notes()), _stickies = ValueStream(Seed.stickies());
+  FakeNotesRepo()
+    : _notes = ValueStream(Seed.notes()),
+      _stickies = ValueStream(Seed.stickies()),
+      _todos = ValueStream(Seed.todos());
+  final ValueStream<List<Todo>> _todos;
   final ValueStream<List<Note>> _notes;
   final ValueStream<List<Sticky>> _stickies;
 
@@ -1111,6 +1115,22 @@ class FakeNotesRepo implements NotesRepo {
   @override
   Future<void> deleteSticky(String id) async =>
       _stickies.value = _stickies.value.where((s) => s.id != id).toList();
+
+  @override
+  Stream<List<Todo>> watchTodos() => _todos.stream;
+
+  @override
+  Future<Todo> upsertTodo(Todo todo) async {
+    final stamped = todo.stamped(DateTime.now());
+    if (stamped.title.isEmpty) throw ArgumentError('A todo needs a title');
+    final list = _todos.value;
+    final exists = list.any((t) => t.id == todo.id);
+    _todos.value = exists ? [for (final t in list) t.id == todo.id ? stamped : t] : [...list, stamped];
+    return stamped;
+  }
+
+  @override
+  Future<void> deleteTodo(String id) async => _todos.value = _todos.value.where((t) => t.id != id).toList();
 
   @override
   Future<void> reorderStickies(List<String> orderedIds) async {

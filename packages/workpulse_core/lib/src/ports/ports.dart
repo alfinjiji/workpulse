@@ -309,6 +309,12 @@ abstract interface class NotesRepo {
 
   /// Rewrites positions so [orderedIds] appear in that order.
   Future<void> reorderStickies(List<String> orderedIds);
+
+  Stream<List<Todo>> watchTodos();
+
+  /// Adds or replaces a todo. Its title is trimmed and must not be empty.
+  Future<Todo> upsertTodo(Todo todo);
+  Future<void> deleteTodo(String id);
 }
 
 /// GitHub Actions (later maybe other CI) for one pipeline project: runs,
