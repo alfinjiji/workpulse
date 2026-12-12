@@ -385,7 +385,7 @@ void main() {
       final stickies = (await tester.runAsync(() => c.read(notesRepoProvider).watchStickies().first))!;
       final s = stickies.first;
       await tester.tap(find.byKey(Key('sticky.delete.${s.id}')));
-      await tester.pump(const Duration(milliseconds: 400)); // double-tap-to-edit window
+      await tester.pump(const Duration(milliseconds: 400)); // the card opens on tap
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
       await tester.pumpAndSettle();
       final after = (await tester.runAsync(() => c.read(notesRepoProvider).watchStickies().first))!;
