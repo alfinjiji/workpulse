@@ -85,13 +85,41 @@ class SpecDraft {
       story: (parts['story'] ?? const []).join(' '),
       criteria: bullets('acceptance criteria'),
       outOfScope: bullets('out of scope'),
-      open: bullets('open'),
+      open: [
+        for (final l in bullets('open'))
+          if (!_isPlaceholder(l)) l,
+      ],
       size: TaskSize.parse(detail('size')),
       labels: [
         for (final l in (detail('labels') ?? '').split(','))
           if (l.trim().isNotEmpty) l.trim(),
       ],
     );
+  }
+
+  /// A line under `## Open` that says nothing is open: `none`, `(none)`,
+  /// `n/a`, a dash, or the echoed template hint.
+  static bool _isPlaceholder(String line) {
+    final t = line
+        .toLowerCase()
+        .replaceAll(RegExp(r'[*_`()\[\]]'), '')
+        .replaceAll(RegExp(r'[\s.!]+$'), '')
+        .trim();
+    return const {
+      '',
+      '-',
+      '–',
+      '—',
+      'none',
+      'n/a',
+      'na',
+      'nothing',
+      'nothing open',
+      'nothing is open',
+      'no open questions',
+      'none open',
+      'leave empty when nothing is open',
+    }.contains(t);
   }
 
   /// The issue's body.
@@ -139,5 +167,38 @@ class AgentQuestion {
   return (intro: intro.join('\n'), questions: [for (final (t, o) in questions) AgentQuestion(t, o)]);
 }
 
-/// Whether a requirement engineer reply is a spec (it has a Story section).
+/// Whether a requirement engineer reply holds a spec (it has a Story section).
 bool isSpecReply(String reply) => RegExp(r'^## Story', multiLine: true).hasMatch(reply);
+
+/// A reply split into what belongs in the chat (intro and questions) and the
+/// spec, which starts at the `# ` title before `## Story`. Questions are read
+/// from `chat` only, so numbered criteria are never taken for questions.
+({String chat, String? spec}) splitReply(String reply) {
+  final lines = reply.split('\n');
+  final story = lines.indexWhere((l) => l.startsWith('## Story'));
+  if (story < 0) return (chat: reply.trim(), spec: null);
+  var start = story;
+  for (var i = story - 1; i >= 0; i--) {
+    if (lines[i].startsWith('# ')) {
+      start = i;
+      break;
+    }
+  }
+  // Models often fence the spec, or rule it off.
+  final chat = lines.sublist(0, start);
+  var fenced = false;
+  while (chat.isNotEmpty) {
+    final last = chat.last.trim();
+    if (last.startsWith('```')) {
+      fenced = true;
+    } else if (last.isNotEmpty && last != '---') {
+      break;
+    }
+    chat.removeLast();
+  }
+  final spec = lines.sublist(start);
+  while (fenced && spec.isNotEmpty && (spec.last.trim().isEmpty || spec.last.trim() == '```')) {
+    spec.removeLast();
+  }
+  return (chat: chat.join('\n').trim(), spec: spec.join('\n'));
+}
