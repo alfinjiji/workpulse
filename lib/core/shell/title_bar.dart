@@ -5,6 +5,7 @@ import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../features/notes/presentation/notes_controller.dart';
 import '../../features/notes/presentation/sticky_panel.dart';
+import '../../features/notes/presentation/todo_panel.dart';
 import '../project_colors.dart';
 import '../providers.dart';
 import '../router/routes.dart';
@@ -58,6 +59,7 @@ class TitleBar extends ConsumerWidget {
               ),
             ),
           ),
+          const _TodoButton(),
           const _StickyButton(),
           const SizedBox(width: 6),
           const SyncNowButton(),
@@ -118,6 +120,24 @@ class TitleBar extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Opens the todo panel; shows how many are open.
+class _TodoButton extends ConsumerWidget {
+  const _TodoButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final open = ref.watch(todosProvider.select((t) => t.value?.where((x) => !x.done).length ?? 0));
+    return _CountButton(
+      key: const Key('titlebar.todos'),
+      icon: Icons.check_circle_outline,
+      count: open,
+      label: 'Todos, $open open',
+      tooltip: 'Todos (Ctrl+Shift+D)',
+      onPressed: () => showTodoPanel(context),
     );
   }
 }

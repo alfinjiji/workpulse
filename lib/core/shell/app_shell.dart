@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/docker/presentation/autostart_toast.dart';
 import '../../features/notes/presentation/sticky_panel.dart';
+import '../../features/notes/presentation/todo_panel.dart';
 import '../../features/notifications/data/desktop_notifier.dart';
 import '../../features/notifications/presentation/notification_actions.dart';
 import '../../features/terminal/presentation/close_sessions_dialog.dart';
@@ -105,8 +106,8 @@ class _AppShellState extends ConsumerState<AppShell> {
   ];
 
   /// App-wide keys: Ctrl+1…9 the sidebar screens, Ctrl+, Settings,
-  /// Ctrl+Shift+N notifications, Ctrl+Shift+S stickies, F5 / Ctrl+R refresh
-  /// GitHub data.
+  /// Ctrl+Shift+N notifications, Ctrl+Shift+S stickies, Ctrl+Shift+D todos,
+  /// F5 / Ctrl+R refresh GitHub data.
   Map<ShortcutActivator, VoidCallback> _shortcuts() {
     final items = sidebarRoutes(
       ref.read(capabilitiesProvider),
@@ -129,6 +130,8 @@ class _AppShellState extends ConsumerState<AppShell> {
           context.go(AppRoute.notifications.path),
       const SingleActivator(LogicalKeyboardKey.keyS, control: true, shift: true): () =>
           unawaited(showStickyPanel(context)),
+      const SingleActivator(LogicalKeyboardKey.keyD, control: true, shift: true): () =>
+          unawaited(showTodoPanel(context)),
       const SingleActivator(LogicalKeyboardKey.f5): refresh,
       const SingleActivator(LogicalKeyboardKey.keyR, control: true): refresh,
     };
