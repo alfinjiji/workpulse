@@ -58,6 +58,7 @@ flutter:
     - packages/workpulse_core/pubspec.yaml
     - packages/workpulse_core/lib/
     - packages/workpulse_core/lib/src/
+    - packages/workpulse_core/lib/src/agents/
     - packages/workpulse_core/lib/src/crypto/
     - packages/workpulse_core/lib/src/fakes/
     - packages/workpulse_core/lib/src/logging/

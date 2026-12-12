@@ -2,14 +2,22 @@
 /// and Android. No Flutter imports.
 library;
 
+export 'src/agents/budget.dart';
+export 'src/agents/context_pack.dart';
+export 'src/agents/failure_trim.dart';
+export 'src/agents/lesson_ranker.dart';
+export 'src/agents/roles.dart';
+export 'src/agents/workflow_engine.dart';
 export 'src/crypto/crypto_box.dart';
 export 'src/crypto/encrypted_vault_repo.dart';
 export 'src/failures.dart';
+export 'src/fakes/agents_fakes.dart';
 export 'src/fakes/fakes.dart';
 export 'src/fakes/pipelines_fakes.dart';
 export 'src/fakes/seed.dart';
 export 'src/fakes/value_stream.dart';
 export 'src/logging/secret_mask.dart';
+export 'src/models/agents.dart';
 export 'src/models/container_role.dart';
 export 'src/models/docker.dart';
 export 'src/models/github.dart';

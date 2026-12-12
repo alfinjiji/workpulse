@@ -1,3 +1,4 @@
+import '../models/agents.dart';
 import '../models/docker.dart';
 import '../models/github.dart';
 import '../models/notes.dart';
@@ -942,6 +943,288 @@ env: [DATABASE_URL, STRIPE_SECRET_KEY, SSH_DEPLOY_KEY]
           ],
         ),
         readError: 'ssh: connect to host office.lan port 22: No route to host',
+      ),
+    ];
+  }
+
+  // --- Agents (#92) -----------------------------------------------------------
+
+  /// Auto-pick is on for nestofar only, so both board flows show.
+  static ProjectAgentSettings agentSettings(String projectId) =>
+      ProjectAgentSettings(autoPick: projectId == 'nestofar');
+
+  static List<AgentRun> agentRuns() {
+    AgentRun run(
+      String id,
+      int issue,
+      String title,
+      String role,
+      WorkflowStep step,
+      AgentRunStatus status, {
+      Duration ago = const Duration(minutes: 12),
+      Gate? gate,
+      TaskSize size = TaskSize.m,
+      bool isUi = false,
+      int input = 40000,
+      int output = 9000,
+      int cacheRead = 180000,
+      int attempts = 0,
+      bool escalated = false,
+      int? prNumber,
+      String? blockedReason,
+      List<String> failures = const [],
+      Map<HandoffKind, String> handoffs = const {},
+    }) => AgentRun(
+      id: id,
+      projectId: 'nestofar',
+      repo: nestofar.repo,
+      itemId: 'nestofar-$issue',
+      issueNumber: issue,
+      title: title,
+      roleId: role,
+      step: step,
+      status: status,
+      gate: gate,
+      size: size,
+      isUi: isUi,
+      withArchitect: size.isLarge,
+      sessionId: 'sess-$id',
+      attempts: attempts,
+      escalated: escalated,
+      usage: TokenUsage(input: input, output: output, cacheRead: cacheRead),
+      branch: 'agent/$issue-${title.toLowerCase().split(' ').take(3).join('-')}',
+      prNumber: prNumber,
+      blockedReason: blockedReason,
+      failures: failures,
+      handoffs: handoffs,
+      createdAt: now.subtract(ago * 3),
+      updatedAt: now.subtract(ago),
+    );
+
+    return [
+      run(
+        'run-88',
+        88,
+        'Album cover picker',
+        'dev',
+        WorkflowStep.code,
+        AgentRunStatus.running,
+        ago: const Duration(minutes: 2),
+        handoffs: {HandoffKind.plan: _plan88},
+      ),
+      run(
+        'run-90',
+        90,
+        'Retry failed thumbnail jobs',
+        'dev',
+        WorkflowStep.code,
+        AgentRunStatus.blocked,
+        ago: const Duration(minutes: 40),
+        attempts: 1,
+        escalated: true,
+        input: 120000,
+        output: 31000,
+        cacheRead: 520000,
+        blockedReason: 'Checks still fail: 1 test failing',
+        failures: const ["test/thumbs/retry_test.dart:41: Expected: 3 attempts  Actual: 4"],
+      ),
+      run(
+        'run-91',
+        91,
+        'Tenant storage quota dashboard',
+        'uiux',
+        WorkflowStep.plan,
+        AgentRunStatus.waiting,
+        gate: Gate.plan,
+        size: TaskSize.l,
+        isUi: true,
+        ago: const Duration(minutes: 6),
+        input: 22000,
+        output: 6000,
+        cacheRead: 60000,
+        handoffs: {HandoffKind.plan: _plan91},
+      ),
+      run(
+        'run-84',
+        84,
+        'Invite links expire after 7 days',
+        'dev',
+        WorkflowStep.prOpen,
+        AgentRunStatus.waiting,
+        gate: Gate.merge,
+        size: TaskSize.s,
+        prNumber: 89,
+        ago: const Duration(hours: 1),
+        input: 61000,
+        output: 14000,
+        cacheRead: 240000,
+      ),
+    ];
+  }
+
+  static const _plan88 =
+      'Files: lib/albums/cover_picker.dart (new), lib/albums/album_page.dart.\n'
+      'Steps: 1. grid of album photos with a selected ring; 2. PATCH /albums/:id cover_photo_id; '
+      '3. optimistic update with rollback.\nTests: widget test for selection, repo test for the PATCH.';
+
+  static const _plan91 =
+      'Files: lib/admin/quota_page.dart (new), lib/admin/quota_repo.dart (new), api/routes/quota.ts.\n'
+      'Design: one card per tenant, bar = used / quota, red above 90%.\n'
+      'Steps: 1. GET /tenants/quota; 2. page with sort by usage; 3. empty and error states.\n'
+      'Risks: the usage query scans uploads; add an index on (tenant_id, size).';
+
+  static List<Lesson> lessons() => [
+    Lesson(
+      id: 'lesson-1',
+      projectId: 'nestofar',
+      roleId: 'dev',
+      tags: const ['drift', 'migration'],
+      rule: 'Bump the drift schemaVersion and add a migration step whenever a table changes.',
+      source: LessonSource.failedChecks,
+      evidence: 'PR #71 checks',
+      hits: 3,
+      hitProjects: const {'nestofar'},
+      createdAt: now.subtract(const Duration(days: 20)),
+      lastUsedAt: now.subtract(const Duration(days: 1)),
+    ),
+    Lesson(
+      id: 'lesson-2',
+      projectId: 'nestofar',
+      tags: const ['theme', 'colors'],
+      rule: 'Use AppColors tokens; never hard-code hex colours in widgets.',
+      source: LessonSource.principalReview,
+      evidence: 'PR #77 review',
+      hits: 2,
+      hitProjects: const {'nestofar'},
+      createdAt: now.subtract(const Duration(days: 12)),
+      lastUsedAt: now.subtract(const Duration(days: 2)),
+      status: LessonStatus.pinned,
+    ),
+    Lesson(
+      id: 'lesson-3',
+      roleId: 'dev',
+      tags: const ['tests', 'timers'],
+      rule: 'No real sleeps in tests; use a fake clock.',
+      source: LessonSource.prComment,
+      evidence: 'core-be PR #12 comment',
+      hits: 4,
+      hitProjects: const {'nestofar', 'core-be'},
+      createdAt: now.subtract(const Duration(days: 30)),
+      lastUsedAt: now.subtract(const Duration(days: 3)),
+    ),
+    Lesson(
+      id: 'lesson-4',
+      projectId: 'core-be',
+      roleId: 'qa',
+      tags: const ['api', 'auth'],
+      rule: 'Every new endpoint needs a 401 test without a token.',
+      source: LessonSource.userRejection,
+      evidence: 'Plan for #33 rejected',
+      createdAt: now.subtract(const Duration(days: 5)),
+    ),
+  ];
+
+  static List<AgentThread> agentThreads() => [
+    AgentThread(
+      id: 'thread-req-1',
+      projectId: 'nestofar',
+      kind: ThreadKind.requirement,
+      title: 'Bulk download of an album',
+      participants: const ['req'],
+      needsYou: true,
+      updatedAt: now.subtract(const Duration(minutes: 3)),
+    ),
+    AgentThread(
+      id: 'thread-91',
+      projectId: 'nestofar',
+      kind: ThreadKind.task,
+      title: 'Tenant storage quota dashboard',
+      runId: 'run-91',
+      issueNumber: 91,
+      participants: const ['principal', 'arch', 'uiux'],
+      needsYou: true,
+      updatedAt: now.subtract(const Duration(minutes: 6)),
+    ),
+    AgentThread(
+      id: 'thread-88',
+      projectId: 'nestofar',
+      kind: ThreadKind.task,
+      title: 'Album cover picker',
+      runId: 'run-88',
+      issueNumber: 88,
+      participants: const ['principal', 'dev'],
+      updatedAt: now.subtract(const Duration(minutes: 2)),
+    ),
+  ];
+
+  static List<AgentMessage> agentMessages() {
+    var i = 0;
+    AgentMessage m(
+      String thread,
+      String from,
+      String text, {
+      String? to,
+      MessageKind kind = MessageKind.text,
+      HandoffKind? handoff,
+      required int minutesAgo,
+    }) => AgentMessage(
+      id: 'msg-${++i}',
+      threadId: thread,
+      from: from,
+      to: to,
+      text: text,
+      kind: kind,
+      handoff: handoff,
+      createdAt: now.subtract(Duration(minutes: minutesAgo)),
+    );
+
+    return [
+      m(
+        'thread-req-1',
+        kUserAuthor,
+        'Guests should be able to download a whole album at once.',
+        minutesAgo: 9,
+      ),
+      m(
+        'thread-req-1',
+        'req',
+        'Got it. Two questions:\n1. Original files or resized?\n2. Who can do it: hosts only, or guests too?',
+        minutesAgo: 8,
+      ),
+      m('thread-req-1', kUserAuthor, 'Originals, and guests too if the host allows it.', minutesAgo: 5),
+      m(
+        'thread-req-1',
+        'req',
+        '## Story\nAs a guest, I can download every photo of an album as one zip.\n'
+            '## Acceptance criteria\n- Originals, zipped on the server\n- Host setting "Allow guest downloads"\n'
+            '- Link valid 24 h\n## Out of scope\nVideo transcoding\n## Details\nnestofar · M · backend, feature',
+        kind: MessageKind.handoff,
+        handoff: HandoffKind.spec,
+        minutesAgo: 3,
+      ),
+      m(
+        'thread-91',
+        'principal',
+        'Size L and UI: bringing in the architect for the plan.',
+        to: 'arch',
+        minutesAgo: 14,
+      ),
+      m('thread-91', 'arch', _plan91, kind: MessageKind.handoff, handoff: HandoffKind.plan, minutesAgo: 8),
+      m('thread-91', 'system', 'Plan waiting for your approval', kind: MessageKind.event, minutesAgo: 6),
+      m(
+        'thread-88',
+        'principal',
+        _plan88,
+        kind: MessageKind.handoff,
+        handoff: HandoffKind.plan,
+        minutesAgo: 20,
+      ),
+      m(
+        'thread-88',
+        'dev',
+        'Starting on the picker grid; reusing PhotoTile.',
+        to: 'principal',
+        minutesAgo: 4,
       ),
     ];
   }

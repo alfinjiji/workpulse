@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../failures.dart';
+import '../models/agents.dart';
 import '../models/docker.dart';
 import '../models/github.dart';
 import '../models/notes.dart';
@@ -495,4 +496,68 @@ abstract interface class LocalDeployer {
   /// Startup: deploys the last session left running are marked failed
   /// (locally and, best effort, on GitHub) and their worktrees removed.
   Future<void> recover();
+}
+
+// --- Agents (#92) -------------------------------------------------------------
+
+/// The AI that does the work: Claude Code's CLI, run headless.
+abstract interface class AgentRuntime {
+  /// Where `claude` is, its version and whether it is signed in; NotFound when missing.
+  Future<AppResult<CliInfo>> detect();
+
+  /// Runs one step. The stream ends after a [RunResult] or a [RunError].
+  Stream<RunEvent> run(AgentInvocation invocation);
+
+  /// Stops the run started for [runId], if any.
+  Future<void> cancel(String runId);
+}
+
+/// The optional small local model (Ollama) for triage, summaries and lessons.
+abstract interface class LocalModel {
+  Future<bool> available();
+
+  /// One JSON answer to [prompt]; Err when the model is off or the reply is not JSON.
+  Future<AppResult<Map<String, Object?>>> json(LocalPrompt prompt);
+}
+
+/// What agents learned from mistakes.
+abstract interface class LessonStore {
+  /// Lessons for [query], ranked and within the prompt limits.
+  Future<List<Lesson>> relevant(LessonQuery query, {int limit = 5, int maxTokens = 300});
+
+  /// Adds [lesson], or counts a hit when the same rule exists.
+  Future<AppResult<Lesson>> upsert(Lesson lesson);
+
+  Future<AppResult<void>> setStatus(String id, LessonStatus status);
+  Future<AppResult<void>> edit(String id, String rule);
+
+  /// All lessons of [projectId] plus the global ones; every lesson when null.
+  Stream<List<Lesson>> watch({String? projectId});
+}
+
+/// Agent runs, persisted so they survive a restart.
+abstract interface class AgentRunRepo {
+  /// Runs that are not done or cancelled; every project's when [projectId] is null.
+  Stream<List<AgentRun>> watchActive({String? projectId});
+  Future<AgentRun?> byId(String id);
+  Future<AppResult<void>> save(AgentRun run);
+
+  /// Weighted tokens [projectId] used on [day] (local date).
+  Future<int> usedOn(String projectId, DateTime day);
+}
+
+/// A git worktree per task, and the repo's checks run in it.
+abstract interface class AgentWorkspace {
+  Future<AppResult<Worktree>> open(RepoRef repo, String branch);
+  Future<AppResult<CheckReport>> runChecks(Worktree worktree);
+  Future<AppResult<void>> remove(Worktree worktree);
+}
+
+/// Chat threads: requirement chats with the user and agent-to-agent task threads.
+abstract interface class AgentChatRepo {
+  Stream<List<AgentThread>> watchThreads({String? projectId});
+  Stream<List<AgentMessage>> watchMessages(String threadId);
+  Future<AppResult<AgentThread>> createThread(AgentThread thread);
+  Future<AppResult<void>> post(AgentMessage message);
+  Future<AppResult<void>> markSeen(String threadId);
 }
