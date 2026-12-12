@@ -5,7 +5,7 @@ import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/db/database.dart';
 
-/// Notes and stickies in SQLite. Deletes leave tombstones for sync; every
+/// Notes, stickies and todos in SQLite. Deletes leave tombstones for sync; every
 /// local change is announced on [changes] (sync debounces on it).
 class DriftNotesRepo implements NotesRepo, NotesSyncLocal {
   DriftNotesRepo(this._db, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
@@ -88,6 +88,31 @@ class DriftNotesRepo implements NotesRepo, NotesSyncLocal {
         );
       }
     });
+    _changes.add(null);
+  }
+
+  @override
+  Stream<List<Todo>> watchTodos() =>
+      (_db.select(_db.todoRows)
+            ..where((t) => t.deleted.equals(false))
+            ..orderBy([(t) => OrderingTerm(expression: t.createdAt), (t) => OrderingTerm(expression: t.id)]))
+          .watch()
+          .map((rows) => [for (final r in rows) _todo(r)]);
+
+  @override
+  Future<Todo> upsertTodo(Todo todo) async {
+    final t = todo.stamped(_clock());
+    if (t.title.isEmpty) throw ArgumentError('A todo needs a title');
+    await _db.into(_db.todoRows).insertOnConflictUpdate(_todoCompanion(t));
+    _changes.add(null);
+    return t;
+  }
+
+  @override
+  Future<void> deleteTodo(String id) async {
+    await (_db.update(_db.todoRows)..where((t) => t.id.equals(id))).write(
+      TodoRowsCompanion(deleted: const Value(true), updatedAt: Value(_clock())),
+    );
     _changes.add(null);
   }
 
@@ -193,6 +218,29 @@ class DriftNotesRepo implements NotesRepo, NotesSyncLocal {
     position: r.position,
     noteId: r.noteId,
     updatedAt: r.updatedAt,
+  );
+
+  static Todo _todo(TodoRow r) => Todo(
+    id: r.id,
+    projectId: r.projectId,
+    title: r.title,
+    done: r.done,
+    doneAt: r.doneAt,
+    due: r.due,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+  );
+
+  static TodoRowsCompanion _todoCompanion(Todo t) => TodoRowsCompanion.insert(
+    id: t.id,
+    projectId: Value(t.projectId),
+    title: Value(t.title),
+    done: Value(t.done),
+    doneAt: Value(t.doneAt),
+    due: Value(t.due),
+    createdAt: t.createdAt,
+    updatedAt: t.updatedAt,
+    deleted: const Value(false),
   );
 
   static SyncRecord _noteRecord(NoteRow r) => r.deleted

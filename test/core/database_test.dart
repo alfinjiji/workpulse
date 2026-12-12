@@ -8,6 +8,7 @@ import 'package:workpulse/core/github/api_cache.dart';
 import 'package:workpulse/core/sync/db_outbox_store.dart';
 import 'package:workpulse/features/deployments/data/db_deploy_secret_binding_store.dart';
 import 'package:workpulse/features/deployments/data/db_pipeline_project_store.dart';
+import 'package:workpulse/features/notes/data/drift_notes_repo.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 void main() {
@@ -376,5 +377,35 @@ void main() {
         'finished_at',
       ]);
     });
+  });
+
+  test('a v13 database gains the todos table on upgrade and keeps its rows', () async {
+    final dir = await Directory.systemTemp.createTemp('wp-db-');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/workpulse.sqlite');
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    addTearDown(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = false);
+
+    // What a v13 install has on disk: everything but todos.
+    final v13 = AppDatabase(NativeDatabase(file));
+    await v13.setSetting('theme', 'dark');
+    final notes = DriftNotesRepo(v13);
+    await notes.upsertNote(Note(id: 'n1', title: 'Kept', body: 'b', updatedAt: DateTime(2026)));
+    await notes.upsertSticky(Sticky(id: 's1', text: 'Kept too', position: 0, updatedAt: DateTime(2026)));
+    notes.dispose();
+    await v13.customStatement('DROP TABLE todos');
+    await v13.customStatement('PRAGMA user_version = 13');
+    await v13.close();
+
+    final db = AppDatabase(NativeDatabase(file));
+    addTearDown(db.close);
+    final repo = DriftNotesRepo(db);
+    addTearDown(repo.dispose);
+    final version = await db.customSelect('PRAGMA user_version').getSingle();
+    expect(version.data.values.single, 14);
+    expect(await db.getSetting('theme'), 'dark');
+    expect((await repo.watchNotes().first).single.title, 'Kept');
+    expect((await repo.watchStickies().first).single.text, 'Kept too');
+    expect(await repo.watchTodos().first, isEmpty);
   });
 }
