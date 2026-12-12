@@ -6,6 +6,7 @@ import '../crypto/encrypted_vault_repo.dart';
 import '../failures.dart';
 import '../models/docker.dart';
 import '../models/github.dart';
+import '../models/local.dart';
 import '../models/notes.dart';
 import '../models/notification.dart';
 import '../models/project.dart';
@@ -493,7 +494,9 @@ class FakeComposeRunner implements ComposeRunner {
       _out.add('Error: container ${project.id}-app-1 exited (1)');
       return const Err(DockerFailure('A container exited during start'));
     }
-    engine.setProjectRunning(project.composeProject, true);
+    for (final name in project.composeProjects) {
+      engine.setProjectRunning(name, true);
+    }
     _out.add('[+] ${project.name} started');
     return const Ok(null);
   }
@@ -502,7 +505,9 @@ class FakeComposeRunner implements ComposeRunner {
   Future<AppResult<void>> down(Project project) async {
     _out.add('[+] Running ${project.name}: docker compose down');
     await Future<void>.delayed(latency);
-    engine.setProjectRunning(project.composeProject, false);
+    for (final name in project.composeProjects) {
+      engine.setProjectRunning(name, false);
+    }
     _out.add('[+] ${project.name} stopped');
     return const Ok(null);
   }
@@ -581,7 +586,7 @@ class FakeProjectSwitcher implements ProjectSwitcher {
 
   @override
   Future<AppResult<void>> stopOthers() async {
-    final keep = {for (final p in _state.value.stack) p.composeProject};
+    final keep = {for (final p in _state.value.stack) ...p.composeProjects};
     final running = await compose.engine.watchRunningProjects().first;
     for (final p in running.where((p) => !keep.contains(p))) {
       compose.engine.setProjectRunning(p, false);
@@ -594,7 +599,10 @@ class FakeProjectSwitcher implements ProjectSwitcher {
     final s = _state.value;
     if (s is! SwitchActive) return const Ok(null);
     for (final p in s.stack) {
-      final total = (await compose.engine.watchProject(p.composeProject).first).length;
+      var total = 0;
+      for (final name in p.composeProjects) {
+        total += (await compose.engine.watchProject(name).first).length;
+      }
       _state.value = SwitchStopping(from: p, total: total);
       final r = await compose.down(p);
       if (r case Err(:final error)) {
@@ -1091,4 +1099,23 @@ class FakeRuntimeStore implements RuntimeStore {
 
   @override
   Future<void> delete(String key) async => values.remove(key);
+}
+
+/// Folders on a pretend machine: [folders] are what a scan finds.
+class FakeWorkspaceSource implements WorkspaceSource {
+  FakeWorkspaceSource([this.folders = const [], this.evidence = const ComposeEvidence()]);
+  List<LocalFolder> folders;
+  ComposeEvidence? evidence;
+
+  @override
+  Future<List<LocalFolder>> scan(List<String> roots) async => folders;
+
+  @override
+  Future<LocalFolder?> inspect(String path) async {
+    final clean = path.trim().replaceFirst(RegExp(r'/+$'), '');
+    return folders.where((f) => f.path == clean).firstOrNull;
+  }
+
+  @override
+  Future<ComposeEvidence?> composeEvidence() async => evidence;
 }

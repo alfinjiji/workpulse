@@ -5,10 +5,12 @@ import 'package:workpulse_core/workpulse_core.dart';
 import 'package:xterm/xterm.dart' as xt;
 
 import '../../../core/app_settings.dart';
+import '../../../core/folder_picker.dart';
 import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/status_dot.dart';
+import '../../docker/presentation/add_project_dialog.dart';
 import '../../docker/presentation/container_role_icon.dart';
 import '../../servers/presentation/add_server_dialog.dart';
 import '../../servers/presentation/connect_server.dart';
@@ -94,7 +96,8 @@ class TerminalPage extends ConsumerWidget {
           _NewTabIntent: CallbackAction<_NewTabIntent>(
             onInvoke: (_) {
               final id = ref.read(selectedProjectProvider);
-              final p = ref.read(projectsProvider).value?.where((p) => p.id == id).firstOrNull;
+              final p = ref.read(localProjectsProvider).where((p) => p.id == id).firstOrNull;
+              if (p != null && p.localPath == null) return _setFolder(context, p);
               return controller.openHost(p ?? const Project(id: '', name: 'home'));
             },
           ),
@@ -231,7 +234,7 @@ class _NewSessionButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final projects = ref.watch(projectsProvider).value ?? const <Project>[];
+    final projects = ref.watch(localProjectsProvider);
     // Every project, the selected one first, so a shell can be opened in any
     // project without switching to it.
     final selected = ref.watch(selectedProjectProvider);
@@ -240,8 +243,8 @@ class _NewSessionButton extends ConsumerWidget {
     final state = ref.watch(switchStateProvider).value;
     final stack = state is SwitchActive ? state.stack : const <Project>[];
     final containers = [
-      for (final p in stack)
-        ...?ref.watch(containersProvider(p.composeProject)).value?.where((c) => c.isRunning),
+      for (final n in stack.expand((p) => p.composeProjects))
+        ...?ref.watch(containersProvider(n)).value?.where((c) => c.isRunning),
     ];
     final controller = ref.read(terminalTabsProvider.notifier);
     PopupMenuEntry<VoidCallback> header(Widget child) => PopupMenuItem(
@@ -268,15 +271,35 @@ class _NewSessionButton extends ConsumerWidget {
               ],
             ),
           ),
-          for (final p in g.members)
-            PopupMenuItem(
-              key: Key('terminal.new.${p.id}'),
-              value: () => controller.openHost(p),
-              child: Text(
-                'Host shell · ${g.isCombined ? '${p.name} · ' : ''}${p.localPath ?? '~'}',
-                style: const TextStyle(fontSize: 13),
+          for (final p in g.members) ...[
+            if (p.localPath == null)
+              PopupMenuItem(
+                key: Key('terminal.new.${p.id}'),
+                value: () => _setFolder(context, p),
+                child: Text(
+                  'Set folder…${g.isCombined ? ' · ${p.name}' : ''}',
+                  style: const TextStyle(fontSize: 13),
+                ),
+              )
+            else
+              PopupMenuItem(
+                key: Key('terminal.new.${p.id}'),
+                value: () => controller.openHost(p),
+                child: Text(
+                  'Host shell · ${g.isCombined ? '${p.name} · ' : ''}${tildePath(p.localPath!)}',
+                  style: const TextStyle(fontSize: 13),
+                ),
               ),
-            ),
+            for (final s in p.stacks.where((s) => s.dir != p.localPath))
+              PopupMenuItem(
+                key: Key('terminal.new.${p.id}.${s.label}'),
+                value: () => controller.openHost(p, dir: s.dir),
+                child: Text(
+                  'Host shell · ${g.isCombined ? '${p.name} · ' : ''}${s.label}',
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ),
+          ],
         ],
         if (containers.isNotEmpty) ...[
           const PopupMenuDivider(height: 8),
@@ -291,6 +314,12 @@ class _NewSessionButton extends ConsumerWidget {
     );
   }
 }
+
+/// Asks for the folder of a project that has none on this machine.
+Future<void> _setFolder(BuildContext context, Project project) => showDialog<bool>(
+  context: context,
+  builder: (_) => AddProjectDialog(projectId: project.id),
+);
 
 const _menuHeader = TextStyle(
   fontSize: 11,
@@ -383,7 +412,7 @@ class _EmptyState extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final projects = ref.watch(projectsProvider).value ?? const <Project>[];
+    final projects = ref.watch(localProjectsProvider);
     final members =
         ProjectGroup.find(projects, ref.watch(selectedProjectProvider))?.members ?? const <Project>[];
     return Center(
@@ -407,9 +436,11 @@ class _EmptyState extends ConsumerWidget {
               for (final p in members)
                 FilledButton.icon(
                   key: Key('terminal.host.${p.id}'),
-                  onPressed: () => ref.read(terminalTabsProvider.notifier).openHost(p),
-                  icon: const Icon(Icons.terminal, size: 16),
-                  label: Text('Host shell in ${p.name}'),
+                  onPressed: () => p.localPath == null
+                      ? _setFolder(context, p)
+                      : ref.read(terminalTabsProvider.notifier).openHost(p),
+                  icon: Icon(p.localPath == null ? Icons.folder_outlined : Icons.terminal, size: 16),
+                  label: Text(p.localPath == null ? 'Set folder for ${p.name}…' : 'Host shell in ${p.name}'),
                 ),
             ],
           ),
@@ -440,7 +471,9 @@ class _SidePanel extends ConsumerWidget {
     final controller = ref.read(terminalTabsProvider.notifier);
     final state = ref.watch(switchStateProvider).value;
     final stack = state is SwitchActive ? state.stack : const <Project>[];
-    final containers = [for (final p in stack) ...?ref.watch(containersProvider(p.composeProject)).value];
+    final containers = [
+      for (final n in stack.expand((p) => p.composeProjects)) ...?ref.watch(containersProvider(n)).value,
+    ];
 
     Widget title(String t) => Padding(
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),

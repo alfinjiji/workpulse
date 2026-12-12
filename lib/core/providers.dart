@@ -38,7 +38,6 @@ import '../features/notifications/data/db_notification_center.dart';
 import '../features/notifications/data/desktop_notifier.dart';
 import '../features/notifications/data/notification_sources.dart';
 import '../features/projects/data/github_project_registry.dart';
-import '../features/projects/data/local_project_registry.dart';
 import '../features/projects/data/workspace_scanner.dart';
 import '../features/pulls/data/github_pull_repo.dart';
 import '../features/update/data/github_updater.dart';
@@ -147,21 +146,36 @@ final githubRegistryProvider = Provider<GitHubProjectRegistry?>(
       : GitHubProjectRegistry(ref.watch(settingsStoreProvider), ref.watch(githubClientProvider)),
 );
 
-/// Linked repos joined with their local folders, when not in demo mode.
-final localRegistryProvider = Provider<LocalProjectRegistry?>((ref) {
-  final github = ref.watch(githubRegistryProvider);
-  if (github == null) return null;
-  final registry = LocalProjectRegistry(
-    github,
-    WorkspaceScanner(),
-    () => ref.read(appSettingsProvider).workspaceRoots,
+/// Where local folders are found (a pretend machine in demo mode).
+final workspaceSourceProvider = Provider<WorkspaceSource>(
+  (ref) => ref.watch(githubDemoProvider) ? FakeWorkspaceSource() : WorkspaceScanner(),
+);
+
+/// Linked repos joined with their local folders, plus local-only projects.
+final localProjectsServiceProvider = Provider<LocalProjectsService>((ref) {
+  final service = LocalProjectsService(
+    linked: ref.watch(githubRegistryProvider) ?? FakeProjectRegistry(),
+    source: ref.watch(workspaceSourceProvider),
+    store: ref.watch(githubDemoProvider) ? FakeRuntimeStore() : ref.watch(runtimeStoreProvider),
+    roots: () => ref.read(appSettingsProvider).workspaceRoots,
   );
-  ref.listen(appSettingsProvider.select((s) => s.workspaceRoots), (_, _) => registry.rescan());
-  return registry;
+  ref.listen(appSettingsProvider.select((s) => s.workspaceRoots), (_, _) => service.rescan());
+  ref.onDispose(service.dispose);
+  return service;
 });
 
-final projectRegistryProvider = Provider<ProjectRegistry>(
-  (ref) => ref.watch(localRegistryProvider) ?? FakeProjectRegistry(),
+final projectRegistryProvider = Provider<ProjectRegistry>((ref) => ref.watch(localProjectsServiceProvider));
+
+/// Everything the Local page lists.
+final localSnapshotProvider = StreamProvider<LocalSnapshot>(
+  (ref) => ref.watch(localProjectsServiceProvider).watch(),
+);
+
+/// Linked and local-only projects: what can be started or opened in a
+/// terminal. Board, PRs and the sidebar use [projectsProvider] (linked only).
+final localProjectsProvider = Provider<List<Project>>(
+  // Until the folders are scanned, the linked projects alone.
+  (ref) => ref.watch(localSnapshotProvider).value?.all ?? ref.watch(projectsProvider).value ?? const [],
 );
 
 Future<Project?> _projectById(Ref ref, String id) async {
@@ -230,19 +244,6 @@ final runningStacksProvider = StreamProvider<Set<String>>(
   (ref) => ref.watch(dockerEngineProvider).watchRunningProjects(),
 );
 
-/// Compose folders found under the workspace roots (none in demo mode).
-final workspacesProvider = StreamProvider<List<LocalWorkspace>>(
-  (ref) => ref.watch(localRegistryProvider)?.watchWorkspaces() ?? Stream.value(const []),
-);
-
-/// Compose folders whose `origin` is not a linked repo.
-final unlinkedWorkspacesProvider = Provider<List<LocalWorkspace>>(
-  (ref) => LocalProjectRegistry.unlinked(
-    ref.watch(projectsProvider).value ?? const [],
-    ref.watch(workspacesProvider).value ?? const [],
-  ),
-);
-
 /// The last lines `docker compose` printed, for the log panel.
 class ComposeLog extends Notifier<List<String>> {
   static const keep = 300;
@@ -265,21 +266,20 @@ final composeLogProvider = NotifierProvider<ComposeLog, List<String>>(ComposeLog
 final runtimeStoreProvider = Provider<RuntimeStore>((ref) => DbRuntimeStore(ref.watch(databaseProvider)));
 
 final projectSwitcherProvider = Provider<ProjectSwitcher>((ref) {
+  final local = ref.watch(localProjectsServiceProvider);
   if (ref.watch(githubDemoProvider)) {
-    final registry = ref.watch(projectRegistryProvider);
     return FakeProjectSwitcher(
       ref.watch(_fakeComposeProvider),
       latency: ref.watch(demoLatencyProvider),
       active: Seed.nestofar,
-      projects: () => registry.watchProjects().first,
+      projects: () async => (await local.snapshot()).visible,
     );
   }
-  final registry = ref.watch(projectRegistryProvider);
   final service = ProjectSwitchService(
     compose: ref.watch(composeRunnerProvider),
     engine: ref.watch(dockerEngineProvider),
     store: ref.watch(runtimeStoreProvider),
-    projects: () => registry.watchProjects().first,
+    projects: () async => (await local.snapshot()).visible,
     startTimeout: () => Duration(seconds: ref.read(appSettingsProvider).startTimeoutSeconds),
   );
   // Finish or roll back a switch the last run did not complete.

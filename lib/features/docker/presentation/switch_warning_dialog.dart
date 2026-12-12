@@ -16,7 +16,7 @@ class SwitchWarningDialog extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final containers = ref.watch(containersProvider(from.composeProject)).value ?? const <ContainerInfo>[];
+    final containers = [for (final n in from.composeProjects) ...?ref.watch(containersProvider(n)).value];
     final now = DateTime.now();
 
     Widget step(int n, InlineSpan text, String command) => Padding(

@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:workpulse/core/providers.dart';
 import 'package:workpulse/features/terminal/presentation/terminal_controller.dart';
 import 'package:workpulse_core/workpulse_core.dart';
-import 'package:xterm/xterm.dart' show TerminalKey;
+import 'package:xterm/xterm.dart' show CellAttr, Terminal, TerminalKey;
 
 import '../helpers/pump_app.dart';
 
@@ -130,6 +130,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('host · ~/projects/amip'), findsOneWidget);
     expect(container.read(selectedProjectProvider), 'nestofar'); // selection unchanged
+  });
+
+  test('private SGR sequences no longer underline the terminal', () {
+    const output = '\x1b[>4;2mplain';
+    bool underlined(String text) {
+      final terminal = Terminal()..write(text);
+      final flags = terminal.buffer.lines[0].getAttributes(0);
+      return flags & CellAttr.underline != 0;
+    }
+
+    expect(underlined(output), isTrue, reason: 'xterm itself still misreads it');
+    expect(underlined(PrivateSgrFilter().add(output)), isFalse);
+  });
+
+  testWidgets('a project without a folder asks for one instead of opening home', (tester) async {
+    await pumpApp(
+      tester,
+      overrides: [
+        localProjectsProvider.overrideWithValue(const [Project(id: 'nestofar', name: 'nestofar')]),
+      ],
+    );
+    await tester.tap(find.byKey(const Key('nav.terminal')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Set folder for nestofar…'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('add.path')), findsOneWidget);
   });
 
   testWidgets('connecting to a prod server shows the red PRODUCTION banner', (tester) async {

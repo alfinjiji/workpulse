@@ -26,6 +26,13 @@ void main() {
   Future<void> scrollToTop(WidgetTester tester) =>
       scrollTo(tester, find.byKey(const Key('local.active')), by: -300);
 
+  /// Brings the Start button of [id] on screen and presses it.
+  Future<void> start(WidgetTester tester, String id) async {
+    await scrollTo(tester, find.byKey(Key('local.start.$id')));
+    await tester.tap(find.byKey(Key('local.start.$id')));
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('shows the active project with containers, roles and actions', (tester) async {
     await pumpApp(tester);
     await openLocal(tester);
@@ -39,22 +46,19 @@ void main() {
     expect(find.text('4/4 containers running'), findsOneWidget);
   });
 
-  testWidgets('other projects: stopped cards, and amip needs setup', (tester) async {
+  testWidgets('other projects: stopped cards with their folders, and amip needs setup', (tester) async {
     await pumpApp(tester);
     await openLocal(tester);
-    expect(find.byKey(const Key('local.card.core-be')), findsOneWidget);
+    await scrollTo(tester, find.byKey(const Key('local.card.core-be')));
     expect(find.text('~/work/lula-core-be · 5 containers'), findsOneWidget);
+    await scrollTo(tester, find.text('No compose file found in ~/projects/amip'));
     expect(find.text('needs setup'), findsOneWidget);
-    expect(find.text('No compose file found in ~/projects/amip'), findsOneWidget);
   });
 
   testWidgets('starting another project warns, then switches', (tester) async {
     await pumpApp(tester);
     await openLocal(tester);
-    await tester.ensureVisible(find.byKey(const Key('local.start.core-be')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('local.start.core-be')));
-    await tester.pumpAndSettle();
+    await start(tester, 'core-be');
 
     expect(find.text('Switch to core-be?'), findsOneWidget);
     expect(
@@ -68,19 +72,17 @@ void main() {
 
     await tester.tap(find.text('Stop nestofar & start core-be'));
     await tester.pumpAndSettle();
+    await scrollToTop(tester);
     expect(inActive(find.text('core-be')), findsOneWidget);
     expect(inActive(find.text('ACTIVE')), findsOneWidget);
     expect(find.text('5/5 running'), findsOneWidget); // title bar pill
-    expect(find.byKey(const Key('local.card.nestofar')), findsOneWidget);
+    await scrollTo(tester, find.byKey(const Key('local.card.nestofar')));
   });
 
   testWidgets('cancelling the warning changes nothing', (tester) async {
     await pumpApp(tester);
     await openLocal(tester);
-    await tester.ensureVisible(find.byKey(const Key('local.start.expense-tracker')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('local.start.expense-tracker')));
-    await tester.pumpAndSettle();
+    await start(tester, 'expense-tracker');
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     await scrollToTop(tester);
@@ -93,14 +95,12 @@ void main() {
     await openLocal(tester);
     await tester.tap(find.byKey(const Key('local.down')));
     await tester.pumpAndSettle();
-    expect(find.text('No project is running. Start one below.'), findsOneWidget);
+    expect(find.byKey(const Key('local.active')), findsNothing);
     expect(find.text('No project running'), findsOneWidget);
 
-    await tester.ensureVisible(find.byKey(const Key('local.start.nestofar')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('local.start.nestofar')));
-    await tester.pumpAndSettle();
+    await start(tester, 'nestofar');
     expect(find.text('Switch to nestofar?'), findsNothing);
+    await scrollToTop(tester);
     expect(inActive(find.text('ACTIVE')), findsOneWidget);
   });
 
@@ -165,7 +165,7 @@ void main() {
       expect(find.text('Removed 9 containers'), findsOneWidget);
       await scrollToTop(tester);
       expect(find.text('3/3 containers running'), findsOneWidget);
-      await scrollTo(tester, find.text('~/work/lula-core-be'));
+      await scrollTo(tester, find.textContaining('~/work/lula-core-be'));
     });
   });
 
@@ -193,7 +193,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(find.text('nestofar is down · 4 containers removed'), findsOneWidget);
-    expect(find.text('No project is running. Start one below.'), findsOneWidget);
+    expect(find.byKey(const Key('local.active')), findsNothing);
     expect(find.text('Taking down…'), findsNothing);
   });
 
@@ -227,7 +227,7 @@ void main() {
   testWidgets('workspace roots can be added and shown in the header', (tester) async {
     await pumpApp(tester);
     await openLocal(tester);
-    await tester.tap(find.text('Add workspace root'));
+    await tester.tap(find.byKey(const Key('local.roots')));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.enterText(find.byKey(const Key('workspace-root-input')), '~/code/');
     await tester.pump();
@@ -235,7 +235,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Workspace roots: ~/projects, ~/work, ~/code ·'), findsOneWidget);
+    expect(find.textContaining('Roots: ~/projects, ~/work, ~/code ·'), findsOneWidget);
   });
 
   testWidgets('a combined project runs all its repos together', (tester) async {
@@ -245,19 +245,68 @@ void main() {
     );
     await tester.pumpAndSettle();
     await openLocal(tester);
-    await tester.ensureVisible(find.byKey(const Key('local.start.core-be')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('local.start.core-be')));
-    await tester.pumpAndSettle();
+    await start(tester, 'core-be');
 
     // No "Switch to …?" warning: core-be joins nestofar instead of replacing it.
     expect(find.byType(SwitchWarningDialog), findsNothing);
-    expect(find.byKey(const Key('local.active.core-be')), findsOneWidget);
-    expect(find.byKey(const Key('local.active.nestofar')), findsOneWidget);
-    expect(find.byKey(const Key('local.card.core-be')), findsNothing);
+    // One card for the combined project, with a section per repo.
+    expect(find.byKey(const Key('local.active.group:nestofar')), findsOneWidget);
+    expect(find.byKey(const Key('local.card.group:nestofar')), findsNothing);
+    expect(inActive(find.byKey(const Key('local.shell.~/projects/nestofar'))), findsOneWidget);
+    expect(inActive(find.byKey(const Key('local.shell.~/work/lula-core-be'))), findsOneWidget);
     expect(find.byKey(const Key('local.stopOthers')), findsNothing); // neither counts as a stray
     final running = await tester.runAsync(() => c.read(dockerEngineProvider).watchRunningProjects().first);
     expect(running, {'nestofar', 'core-be'});
     expect(c.read(switchStateProvider).value!.stack.map((p) => p.id), ['core-be', 'nestofar']);
+  });
+
+  group('local projects', () {
+    const shop = LocalFolder(path: '/w/shop', composeFile: '/w/shop/compose.yaml');
+
+    testWidgets('a folder can be added as local-only, removed and restored', (tester) async {
+      await pumpApp(
+        tester,
+        overrides: [
+          workspaceSourceProvider.overrideWithValue(FakeWorkspaceSource([shop])),
+        ],
+      );
+      await openLocal(tester);
+      await scrollTo(tester, find.byKey(const Key('local.addOther./w/shop')));
+      await tester.tap(find.byKey(const Key('local.addOther./w/shop')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('add.detected')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('add.save')));
+      await tester.pumpAndSettle();
+      await scrollTo(tester, find.byKey(const Key('local.card.local:/w/shop')), by: -300);
+
+      await scrollTo(tester, find.byKey(const Key('local.menu.local:/w/shop')));
+      await tester.tap(find.byKey(const Key('local.menu.local:/w/shop')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('local.menu.remove')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('local.remove.confirm')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('local.card.local:/w/shop')), findsNothing);
+
+      await scrollTo(tester, find.byKey(const Key('local.hidden')));
+      await tester.tap(find.byKey(const Key('local.hidden')));
+      await tester.pumpAndSettle();
+      final restore = find.byKey(const Key('local.restore.project:local:/w/shop'));
+      await scrollTo(tester, restore);
+      await tester.tap(restore);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('local.hidden')), findsNothing);
+    });
+
+    testWidgets('unticking a folder leaves its project without a Start button', (tester) async {
+      await pumpApp(tester);
+      await openLocal(tester);
+      const tick = Key('local.tick.~/work/lula-core-be');
+      await scrollTo(tester, find.byKey(tick));
+      await tester.tap(find.byKey(tick));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(find.byKey(tick)).value, isFalse);
+      expect(find.byKey(const Key('local.start.core-be')), findsNothing);
+    });
   });
 }

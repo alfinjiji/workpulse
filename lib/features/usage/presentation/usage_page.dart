@@ -45,8 +45,8 @@ class _UsagePageState extends ConsumerState<UsagePage> {
     // Built in two steps on purpose: a cascade `..sort` after the ternary
     // would sort the const empty list when nothing runs, and throw.
     final containers = <ContainerInfo>[
-      for (final p in stack)
-        ...?ref.watch(containersProvider(p.composeProject)).value?.where((c) => c.isRunning),
+      for (final n in stack.expand((p) => p.composeProjects))
+        ...?ref.watch(containersProvider(n)).value?.where((c) => c.isRunning),
     ]..sort((a, b) => b.memoryBytes.compareTo(a.memoryBytes));
 
     return ListView(

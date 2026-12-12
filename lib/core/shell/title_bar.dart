@@ -295,7 +295,9 @@ class RunningProjectPill extends ConsumerWidget {
     Project project,
     DateTime since,
   ) {
-    final containers = [for (final p in stack) ...?ref.watch(containersProvider(p.composeProject)).value];
+    final containers = [
+      for (final n in stack.expand((p) => p.composeProjects)) ...?ref.watch(containersProvider(n)).value,
+    ];
     final running = containers.where((c) => c.isRunning).length;
     final all = running == containers.length;
     return (
