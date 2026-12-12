@@ -5759,7 +5759,7 @@ class AgentRunEventRow extends DataClass implements Insertable<AgentRunEventRow>
   final int id;
   final String runId;
 
-  /// `text`, `tool` or `error`.
+  /// A `RunLogKind.name`.
   final String kind;
   final String body;
   final DateTime at;
