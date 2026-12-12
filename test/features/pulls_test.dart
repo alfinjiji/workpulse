@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:workpulse/core/link_opener.dart';
 import 'package:workpulse/core/settings_store.dart';
@@ -142,25 +142,81 @@ void main() {
     expect(rowCount(), 6); // gone from Open
   });
 
-  testWidgets('merge failures show GitHub\'s reason; drafts have no Merge', (tester) async {
-    final failing = _FailingMerge();
-    await pumpApp(tester, overrides: [pullRepoProvider.overrideWithValue(failing)]);
+  testWidgets('failing checks block the merge; drafts have no Merge', (tester) async {
+    final pulls = FakePullRepo();
+    await pumpApp(tester, overrides: [pullRepoProvider.overrideWithValue(pulls)]);
     await openPulls(tester);
     await tester.tap(find.byKey(const Key('pr.nestofar#70')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('pulls.merge')));
     await tester.tap(find.byKey(const Key('pulls.merge')));
     await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const Key('merge.blocked')), findsOneWidget);
     expect(find.text('Changes were requested.'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('merge.confirm')));
-    await tester.pumpAndSettle();
-    expect(find.text('Pull request is not mergeable'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('merge.confirm'))).onPressed, isNull);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
+    expect(pulls.merged, isEmpty);
 
     await tester.tap(find.byKey(const Key('pr.core-be#409')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('pulls.merge')), findsNothing);
+  });
+
+  testWidgets('merge failures show GitHub\'s reason and keep the dialog', (tester) async {
+    final failing = _FailingMerge();
+    await pumpApp(tester, overrides: [pullRepoProvider.overrideWithValue(failing)]);
+    await openPulls(tester);
+    await tester.tap(find.byKey(const Key('pr.nestofar#69')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('pulls.merge')));
+    await tester.tap(find.byKey(const Key('pulls.merge')));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const Key('merge.confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('Pull request is not mergeable'), findsOneWidget);
+    expect(failing.deletedBranches, isEmpty);
+  });
+
+  testWidgets('offers only the repo\'s merge methods and deletes the branch when asked', (tester) async {
+    final pulls = FakePullRepo([
+      for (final p in Seed.pulls())
+        if (p.number == 69)
+          PullRequest(
+            id: p.id,
+            projectId: p.projectId,
+            repo: p.repo,
+            number: p.number,
+            title: p.title,
+            author: p.author,
+            state: p.state,
+            updatedAt: p.updatedAt,
+            checks: p.checks,
+            checkRuns: p.checkRuns,
+            headRef: p.headRef,
+            headRefId: p.headRefId,
+            mergeable: Mergeable.mergeable,
+            mergeMethods: const [MergeMethod.squash],
+          )
+        else
+          p,
+    ]);
+    await pumpApp(tester, overrides: [pullRepoProvider.overrideWithValue(pulls)]);
+    await openPulls(tester);
+    await tester.tap(find.byKey(const Key('pr.nestofar#69')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('pulls.merge')));
+    await tester.tap(find.byKey(const Key('pulls.merge')));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const Key('merge.method.merge')), findsNothing);
+    expect(find.byKey(const Key('merge.method.squash')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('merge.deleteBranch')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('merge.confirm')));
+    await tester.pumpAndSettle();
+    expect(pulls.merged.single, (69, MergeMethod.squash));
+    expect(pulls.deletedBranches, ['feat/55-privacy']);
+    expect(find.text('Merged #69 into main and deleted feat/55-privacy'), findsOneWidget);
   });
 
   testWidgets('the detail copies the PR link', (tester) async {

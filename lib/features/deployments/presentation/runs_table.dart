@@ -7,6 +7,7 @@ import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import 'deploy_widgets.dart';
+import 'deployments_page.dart';
 import 'deployments_providers.dart';
 
 /// A queued run this old counts as stuck: it may move to GitHub-hosted.
@@ -61,6 +62,7 @@ class RunsTable extends ConsumerWidget {
                   run: rows[i],
                   hosts: hosts,
                   hostedAllowed: hostedAllowed,
+                  project: project,
                 ),
               ),
       ),
@@ -96,12 +98,16 @@ class _RunRow extends ConsumerStatefulWidget {
     required this.run,
     required this.hosts,
     required this.hostedAllowed,
+    this.project,
   });
 
   final String projectId;
   final WorkflowRun run;
   final List<RunnerHost> hosts;
   final bool hostedAllowed;
+
+  /// The pipeline project, when it is enabled (needed to deploy).
+  final PipelineProject? project;
 
   @override
   ConsumerState<_RunRow> createState() => _RunRowState();
@@ -134,9 +140,18 @@ class _RunRowState extends ConsumerState<_RunRow> {
     final flex = RunsTable._flex;
     final now = DateTime.now();
     final started = run.status == RunStatus.inProgress || run.status == RunStatus.completed;
-    final duration = !started
-        ? '—'
-        : formatRunDuration((run.isActive ? now : run.updatedAt).difference(run.createdAt));
+    final elapsed = started ? run.duration(now) : null;
+    final duration = elapsed == null ? '—' : formatRunDuration(elapsed);
+    final finished = run.finishedAt;
+    final durationTip = switch ((started, elapsed)) {
+      (false, _) => 'Not started',
+      (true, null) => 'Finish time not loaded yet',
+      (true, final d?) => [
+        '${formatElapsedLong(d)}${run.isActive ? ' so far' : ''}',
+        'Started ${_stamp(run.startedAt ?? run.createdAt)}',
+        if (finished != null && !run.isActive) 'Finished ${_stamp(finished)}',
+      ].join('\n'),
+    };
     const sub = TextStyle(fontSize: 12, color: AppColors.textMuted);
     return Padding(
       key: Key('deploy.run.${run.id}'),
@@ -199,7 +214,12 @@ class _RunRowState extends ConsumerState<_RunRow> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(duration, style: const TextStyle(fontSize: 13)),
+                Tooltip(
+                  key: Key('deploy.run.${run.id}.duration'),
+                  message: durationTip,
+                  waitDuration: const Duration(milliseconds: 300),
+                  child: Text(duration, style: const TextStyle(fontSize: 13)),
+                ),
                 if (_error case final e?)
                   Tooltip(
                     message: e,
@@ -262,6 +282,21 @@ class _RunRowState extends ConsumerState<_RunRow> {
                       icon: Icons.replay,
                       onPressed: () => _act((ci) => ci.rerun(id, run.id, failedOnly: true)),
                     ),
+                  if (widget.project case final project?
+                      when !run.isActive && run.isFailed && isDeployRun(run))
+                    _ActionIcon(
+                      key: Key('deploy.run.${run.id}.local'),
+                      tooltip: 'Deploy this commit from this machine (${run.shortSha})',
+                      icon: Icons.laptop_outlined,
+                      onPressed: () => openDeploy(
+                        context,
+                        ref,
+                        project,
+                        initialRef: run.headSha,
+                        initialEnv: deployEnvOf(run),
+                        initialTarget: DeployTarget.laptop,
+                      ),
+                    ),
                   if (!run.isActive)
                     _ActionIcon(
                       key: Key('deploy.run.${run.id}.rerun'),
@@ -302,4 +337,25 @@ class _ActionIcon extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Whether [run] deploys: its workflow or run name says so (`Deploy`,
+/// `Deploy prod (main)`, `Deploy Frontend to Production`).
+bool isDeployRun(WorkflowRun run) =>
+    RegExp(r'\bdeploy', caseSensitive: false).hasMatch('${run.name} ${run.displayTitle ?? ''}');
+
+/// The environment a deploy run targeted, from its names (the template's
+/// run-name is `Deploy <env> (<ref>)`); null when they don't say.
+VaultEnv? deployEnvOf(WorkflowRun run) {
+  final text = '${run.displayTitle ?? ''} ${run.name}'.toLowerCase();
+  if (RegExp(r'\b(prod|production)\b').hasMatch(text)) return VaultEnv.prod;
+  if (RegExp(r'\b(staging|stage)\b').hasMatch(text)) return VaultEnv.staging;
+  return null;
+}
+
+/// Local `2026-12-08 09:58`.
+String _stamp(DateTime t) {
+  final l = t.toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${l.year}-${two(l.month)}-${two(l.day)} ${two(l.hour)}:${two(l.minute)}';
 }

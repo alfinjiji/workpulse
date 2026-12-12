@@ -565,6 +565,48 @@ void main() {
       expect(find.byKey(Key('deploy.run.${failed.id}.cancel')), findsOneWidget);
     });
 
+    testWidgets('a failed deploy can be deployed again from this machine, prefilled', (tester) async {
+      await openDeployments(tester);
+      final runs = Seed.runs('nestofar');
+      final failedDeploy = runs.firstWhere(
+        (r) => r.name == 'Deploy' && r.conclusion == RunConclusion.failure,
+      );
+      final failedCi = runs.firstWhere((r) => r.name == 'CI' && r.conclusion == RunConclusion.failure);
+      expect(find.byKey(Key('deploy.run.${failedCi.id}.local')), findsNothing);
+
+      await tester.ensureVisible(find.byKey(Key('deploy.run.${failedDeploy.id}.local')));
+      await tapKey(tester, 'deploy.run.${failedDeploy.id}.local');
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('deploy.dialog')), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('deploy.dialog.ref'))).controller!.text,
+        failedDeploy.headSha,
+      );
+      expect(deployEnvOf(failedDeploy), VaultEnv.prod);
+    });
+
+    test('deploy runs and their environment are read from the run names', () {
+      WorkflowRun named(String name, [String? title]) => WorkflowRun(
+        id: 1,
+        name: name,
+        runNumber: 1,
+        headBranch: 'main',
+        headSha: 'abc',
+        event: 'push',
+        actor: 'me',
+        status: RunStatus.completed,
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+        htmlUrl: Uri.parse('https://github.com'),
+        displayTitle: title,
+      );
+      expect(isDeployRun(named('CI')), isFalse);
+      expect(isDeployRun(named('Deploy Frontend to Production')), isTrue);
+      expect(deployEnvOf(named('Deploy Frontend to Production')), VaultEnv.prod);
+      expect(deployEnvOf(named('Deploy', 'Deploy staging (main)')), VaultEnv.staging);
+      expect(deployEnvOf(named('Deploy')), isNull);
+    });
+
     testWidgets('a failed action shows its reason inline on the row', (tester) async {
       final c = await openDeployments(tester);
       (c.read(ciProviderProvider) as FakeCiProvider).failWrites = true;

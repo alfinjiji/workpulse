@@ -109,6 +109,8 @@ class WorkflowRun {
     this.conclusion,
     this.displayTitle,
     this.hostName,
+    this.startedAt,
+    this.finishedAt,
   });
 
   final int id;
@@ -139,7 +141,26 @@ class WorkflowRun {
   /// Null for GitHub-hosted runs or before the jobs are known.
   final String? hostName;
 
+  /// When the latest attempt started (`run_started_at`; a re-run resets it).
+  final DateTime? startedAt;
+
+  /// When its last job completed, read from the run's jobs. Null until the
+  /// jobs of a finished run are known. GitHub bumps `updated_at` long after
+  /// a run ends (re-runs, log expiry), so it is no finish time.
+  final DateTime? finishedAt;
+
   bool get isActive => status.isActive;
+
+  /// How long the run took (or has taken so far, while active). Null when a
+  /// finished run's end is unknown. Never negative.
+  Duration? duration(DateTime now) {
+    final start = startedAt ?? createdAt;
+    final end = isActive ? now : finishedAt;
+    if (end == null) return null;
+    final d = end.difference(start);
+    return d.isNegative ? Duration.zero : d;
+  }
+
   bool get isFailed => conclusion?.isFailure ?? false;
   String get shortSha => headSha.length > 7 ? headSha.substring(0, 7) : headSha;
 
@@ -148,6 +169,7 @@ class WorkflowRun {
     RunConclusion? Function()? conclusion,
     DateTime? updatedAt,
     String? Function()? hostName,
+    DateTime? Function()? finishedAt,
   }) => WorkflowRun(
     id: id,
     name: name,
@@ -163,6 +185,8 @@ class WorkflowRun {
     htmlUrl: htmlUrl,
     displayTitle: displayTitle,
     hostName: hostName == null ? this.hostName : hostName(),
+    startedAt: startedAt,
+    finishedAt: finishedAt == null ? this.finishedAt : finishedAt(),
   );
 
   /// One element of `workflow_runs[]`.
@@ -180,6 +204,7 @@ class WorkflowRun {
     updatedAt: _date(j['updated_at']) ?? _requiredDate(j, 'created_at'),
     htmlUrl: Uri.parse(_string(j['html_url']) ?? ''),
     displayTitle: _string(j['display_title']),
+    startedAt: _date(j['run_started_at']),
   );
 
   /// The `{total_count, workflow_runs: [...]}` list response.

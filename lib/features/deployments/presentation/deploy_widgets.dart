@@ -46,13 +46,8 @@ const _grey = (fg: AppColors.textMuted, bg: Color(0xFF1A2130), dot: AppColors.id
   DeploymentState.unknown => ('Unknown', _grey),
 };
 
-/// "21s", "1m 05s", "2h 03m" (never negative).
-String formatRunDuration(Duration d) {
-  final s = d.isNegative ? 0 : d.inSeconds;
-  if (s < 60) return '${s}s';
-  if (s < 3600) return '${s ~/ 60}m ${(s % 60).toString().padLeft(2, '0')}s';
-  return '${s ~/ 3600}h ${(s % 3600 ~/ 60).toString().padLeft(2, '0')}m';
-}
+/// "21s", "1m 05s", "2h 03m", "4d 1h" (never negative).
+String formatRunDuration(Duration d) => formatElapsed(d);
 
 /// GitHub's trigger event in words.
 String eventLabel(String event) => switch (event) {

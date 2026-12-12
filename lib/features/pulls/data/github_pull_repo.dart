@@ -14,9 +14,13 @@ query($q: String!, $after: String) {
     nodes {
       ... on PullRequest {
         id number title isDraft state updatedAt additions deletions reviewDecision
-        headRefName baseRefName
+        headRefName baseRefName mergeable isCrossRepository
+        headRef { id }
         author { login }
-        repository { name owner { login } }
+        repository {
+          name owner { login }
+          mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge
+        }
         closingIssuesReferences(first: 5) { nodes { number } }
         commits(last: 1) {
           nodes { commit { statusCheckRollup {
@@ -37,6 +41,11 @@ query($q: String!, $after: String) {
 const mergeMutation = r'''
 mutation($id: ID!, $method: PullRequestMergeMethod!) {
   mergePullRequest(input: {pullRequestId: $id, mergeMethod: $method}) { pullRequest { state } }
+}''';
+
+const deleteRefMutation = r'''
+mutation($id: ID!) {
+  deleteRef(input: {refId: $id}) { clientMutationId }
 }''';
 
 String pullsSearch(Iterable<RepoRef> repos) =>
@@ -68,6 +77,18 @@ CheckRun? _check(Map<String, Object?> c) {
     state: state,
     duration: start != null && end != null ? end.difference(start) : null,
   );
+}
+
+/// The merge methods a repo allows. A response without the settings (an
+/// older cache) allows all of them; GitHub still has the last word.
+List<MergeMethod> _mergeMethods(Map<String, Object?> repo) {
+  if (!repo.containsKey('mergeCommitAllowed')) return MergeMethod.values;
+  final allowed = [
+    if (repo.flag('mergeCommitAllowed')) MergeMethod.merge,
+    if (repo.flag('squashMergeAllowed')) MergeMethod.squash,
+    if (repo.flag('rebaseMergeAllowed')) MergeMethod.rebase,
+  ];
+  return allowed.isEmpty ? MergeMethod.values : allowed;
 }
 
 /// Maps a [pullsQuery] response. [projectFor] turns `owner/name` into the
@@ -108,6 +129,14 @@ List<PullRequest> pullsFromGraphQL(Map<String, Object?> data, String? Function(R
         additions: n.integer('additions') ?? 0,
         deletions: n.integer('deletions') ?? 0,
         updatedAt: DateTime.tryParse(n.str('updatedAt') ?? '') ?? DateTime(2000),
+        mergeable: switch (n.str('mergeable')) {
+          'MERGEABLE' => Mergeable.mergeable,
+          'CONFLICTING' => Mergeable.conflicting,
+          _ => Mergeable.unknown,
+        },
+        mergeMethods: _mergeMethods(repoNode),
+        headRefId: n.flag('isCrossRepository') ? null : n.obj('headRef')?.str('id'),
+        deleteBranchOnMerge: repoNode.flag('deleteBranchOnMerge'),
       ),
     );
   }
@@ -173,6 +202,15 @@ class GitHubPullRepoImpl implements PullRepo {
     final r = await client.graphql(mergeMutation, variables: {'id': pr.id, 'method': method.graphql});
     if (r case Err(:final error)) return Err(error);
     unawaited(refresh());
+    return const Ok(null);
+  }
+
+  @override
+  Future<AppResult<void>> deleteBranch(PullRequest pr) async {
+    final id = pr.headRefId;
+    if (id == null) return const Err(UnknownFailure('The branch is in another repository'));
+    final r = await client.graphql(deleteRefMutation, variables: {'id': id});
+    if (r case Err(:final error)) return Err(error);
     return const Ok(null);
   }
 

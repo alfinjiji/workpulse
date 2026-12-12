@@ -281,6 +281,15 @@ class FakePullRepo implements PullRepo {
     ];
     return const Ok(null);
   }
+
+  final deletedBranches = <String>[];
+
+  @override
+  Future<AppResult<void>> deleteBranch(PullRequest pr) async {
+    if (pr.headRefId == null) return const Err(UnknownFailure("The branch is in another repository"));
+    deletedBranches.add(pr.headRef);
+    return const Ok(null);
+  }
 }
 
 class FakeDockerEngine implements DockerEngine {
@@ -973,6 +982,9 @@ class FakeNotificationCenter implements NotificationCenter {
 
   @override
   Future<void> markAllRead() async => _items.value = [for (final n in _items.value) n.copyWith(read: true)];
+
+  @override
+  Future<void> clearAll() async => _items.value = const [];
 }
 
 class FakeUpdater implements Updater {

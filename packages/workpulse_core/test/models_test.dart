@@ -104,4 +104,88 @@ void main() {
     expect(formatRelative(now.subtract(const Duration(days: 2)), now: now), '2d ago');
     expect(formatRelative(DateTime(2026, 1, 5), now: now), '2026-01-05');
   });
+
+  test('formatElapsed switches to days from 24h; the long form spells it out', () {
+    expect(formatElapsed(const Duration(seconds: -5)), '0s');
+    expect(formatElapsed(const Duration(seconds: 21)), '21s');
+    expect(formatElapsed(const Duration(seconds: 65)), '1m 05s');
+    expect(formatElapsed(const Duration(minutes: 123)), '2h 03m');
+    expect(formatElapsed(const Duration(hours: 97, minutes: 47)), '4d 1h');
+    expect(formatElapsed(const Duration(hours: 48, minutes: 5)), '2d');
+    expect(formatElapsedLong(const Duration(hours: 25, minutes: 47)), '1 day 1 hour 47 minutes');
+    expect(formatElapsedLong(const Duration(hours: 97, minutes: 47, seconds: 9)), '4 days 1 hour 47 minutes');
+    expect(formatElapsedLong(const Duration(minutes: 5, seconds: 3)), '5 minutes 3 seconds');
+    expect(formatElapsedLong(Duration.zero), '0 seconds');
+  });
+
+  group('WorkflowRun.duration', () {
+    final created = DateTime.utc(2026, 7, 12, 10);
+    WorkflowRun run({RunStatus status = RunStatus.completed, DateTime? started, DateTime? finished}) =>
+        WorkflowRun(
+          id: 1,
+          name: 'Deploy',
+          runNumber: 1,
+          headBranch: 'main',
+          headSha: 'abc',
+          event: 'push',
+          actor: 'me',
+          status: status,
+          createdAt: created,
+          // Bumped months later (log expiry): never used as the end.
+          updatedAt: created.add(const Duration(days: 150)),
+          htmlUrl: Uri.parse('https://github.com'),
+          startedAt: started,
+          finishedAt: finished,
+        );
+
+    test('runs from the latest attempt start to the last job end', () {
+      final r = run(
+        started: created.add(const Duration(minutes: 1)),
+        finished: created.add(const Duration(minutes: 4)),
+      );
+      expect(r.duration(DateTime.utc(2027)), const Duration(minutes: 3));
+    });
+
+    test('unknown end of a finished run is null, not updated_at', () {
+      expect(run().duration(DateTime.utc(2027)), isNull);
+    });
+
+    test('an active run counts up to now', () {
+      final r = run(status: RunStatus.inProgress);
+      expect(r.duration(created.add(const Duration(seconds: 30))), const Duration(seconds: 30));
+    });
+
+    test('reads run_started_at', () {
+      final r = WorkflowRun.fromJson({
+        'id': 1,
+        'created_at': '2026-12-08T09:58:00Z',
+        'run_started_at': '2026-12-08T10:00:00Z',
+      });
+      expect(r.startedAt, DateTime.utc(2026, 12, 8, 10));
+    });
+  });
+
+  group('PullRequest.mergeBlocker', () {
+    PullRequest pr({Mergeable mergeable = Mergeable.mergeable, ChecksState checks = ChecksState.success}) =>
+        PullRequest(
+          id: 'x',
+          projectId: 'p',
+          repo: const RepoRef('o', 'r'),
+          number: 1,
+          title: 't',
+          author: 'a',
+          state: PrState.open,
+          updatedAt: DateTime(2026),
+          mergeable: mergeable,
+          checks: checks,
+        );
+
+    test('conflicts and failing or running checks block; green or no checks do not', () {
+      expect(pr(mergeable: Mergeable.conflicting).mergeBlocker, contains('conflicts'));
+      expect(pr(checks: ChecksState.failure).mergeBlocker, contains('failing'));
+      expect(pr(checks: ChecksState.pending).mergeBlocker, contains('still running'));
+      expect(pr().mergeBlocker, isNull);
+      expect(pr(checks: ChecksState.none, mergeable: Mergeable.unknown).mergeBlocker, isNull);
+    });
+  });
 }
