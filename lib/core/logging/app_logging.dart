@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 /// Writes log records to `<dir>/workpulse.log`, rotating at [maxBytes] and
@@ -34,6 +35,14 @@ class RotatingLogSink {
     if (oldest.existsSync()) oldest.deleteSync();
     current.renameSync('${current.path}.1');
   }
+}
+
+/// The log folder: [defaultLogDirectory] on Linux, inside the app's own
+/// support folder on Android, which has no `$HOME`.
+Future<Directory> appLogDirectory({bool? android, Future<Directory> Function()? support}) async {
+  if (!(android ?? Platform.isAndroid)) return defaultLogDirectory();
+  final root = await (support ?? getApplicationSupportDirectory)();
+  return Directory(p.join(root.path, 'logs'));
 }
 
 /// `~/.local/share/workpulse/logs` on Linux.

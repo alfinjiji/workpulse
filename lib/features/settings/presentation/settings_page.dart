@@ -506,16 +506,18 @@ class _Servers extends ConsumerWidget {
             onChanged: (v) => controller.update((s) => s.copyWith(prodReadOnlyReminder: v)),
           ),
         ),
-        SettingsRow(
-          title: 'Log SSH sessions',
-          subtitle:
-              'Saves session output (not what you type) to ${_tilde(sshLogDir())}, readable only by you',
-          trailing: SettingsSwitch(
-            label: 'Log SSH sessions',
-            value: settings.sshSessionLog,
-            onChanged: (v) => controller.update((s) => s.copyWith(sshSessionLog: v)),
+        // Session logs stay off on a phone.
+        if (ref.watch(capabilitiesProvider).hasPty)
+          SettingsRow(
+            title: 'Log SSH sessions',
+            subtitle:
+                'Saves session output (not what you type) to ${_tilde(sshLogDir())}, readable only by you',
+            trailing: SettingsSwitch(
+              label: 'Log SSH sessions',
+              value: settings.sshSessionLog,
+              onChanged: (v) => controller.update((s) => s.copyWith(sshSessionLog: v)),
+            ),
           ),
-        ),
       ],
     );
   }
@@ -767,7 +769,9 @@ class _Notifications extends ConsumerWidget {
     final hours = {for (var h = 0; h < 24; h++) h: hour(h)};
     return SettingsSection(
       title: 'Notifications',
-      subtitle: 'Shown as Linux desktop notifications and in the bell',
+      subtitle: caps.hasWindowControls
+          ? 'Shown as Linux desktop notifications and in the bell'
+          : 'Shown in the bell',
       children: [
         for (final c in NotificationCategory.values)
           if ((c != NotificationCategory.containers || caps.hasDocker) &&
@@ -838,6 +842,7 @@ class _Updates extends ConsumerWidget {
     final controller = ref.read(appSettingsProvider.notifier);
     final release = ref.watch(latestReleaseProvider);
     final current = ref.watch(updaterProvider).currentVersion;
+    final caps = ref.watch(capabilitiesProvider);
     final latest = release.value;
     final lastCheck = ref.watch(lastUpdateCheckProvider);
     return Column(
@@ -905,37 +910,41 @@ class _Updates extends ConsumerWidget {
             ),
           ],
         ),
-        const SizedBox(height: 18),
-        SettingsSection(
-          title: 'Preview features',
-          subtitle: 'Early features, still being built',
-          children: [
-            SettingsRow(
-              title: 'Pipelines',
-              subtitle: kDemoBuild
-                  ? 'Always on in the demo'
-                  : 'CI runs and deploys on your own runner hosts. Adds Settings → Pipelines.',
-              trailing: SettingsSwitch(
-                label: 'Pipelines preview',
-                value: ref.watch(pipelinesEnabledProvider),
-                onChanged: kDemoBuild
-                    ? null
-                    : (v) => controller.update((s) => s.copyWith(pipelinesEnabled: v)),
-              ),
-            ),
-            SettingsRow(
-              title: 'Agents (beta)',
-              subtitle:
-                  'Engineering agents that turn a chat into an issue, a plan, code and a PR, using your '
-                  'Claude Code. Adds Agents, Chats and Settings → Agents.',
-              trailing: SettingsSwitch(
-                label: 'Agents beta',
-                value: settings.agentsEnabled,
-                onChanged: (v) => controller.update((s) => s.copyWith(agentsEnabled: v)),
-              ),
-            ),
-          ],
-        ),
+        if (caps.hasLocalDeploy || caps.hasLocalAgents) ...[
+          const SizedBox(height: 18),
+          SettingsSection(
+            title: 'Preview features',
+            subtitle: 'Early features, still being built',
+            children: [
+              if (caps.hasLocalDeploy)
+                SettingsRow(
+                  title: 'Pipelines',
+                  subtitle: kDemoBuild
+                      ? 'Always on in the demo'
+                      : 'CI runs and deploys on your own runner hosts. Adds Settings → Pipelines.',
+                  trailing: SettingsSwitch(
+                    label: 'Pipelines preview',
+                    value: ref.watch(pipelinesEnabledProvider),
+                    onChanged: kDemoBuild
+                        ? null
+                        : (v) => controller.update((s) => s.copyWith(pipelinesEnabled: v)),
+                  ),
+                ),
+              if (caps.hasLocalAgents)
+                SettingsRow(
+                  title: 'Agents (beta)',
+                  subtitle:
+                      'Engineering agents that turn a chat into an issue, a plan, code and a PR, using your '
+                      'Claude Code. Adds Agents, Chats and Settings → Agents.',
+                  trailing: SettingsSwitch(
+                    label: 'Agents beta',
+                    value: settings.agentsEnabled,
+                    onChanged: (v) => controller.update((s) => s.copyWith(agentsEnabled: v)),
+                  ),
+                ),
+            ],
+          ),
+        ],
         const SizedBox(height: 18),
         SettingsSection(
           title: 'Privacy',

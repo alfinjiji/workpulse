@@ -149,20 +149,23 @@ class _AppShellState extends ConsumerState<AppShell> {
   Widget _scaffold() {
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: Column(
-        children: [
-          TitleBar(location: location),
-          const UpdateBanner(),
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Sidebar(location: location),
-                Expanded(child: child),
-              ],
+      // Keeps clear of a phone's status and navigation bars; no insets on desktop.
+      body: SafeArea(
+        child: Column(
+          children: [
+            TitleBar(location: location),
+            const UpdateBanner(),
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Sidebar(location: location),
+                  Expanded(child: child),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

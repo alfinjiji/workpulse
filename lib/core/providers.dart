@@ -60,6 +60,7 @@ import 'sync/db_outbox_store.dart';
 import 'sync/drift_config_state.dart';
 import 'secure_storage.dart';
 import 'settings_store.dart';
+import 'platform/absent_docker.dart';
 import 'platform/capabilities.dart';
 
 /// Wiring for every port. Until each real adapter lands (tasks 07–16) the
@@ -154,9 +155,10 @@ final githubRegistryProvider = Provider<GitHubProjectRegistry?>(
 );
 
 /// Where local folders are found (a pretend machine in demo mode).
-final workspaceSourceProvider = Provider<WorkspaceSource>(
-  (ref) => ref.watch(githubDemoProvider) ? FakeWorkspaceSource() : WorkspaceScanner(),
-);
+final workspaceSourceProvider = Provider<WorkspaceSource>((ref) {
+  if (!ref.watch(capabilitiesProvider).hasPty) return const NoWorkspaceSource();
+  return ref.watch(githubDemoProvider) ? FakeWorkspaceSource() : WorkspaceScanner();
+});
 
 /// Linked repos joined with their local folders, plus local-only projects.
 final localProjectsServiceProvider = Provider<LocalProjectsService>((ref) {
@@ -230,6 +232,7 @@ final _fakeComposeProvider = Provider<FakeComposeRunner>(
 );
 
 final dockerEngineProvider = Provider<DockerEngine>((ref) {
+  if (!ref.watch(capabilitiesProvider).hasDocker) return const AbsentDockerEngine();
   if (ref.watch(githubDemoProvider)) return ref.watch(_fakeDockerProvider);
   final engine = DockerEngineClient();
   ref.onDispose(engine.close);
@@ -290,7 +293,7 @@ final projectSwitcherProvider = Provider<ProjectSwitcher>((ref) {
     startTimeout: () => Duration(seconds: ref.read(appSettingsProvider).startTimeoutSeconds),
   );
   // Finish or roll back a switch the last run did not complete.
-  unawaited(service.recover());
+  if (ref.watch(capabilitiesProvider).hasDocker) unawaited(service.recover());
   return service;
 });
 
@@ -299,7 +302,8 @@ final launchedAtLoginProvider = Provider<bool>((_) => false);
 
 /// Keeps the autostart entry in step with Settings → Start WorkPulse on login.
 final autostartSyncProvider = Provider<void>((ref) {
-  if (ref.watch(githubDemoProvider)) return;
+  // The login autostart entry belongs to Docker & startup (desktop only).
+  if (ref.watch(githubDemoProvider) || !ref.watch(capabilitiesProvider).hasDocker) return;
   final file = AutostartFile();
   unawaited(
     ref.read(appSettingsProvider.notifier).restored.then((_) {
@@ -392,7 +396,9 @@ final serverRepoProvider = Provider<ServerRepo>(
 /// Pipelines (Deployments screen, Settings → Pipelines): on unless Settings
 /// turns them off; a demo build (`WORKPULSE_DEMO`) always shows them.
 final pipelinesEnabledProvider = Provider<bool>(
-  (ref) => kDemoBuild || ref.watch(appSettingsProvider.select((s) => s.pipelinesEnabled)),
+  (ref) =>
+      ref.watch(capabilitiesProvider).hasLocalDeploy &&
+      (kDemoBuild || ref.watch(appSettingsProvider.select((s) => s.pipelinesEnabled))),
 );
 
 final pipelineProjectStoreProvider = Provider<PipelineProjectStore>(
@@ -527,9 +533,10 @@ String sshLogDir() => p.join(
 
 final sshConnectorProvider = Provider<SshConnector>((ref) {
   if (ref.watch(githubDemoProvider)) return FakeSshConnector(latency: ref.watch(demoLatencyProvider));
+  final hasPty = ref.watch(capabilitiesProvider).hasPty;
   final ssh = DartSsh2Connector(
     vault: ref.watch(vaultRepoProvider),
-    logSessions: () => ref.read(appSettingsProvider).sshSessionLog,
+    logSessions: () => hasPty && ref.read(appSettingsProvider).sshSessionLog,
     logDir: sshLogDir(),
   );
   ref.onDispose(ssh.dispose);
@@ -547,9 +554,12 @@ final systemMonitorProvider = Provider<SystemMonitor>((ref) {
   );
 });
 
-/// Desktop pop-ups; null in demo mode (the bell only).
+/// Desktop pop-ups; null in demo mode and on Android (the bell only, until
+/// Android notifications arrive with #16 phase 5).
 final desktopNotifierProvider = Provider<DesktopNotifier?>(
-  (ref) => ref.watch(githubDemoProvider) ? null : LocalDesktopNotifier(),
+  (ref) => ref.watch(githubDemoProvider) || !ref.watch(capabilitiesProvider).hasWindowControls
+      ? null
+      : LocalDesktopNotifier(),
 );
 
 final notificationCenterProvider = Provider<NotificationCenter>((ref) {
@@ -578,9 +588,12 @@ final notificationSourcesProvider = Provider<void>((ref) {
   ref.listen(pullsProvider, (_, next) {
     if (next case AsyncData(:final value)) sources.onPulls(value);
   });
-  ref.listen(resourcesProvider, (_, next) {
-    if (next case AsyncData(:final value)) sources.onResources(value);
-  });
+  // The resource meter reads this machine's /proc and Docker.
+  if (ref.watch(capabilitiesProvider).hasDocker) {
+    ref.listen(resourcesProvider, (_, next) {
+      if (next case AsyncData(:final value)) sources.onResources(value);
+    });
+  }
   ref.listen(notesSyncStatusProvider, (_, next) {
     if (next case AsyncData(:final value)) sources.onNotes(value);
   });
@@ -607,7 +620,7 @@ final notificationSourcesProvider = Provider<void>((ref) {
 /// pipelines and their notification category are on (off: nothing is
 /// watched, and turning it back on starts from a fresh first snapshot).
 final pipelineNotificationsProvider = Provider<void>((ref) {
-  if (ref.watch(githubDemoProvider)) return;
+  if (ref.watch(githubDemoProvider) || !ref.watch(capabilitiesProvider).hasLocalDeploy) return;
   final feed = PipelineNotifications(
     center: ref.watch(notificationCenterProvider),
     ci: ref.watch(ciProviderProvider),
@@ -948,7 +961,9 @@ final dismissedUpdateProvider = NotifierProvider<DismissedUpdate, String?>(Dismi
 
 /// Agents (beta): off unless turned on in Settings → Updates → Preview features.
 final agentsEnabledProvider = Provider<bool>(
-  (ref) => ref.watch(appSettingsProvider.select((s) => s.agentsEnabled)),
+  (ref) =>
+      ref.watch(capabilitiesProvider).hasLocalAgents &&
+      ref.watch(appSettingsProvider.select((s) => s.agentsEnabled)),
 );
 
 /// Low-priority launching (`setsid`, `nice`, `ionice`) where installed.
