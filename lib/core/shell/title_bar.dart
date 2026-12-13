@@ -25,7 +25,7 @@ class TitleBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final controls = ref.watch(windowControlsProvider);
     final unread = ref.watch(unreadCountProvider);
-    final hasDocker = ref.watch(capabilitiesProvider).hasDocker;
+    final caps = ref.watch(capabilitiesProvider);
     final bellActive = location.startsWith(AppRoute.notifications.path);
 
     return Container(
@@ -65,7 +65,7 @@ class TitleBar extends ConsumerWidget {
           const SyncNowButton(),
           const SizedBox(width: 6),
           const ProjectSwitcher(),
-          if (hasDocker) ...[const SizedBox(width: 6), const RunningProjectPill()],
+          if (caps.hasDocker) ...[const SizedBox(width: 6), const RunningProjectPill()],
           const SizedBox(width: 6),
           Tooltip(
             message: unread == 1 ? '1 unread notification' : '$unread unread notifications',
@@ -97,27 +97,29 @@ class TitleBar extends ConsumerWidget {
               ),
             ),
           ),
-          Container(
-            width: 1,
-            height: 20,
-            margin: const EdgeInsets.symmetric(horizontal: 4),
-            color: AppColors.borderStrong,
-          ),
-          _BarButton(
-            semanticLabel: 'Minimise',
-            onPressed: controls.minimize,
-            child: const Icon(Icons.remove, size: 16),
-          ),
-          _BarButton(
-            semanticLabel: 'Maximise',
-            onPressed: controls.toggleMaximize,
-            child: const Icon(Icons.crop_square, size: 14),
-          ),
-          _BarButton(
-            semanticLabel: 'Close',
-            onPressed: controls.close,
-            child: const Icon(Icons.close, size: 16),
-          ),
+          if (caps.hasWindowControls) ...[
+            Container(
+              width: 1,
+              height: 20,
+              margin: const EdgeInsets.symmetric(horizontal: 4),
+              color: AppColors.borderStrong,
+            ),
+            _BarButton(
+              semanticLabel: 'Minimise',
+              onPressed: controls.minimize,
+              child: const Icon(Icons.remove, size: 16),
+            ),
+            _BarButton(
+              semanticLabel: 'Maximise',
+              onPressed: controls.toggleMaximize,
+              child: const Icon(Icons.crop_square, size: 14),
+            ),
+            _BarButton(
+              semanticLabel: 'Close',
+              onPressed: controls.close,
+              child: const Icon(Icons.close, size: 16),
+            ),
+          ],
         ],
       ),
     );

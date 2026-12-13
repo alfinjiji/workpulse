@@ -255,10 +255,14 @@ File defaultSecretsFile() {
   return File(p.join(dataHome, 'workpulse', 'secrets.json'));
 }
 
-/// The keyring when one can be reached, with the private file behind it.
-/// Without a D-Bus session libsecret aborts the process, so the keyring is
+/// Android: the Keystore only. There is no `$HOME` to put a fallback file in,
+/// and secrets must not sit in one (#16).
+///
+/// Desktop: the keyring when one can be reached, with the private file behind
+/// it. Without a D-Bus session libsecret aborts the process, so the keyring is
 /// not touched at all then.
-ResilientSecureStore defaultSecureStore() {
+SecureStore defaultSecureStore({bool? android}) {
+  if (android ?? Platform.isAndroid) return KeyringSecureStore();
   final fallback = PrivateFileSecretStore(defaultSecretsFile());
   if (Platform.isLinux && !hasSessionBus(Platform.environment)) {
     return ResilientSecureStore(fallback: fallback, keyringUnavailable: 'no D-Bus session');

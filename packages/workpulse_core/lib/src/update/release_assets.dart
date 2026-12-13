@@ -11,6 +11,9 @@ enum InstallKind {
 
   /// A development build: show new releases, nothing to install.
   dev,
+
+  /// The Android app: new versions are downloaded from the release page.
+  apk,
 }
 
 /// The package a release ships: `workpulse_<version>_amd64.deb`.

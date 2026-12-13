@@ -17,8 +17,9 @@ const kReleaseRepo = 'alfinjiji/workpulse';
 Uri releasePage(String version) => Uri.parse('https://github.com/$kReleaseRepo/releases/tag/v$version');
 
 /// How this process was installed: the `.deb` puts the bundle under
-/// `/opt/workpulse`; anything else is a development build.
-InstallKind detectInstallKind({String? executable}) {
+/// `/opt/workpulse`, Android runs the APK; anything else is a development build.
+InstallKind detectInstallKind({String? executable, bool? android}) {
+  if (android ?? Platform.isAndroid) return InstallKind.apk;
   final exe = executable ?? Platform.resolvedExecutable;
   if (exe.startsWith('/opt/workpulse/') || exe.startsWith('/usr/')) return InstallKind.deb;
   return InstallKind.dev;

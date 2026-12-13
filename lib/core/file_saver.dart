@@ -1,7 +1,10 @@
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'providers.dart';
 
 /// Saves text to a file the user picks. Behind an interface for tests.
 abstract interface class FileSaver {
@@ -22,6 +25,27 @@ class DialogFileSaver implements FileSaver {
   }
 }
 
+/// Android's "create document" screen (MainActivity.kt); `file_selector` has no
+/// save dialog there.
+class AndroidFileSaver implements FileSaver {
+  static const channel = MethodChannel('workpulse/files');
+
+  @override
+  Future<bool> saveText(String suggestedName, String contents) async {
+    try {
+      final saved = await channel.invokeMethod<bool>('saveText', {
+        'name': suggestedName,
+        'contents': contents,
+      });
+      return saved ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+}
+
 /// Records saves instead of writing files.
 class RecordingFileSaver implements FileSaver {
   final saved = <String, String>{};
@@ -35,4 +59,6 @@ class RecordingFileSaver implements FileSaver {
   }
 }
 
-final fileSaverProvider = Provider<FileSaver>((_) => DialogFileSaver());
+final fileSaverProvider = Provider<FileSaver>(
+  (ref) => ref.watch(capabilitiesProvider).hasWindowControls ? DialogFileSaver() : AndroidFileSaver(),
+);

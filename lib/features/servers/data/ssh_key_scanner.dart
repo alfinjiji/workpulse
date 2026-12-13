@@ -10,15 +10,18 @@ import 'package:workpulse_core/workpulse_core.dart';
 /// Private keys in `~/.ssh`, with type, SHA256 fingerprint and whether a
 /// passphrase protects them.
 class SshKeyScanner {
-  SshKeyScanner({String? sshDir}) : dir = sshDir ?? p.join(Platform.environment['HOME'] ?? '', '.ssh');
+  SshKeyScanner({String? sshDir}) : dir = sshDir ?? _homeSshDir(Platform.environment['HOME']);
 
+  /// Empty without a home folder (Android): then there are no local keys.
   final String dir;
+
+  static String _homeSshDir(String? home) => (home == null || home.isEmpty) ? '' : p.join(home, '.ssh');
 
   static const _skip = {'known_hosts', 'known_hosts.old', 'authorized_keys', 'config', 'environment'};
 
   Future<List<LocalSshKey>> scan() async {
     final d = Directory(dir);
-    if (!d.existsSync()) return const [];
+    if (dir.isEmpty || !d.existsSync()) return const [];
     final keys = <LocalSshKey>[];
     for (final f in d.listSync().whereType<File>()) {
       final name = p.basename(f.path);

@@ -386,7 +386,7 @@ class CrashReporter {
     DateTime Function()? clock,
     this.maxPerSession = 10,
     this.maxPending = 20,
-  }) : directory = directory ?? defaultCrashDirectory(),
+  }) : directory = directory ?? defaultCrashDirectory(logDirectory),
        logDirectory = logDirectory ?? defaultLogDirectory(),
        _clock = clock ?? DateTime.now;
 
@@ -519,8 +519,9 @@ class CrashReporter {
   }
 }
 
-/// `~/.local/share/workpulse/crashes` on Linux.
-Directory defaultCrashDirectory() => Directory(p.join(defaultLogDirectory().parent.path, 'crashes'));
+/// Beside the logs: `~/.local/share/workpulse/crashes` on Linux.
+Directory defaultCrashDirectory([Directory? logs]) =>
+    Directory(p.join((logs ?? defaultLogDirectory()).parent.path, 'crashes'));
 
 /// [maskSecrets], then e-mail addresses and `$HOME` → `~`.
 String scrubText(String input, {String? home}) {
