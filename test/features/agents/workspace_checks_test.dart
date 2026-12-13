@@ -160,6 +160,29 @@ jobs:
       },
     );
 
+    test('a branch with no work of its own catches up with the default branch', () async {
+      final origin = '${tmp.path}/origin.git';
+      git(['clone', '-q', '--bare', clone, origin], tmp.path);
+      git(['remote', 'add', 'origin', origin], clone);
+      git(['fetch', '-q', 'origin'], clone);
+      git(['remote', 'set-head', 'origin', 'main'], clone);
+      Future<Worktree> open(String b) async => (await ws.open(repo, b) as Ok<Worktree, AppFailure>).value;
+      final idle = await open('agent/1-planned');
+      final busy = await open('agent/2-started');
+      File('${busy.path}/wip.txt').writeAsStringSync('half done\n');
+
+      // main moves on while the plans wait for approval.
+      File('$clone/new.txt').writeAsStringSync('later\n');
+      git(['add', '.'], clone);
+      git(['commit', '-q', '-m', 'later'], clone);
+      git(['push', '-q', 'origin', 'main'], clone);
+
+      await open('agent/1-planned');
+      await open('agent/2-started');
+      expect(File('${idle.path}/new.txt').existsSync(), isTrue);
+      expect(File('${busy.path}/new.txt').existsSync(), isFalse, reason: 'work in progress is left alone');
+    });
+
     test('only agent/* branches; a repo without a local clone says so', () async {
       expect(await ws.open(repo, 'main'), isA<Err<Object?, Object?>>());
       expect(await ws.open(repo, 'agent/../main'), isA<Err<Object?, Object?>>());

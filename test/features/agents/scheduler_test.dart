@@ -257,6 +257,8 @@ void main() {
     final code = runtime.invocations[1];
     expect(code.workingDirectory, '${tmp.path}/worktrees/nestofar/agent-62-queue-retry-job');
     expect(code.prompt, contains('Add the job to the queue'));
+    // The planner and the reviewer read the same checkout.
+    expect(runtime.invocations.map((i) => i.workingDirectory).toSet(), {code.workingDirectory});
     // The reviewer sees the diff, never the coder's transcript.
     final reviewInv = runtime.invocations.last;
     expect(reviewInv.prompt, contains('export const queue = [1];'));
