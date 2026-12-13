@@ -9,7 +9,7 @@ import 'resource_governor.dart';
 typedef StepOutcome = ({Transition transition, Duration? retryAfter});
 
 /// Runs one workflow step of a run for real: waits for the governor, opens
-/// the worktree for steps that edit code, builds the prompt (stable prefix +
+/// the worktree for steps that read or edit code, builds the prompt (stable prefix +
 /// task suffix + lessons), runs Claude Code, streams its output into the run
 /// log, then feeds the result to the engine and saves the run.
 ///
@@ -61,8 +61,15 @@ class AgentStepRunner {
   /// Rate-limit retries per run, for the back-off.
   final _rateLimited = <String, int>{};
 
-  /// Steps whose agent edits files in the worktree.
-  static const _editing = {WorkflowStep.design, WorkflowStep.code, WorkflowStep.qa};
+  /// Steps whose agent works in the run's worktree. Plan and review only read
+  /// it: their roles have no tools that change files.
+  static const _inWorktree = {
+    WorkflowStep.plan,
+    WorkflowStep.design,
+    WorkflowStep.code,
+    WorkflowStep.qa,
+    WorkflowStep.review,
+  };
 
   /// [handoff] replaces the stored handoff (the review gets the diff);
   /// [notes] are user messages addressed to this step's agent.
@@ -93,7 +100,7 @@ class AgentStepRunner {
 
     var r = run;
     String? dir;
-    if (_editing.contains(r.step) && r.repo != null && r.issueNumber != null) {
+    if (_inWorktree.contains(r.step) && r.repo != null && r.issueNumber != null) {
       final branch = r.branch ?? agentBranch(r.issueNumber!, r.title);
       final wt = await _workspace.open(r.repo!, branch);
       switch (wt) {

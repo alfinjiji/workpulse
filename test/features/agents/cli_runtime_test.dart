@@ -105,6 +105,15 @@ void main() {
       expect(args, isNot(contains('--append-system-prompt')));
     });
 
+    test('a role that only reads cannot edit or run commands', () {
+      final args = claudeArgs(inv(tools: const ['Read', 'Grep', 'Glob']), CliFeatures.assumed);
+      expect(args[args.indexOf('--disallowedTools') + 1], 'Edit,Write,MultiEdit,NotebookEdit,Bash');
+      expect(args, containsAllInOrder(['--permission-mode', 'dontAsk']));
+      final older = CliFeatures.fromHelp('  --permission-mode\n  --allowedTools\n');
+      expect(claudeArgs(inv(tools: const ['Read']), older), isNot(contains('--permission-mode')));
+      expect(claudeArgs(inv(), CliFeatures.assumed), isNot(contains('--disallowedTools')));
+    });
+
     test('a text-only call denies the tools that act', () {
       final args = claudeArgs(inv(tools: const []), CliFeatures.assumed);
       expect(args, isNot(contains('--allowedTools')));

@@ -88,6 +88,15 @@ void main() {
     expect(governor.activeCoding, 0, reason: 'the coding slot is given back');
   });
 
+  test('plan and review run in the worktree too, so they can read the code', () async {
+    for (final step in [WorkflowStep.plan, WorkflowStep.review]) {
+      await runner().runStep(codeRun(step: step));
+      final inv = runtime.invocations.last;
+      expect(inv.workingDirectory, endsWith('agent/62-face-grouping-job-queue'), reason: step.name);
+      expect(inv.allowedTools, ['Read', 'Grep', 'Glob'], reason: step.name);
+    }
+  });
+
   test('a run recovered after a restart resumes its session', () async {
     await runner().runStep(codeRun(sessionId: 'sess-1', resume: true, branch: 'agent/62-x'));
     expect(runtime.invocations.single.resumeSessionId, 'sess-1');

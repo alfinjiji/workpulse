@@ -31,6 +31,12 @@ const kAgentEnvDenylist = {
 };
 
 /// Tools denied to a text-only call.
+const kEditTools = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'];
+
+/// Denied to roles that only read the repo. Bash can write files too.
+const kReadOnlyDenied = [...kEditTools, 'Bash'];
+
+/// Denied to a text-only call.
 const kTextOnlyDenied = [
   'Bash',
   'Edit',
@@ -50,6 +56,7 @@ class CliFeatures {
     this.appendSystemPrompt = true,
     this.permissionMode = true,
     this.allowedTools = true,
+    this.dontAsk = true,
   });
 
   /// What a CLI new enough for `stream-json` is assumed to support.
@@ -60,12 +67,14 @@ class CliFeatures {
     appendSystemPrompt: help.contains('--append-system-prompt'),
     permissionMode: help.contains('--permission-mode'),
     allowedTools: help.contains('--allowedTools') || help.contains('--allowed-tools'),
+    dontAsk: help.contains('dontAsk'),
   );
 
   final bool maxTurns;
   final bool appendSystemPrompt;
   final bool permissionMode;
   final bool allowedTools;
+  final bool dontAsk;
 }
 
 /// The `claude` arguments for one step. The system prefix (role prompt +
@@ -73,28 +82,43 @@ class CliFeatures {
 /// across a role's tasks and caches; the task part is the prompt. Both are
 /// masked for secrets. There is never a blanket `Bash` tool: only what the
 /// role allows.
-List<String> claudeArgs(AgentInvocation inv, CliFeatures features) => [
-  '-p',
-  maskSecrets(inv.prompt),
-  '--output-format',
-  'stream-json',
-  '--verbose',
-  if (inv.model.cliName case final m?) ...['--model', m],
-  if (features.maxTurns) ...['--max-turns', '${inv.maxTurns}'],
-  if (features.appendSystemPrompt && inv.systemPrefix.isNotEmpty) ...[
-    '--append-system-prompt',
-    maskSecrets(inv.systemPrefix),
-  ],
-  if (features.allowedTools && inv.allowedTools.isNotEmpty) ...[
-    '--allowedTools',
-    inv.allowedTools.where((t) => t != 'Bash').join(','),
-  ],
-  // No tools listed: a text-only call (the local-model fallback). Deny the
-  // ones that act, since an empty allow list means the defaults.
-  if (inv.allowedTools.isEmpty) ...['--disallowedTools', kTextOnlyDenied.join(',')],
-  if (features.permissionMode) ...['--permission-mode', 'acceptEdits'],
-  if (inv.resumeSessionId case final s?) ...['--resume', s],
-];
+List<String> claudeArgs(AgentInvocation inv, CliFeatures features) {
+  // An allow list only pre-approves tools. A role that may not edit is also
+  // denied the tools that change files, whatever the user's own settings say.
+  final canEdit = inv.allowedTools.any(kEditTools.contains);
+  return [
+    '-p',
+    maskSecrets(inv.prompt),
+    '--output-format',
+    'stream-json',
+    '--verbose',
+    if (inv.model.cliName case final m?) ...['--model', m],
+    if (features.maxTurns) ...['--max-turns', '${inv.maxTurns}'],
+    if (features.appendSystemPrompt && inv.systemPrefix.isNotEmpty) ...[
+      '--append-system-prompt',
+      maskSecrets(inv.systemPrefix),
+    ],
+    if (features.allowedTools && inv.allowedTools.isNotEmpty) ...[
+      '--allowedTools',
+      inv.allowedTools.where((t) => t != 'Bash').join(','),
+    ],
+    // No tools listed: a text-only call (the local-model fallback). Deny the
+    // ones that act, since an empty allow list means the defaults.
+    if (inv.allowedTools.isEmpty) ...[
+      '--disallowedTools',
+      kTextOnlyDenied.join(','),
+    ] else if (!canEdit) ...[
+      '--disallowedTools',
+      kReadOnlyDenied.join(','),
+    ],
+    // `dontAsk` refuses whatever the allow list does not name.
+    if (features.permissionMode && (canEdit || features.dontAsk)) ...[
+      '--permission-mode',
+      canEdit ? 'acceptEdits' : 'dontAsk',
+    ],
+    if (inv.resumeSessionId case final s?) ...['--resume', s],
+  ];
+}
 
 /// Turns `claude --output-format stream-json` lines into [RunEvent]s.
 ///

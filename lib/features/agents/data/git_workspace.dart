@@ -48,7 +48,10 @@ class GitAgentWorkspace implements AgentWorkspace {
       );
     }
     final path = pathFor(repo, branch);
-    if (exists(path)) return Ok(Worktree(repo: repo, path: path, branch: branch));
+    if (exists(path)) {
+      await _refresh(path);
+      return Ok(Worktree(repo: repo, path: path, branch: branch));
+    }
     await Directory(p.dirname(path)).create(recursive: true);
     await _git(['worktree', 'prune'], clone);
     // Base new branches on the latest default branch when the fetch works.
@@ -63,6 +66,18 @@ class GitAgentWorkspace implements AgentWorkspace {
         : await _git(['worktree', 'add', '-b', branch, path, if (fetched) 'origin/HEAD'], clone);
     if (!r.ok) return Err(UnknownFailure("Couldn't create the worktree: ${r.err.trim()}"));
     return Ok(Worktree(repo: repo, path: path, branch: branch));
+  }
+
+  /// A branch cut for planning has no work yet, and may have waited at the
+  /// plan gate: bring it up to the default branch. One with changes or
+  /// commits of its own is left as it is.
+  Future<void> _refresh(String path) async {
+    final status = await _git(['status', '--porcelain'], path);
+    if (!status.ok || status.out.trim().isNotEmpty) return;
+    final ahead = await _git(['rev-list', '--count', 'origin/HEAD..HEAD'], path);
+    if (!ahead.ok || ahead.out.trim() != '0') return;
+    final fetched = await _git(['fetch', '--quiet', 'origin'], path, timeout: const Duration(seconds: 60));
+    if (fetched.ok) await _git(['merge', '--ff-only', '--quiet', 'origin/HEAD'], path);
   }
 
   @override
