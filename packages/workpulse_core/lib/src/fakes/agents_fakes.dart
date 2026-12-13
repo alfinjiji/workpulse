@@ -46,26 +46,32 @@ class FakeAgentRuntime implements AgentRuntime {
     ),
   ];
 
-  /// The requirement engineer on fakes: questions first, then a spec titled
-  /// after the user's first message.
+  /// The requirement engineer on fakes: questions with a first draft, then a
+  /// complete spec titled after the user's first message.
   String _specReply(AgentInvocation inv) {
     final turn = _specTurns[inv.runId] = (_specTurns[inv.runId] ?? 0) + 1;
-    if (turn == 1) {
-      return 'Good starting point. Two questions so the spec is precise:\n'
-          '1. Who can use it?\n   - Everyone\n   - Admins only\n'
-          '2. How big is it?\n   - Small (S)\n   - Medium (M)\n   - Large (L)';
-    }
     final first = RegExp(r'^User: (.+)$', multiLine: true).firstMatch(inv.prompt)?.group(1)?.trim();
     final title = first == null || first.isEmpty
         ? 'New feature'
         : first.length > 60
         ? '${first.substring(0, 60).trimRight()}…'
         : first;
-    return '# $title\n'
+    final draft =
+        '# $title\n'
         '## Story\nAs a user, I can $title, so my work goes faster.\n'
-        '## Acceptance criteria\n- Works from the main screen\n- Shows a clear error when it fails\n'
+        '## Acceptance criteria\n- Works from the main screen\n- Shows a clear error when it fails\n';
+    if (turn == 1) {
+      return 'Good starting point. Two questions so the spec is precise:\n'
+          '1. Who can use it?\n   - Everyone\n   - Admins only\n'
+          '2. How big is it?\n   - Small (S)\n   - Medium (M)\n   - Large (L)\n\n'
+          '$draft'
+          '## Open\n- Who can use it?\n- How big is it?';
+    }
+    return 'That answers it.\n\n'
+        '$draft'
         '- Covered by tests\n'
         '## Out of scope\n- Mobile layout\n'
+        '## Open\n'
         '## Details\nSize: M\nLabels: feature';
   }
 
@@ -372,6 +378,17 @@ class FakeAgentChatRepo implements AgentChatRepo {
       updatedAt: message.createdAt,
     );
     _threads.value = [for (final t in _threads.value) t.id == thread.id ? updated : t];
+    return const Ok(null);
+  }
+
+  @override
+  Future<AppResult<void>> link(String threadId, {String? runId, int? issueNumber}) async {
+    await Future<void>.delayed(latency);
+    if (failWrites) return const Err(NetworkFailure());
+    _threads.value = [
+      for (final t in _threads.value)
+        t.id == threadId ? t.copyWith(runId: runId, issueNumber: issueNumber) : t,
+    ];
     return const Ok(null);
   }
 

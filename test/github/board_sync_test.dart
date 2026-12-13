@@ -94,6 +94,11 @@ class FakeGitHub {
     },
   };
 
+  /// REST requests (label creation), answered by [restReply].
+  final rest = <({String method, String path, String body})>[];
+  ({int status, Object body}) Function(http.Request req) restReply = (req) =>
+      (status: 201, body: {'node_id': 'L_new_${(jsonDecode(req.body) as Map<String, Object?>)['name']}'});
+
   /// While true every request fails as if offline.
   bool offline = false;
 
@@ -119,6 +124,11 @@ class FakeGitHub {
 
   late final http.Client client = MockClient((req) async {
     if (offline) throw const SocketException('offline');
+    if (req.url.path != '/graphql') {
+      rest.add((method: req.method, path: req.url.path, body: req.body));
+      final r = restReply(req);
+      return http.Response(jsonEncode(r.body), r.status, headers: {'content-type': 'application/json'});
+    }
     final body = jsonDecode(req.body) as Map<String, Object?>;
     final query = body['query']! as String;
     final vars = (body['variables'] as Map<String, Object?>?) ?? const {};
@@ -347,6 +357,50 @@ void main() {
       await repo.retrySync('nestofar', store.ops.values.single.itemId);
       await repo.worker.drain();
       expect(gh.mutations, ['CreateIssue', 'AddItem', 'AddItem', 'MoveItem']);
+    });
+
+    test('a repo without the app labels gets them; unknown optional labels are dropped', () async {
+      await loaded();
+      final r = await repo.createIssue(
+        'nestofar',
+        const NewTask(
+          title: 'Spec',
+          statusOptionId: 'o1',
+          labels: ['spec:approved'],
+          optionalLabels: ['backend', 'made-up'],
+        ),
+      );
+      expect(r.valueOrNull!.number, 80);
+      expect(gh.rest.single.path, '/repos/alfinjiji/nestofar/labels');
+      expect(gh.rest.single.body, contains('"spec:approved"'));
+      expect(gh.last('CreateIssue').vars['labels'], ['L_new_spec:approved', 'L_be']);
+    });
+
+    test('a refused issue says why and leaves nothing queued', () async {
+      await loaded();
+      gh.restReply = (_) => (status: 403, body: {'message': 'Resource not accessible'});
+      final r = await repo.createIssue(
+        'nestofar',
+        const NewTask(title: 'No', statusOptionId: 'o1', labels: ['spec:approved']),
+      );
+      expect(r.errorOrNull!.message, contains('Resource not accessible'));
+      expect(store.ops, isEmpty);
+      final board = await repo.watchBoard('nestofar').first;
+      expect(board.items.where((i) => i.title == 'No'), isEmpty);
+    });
+
+    test('optional labels survive the queue while offline', () async {
+      await loaded();
+      gh.offline = true;
+      final r = await repo.createIssue(
+        'nestofar',
+        const NewTask(title: 'Later', statusOptionId: 'o1', optionalLabels: ['backend']),
+      );
+      expect(r.valueOrNull!.number, isNull);
+      gh.offline = false;
+      await repo.retrySync('nestofar', r.valueOrNull!.id);
+      await repo.worker.drain();
+      expect(gh.last('CreateIssue').vars['labels'], ['L_be']);
     });
 
     test('queued ops survive a restart (drift store)', () async {

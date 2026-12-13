@@ -106,6 +106,12 @@ class FakeGitHubBoardRepo implements GitHubBoardRepo {
 
   /// When true, writes fail with [NetworkFailure] (to exercise error states).
   bool failWrites = false;
+
+  /// When set, GitHub refuses new issues with this reason.
+  String? refuseCreate;
+
+  /// Labels the fake repos don't have; optional ones are dropped.
+  final missingLabels = <String>{};
   final _boards = <String, ValueStream<Board>>{};
   final _changes = StreamController<BoardChange>.broadcast();
   final _conflicts = StreamController<SyncConflict>.broadcast();
@@ -199,6 +205,7 @@ class FakeGitHubBoardRepo implements GitHubBoardRepo {
     if (task.title.trim().isEmpty) return const Err(UnknownFailure('A title is required'));
     await Future<void>.delayed(latency);
     if (failWrites) return const Err(NetworkFailure());
+    if (refuseCreate case final reason?) return Err(UnknownFailure(reason));
     final number = draft ? null : _nextNumber++;
     final item = BoardItem(
       id: '$projectId-new-${DateTime.now().microsecondsSinceEpoch}',
@@ -207,7 +214,11 @@ class FakeGitHubBoardRepo implements GitHubBoardRepo {
       title: task.title.trim(),
       body: task.body,
       statusOptionId: task.statusOptionId,
-      labels: task.labels,
+      labels: {
+        ...task.labels,
+        for (final l in task.optionalLabels)
+          if (!missingLabels.contains(l)) l,
+      }.toList(),
       assignees: task.assignees,
       updatedAt: DateTime.now(),
     );
@@ -289,6 +300,29 @@ class FakePullRepo implements PullRepo {
   Future<AppResult<void>> deleteBranch(PullRequest pr) async {
     if (pr.headRefId == null) return const Err(UnknownFailure("The branch is in another repository"));
     deletedBranches.add(pr.headRef);
+    return const Ok(null);
+  }
+
+  /// PR id → commits behind its base; absent means up to date.
+  final behind = <String, int>{};
+  final updatedBranches = <(int, BranchUpdateMethod)>[];
+
+  /// When set, GitHub refuses "Update branch" with this reason.
+  String? refuseUpdate;
+
+  /// When set, "Update branch" waits for it (to show the updating state).
+  Completer<void>? updateGate;
+
+  @override
+  Future<AppResult<BranchStatus>> branchStatus(PullRequest pr) async =>
+      Ok(BranchStatus(behindBy: behind[pr.id] ?? 0));
+
+  @override
+  Future<AppResult<void>> updateBranch(PullRequest pr, BranchUpdateMethod method) async {
+    await updateGate?.future;
+    if (refuseUpdate case final reason?) return Err(UnknownFailure(reason));
+    updatedBranches.add((pr.number, method));
+    behind.remove(pr.id);
     return const Ok(null);
   }
 }
@@ -1045,7 +1079,11 @@ class FakeUpdater implements Updater {
 }
 
 class FakeNotesRepo implements NotesRepo {
-  FakeNotesRepo() : _notes = ValueStream(Seed.notes()), _stickies = ValueStream(Seed.stickies());
+  FakeNotesRepo()
+    : _notes = ValueStream(Seed.notes()),
+      _stickies = ValueStream(Seed.stickies()),
+      _todos = ValueStream(Seed.todos());
+  final ValueStream<List<Todo>> _todos;
   final ValueStream<List<Note>> _notes;
   final ValueStream<List<Sticky>> _stickies;
 
@@ -1077,6 +1115,22 @@ class FakeNotesRepo implements NotesRepo {
   @override
   Future<void> deleteSticky(String id) async =>
       _stickies.value = _stickies.value.where((s) => s.id != id).toList();
+
+  @override
+  Stream<List<Todo>> watchTodos() => _todos.stream;
+
+  @override
+  Future<Todo> upsertTodo(Todo todo) async {
+    final stamped = todo.stamped(DateTime.now());
+    if (stamped.title.isEmpty) throw ArgumentError('A todo needs a title');
+    final list = _todos.value;
+    final exists = list.any((t) => t.id == todo.id);
+    _todos.value = exists ? [for (final t in list) t.id == todo.id ? stamped : t] : [...list, stamped];
+    return stamped;
+  }
+
+  @override
+  Future<void> deleteTodo(String id) async => _todos.value = _todos.value.where((t) => t.id != id).toList();
 
   @override
   Future<void> reorderStickies(List<String> orderedIds) async {

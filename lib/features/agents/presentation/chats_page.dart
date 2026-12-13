@@ -10,6 +10,7 @@ import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/agent_avatar.dart';
 import '../../../core/widgets/atoms.dart';
+import '../../../core/widgets/chat_list.dart';
 import 'agents_controller.dart';
 import 'requirement_controller.dart';
 import 'run_drawer.dart';
@@ -328,11 +329,39 @@ class _ThreadViewState extends ConsumerState<_ThreadView> {
           ),
         ),
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(22, 16, 22, 16),
-            children: [for (final m in messages) _MessageView(message: m, roles: roles)],
+          child: ChatList(
+            conversation: thread.id,
+            entries: [
+              for (final m in messages)
+                ChatEntry(
+                  id: m.id,
+                  mine: m.isFromUser,
+                  child: _MessageView(message: m, roles: roles),
+                ),
+            ],
           ),
         ),
+        if (run != null && agentStateOf(run) == AgentState.thinking)
+          Padding(
+            key: const Key('chats.thinking'),
+            padding: const EdgeInsets.fromLTRB(22, 8, 22, 8),
+            child: Row(
+              children: [
+                AgentAvatar(
+                  role: roleOrCustom(activeRoleOf(run), roles),
+                  size: 28,
+                  state: AgentState.thinking,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '${roleOrCustom(activeRoleOf(run), roles).name} · ${stepLabel(run.step).toLowerCase()}…',
+                    style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+                  ),
+                ),
+              ],
+            ),
+          ),
         if (waiting)
           Container(
             key: const Key('chats.gateBar'),

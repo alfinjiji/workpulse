@@ -135,21 +135,51 @@ class BoardWriter {
     return Ok(_meta[repo] = meta);
   }
 
-  /// Label and assignee ids; refreshes once if a name is unknown (just created).
+  /// The labels WorkPulse sets itself, created in a repo that lacks them.
+  static const _appLabels = {
+    kSpecApprovedLabel: ('0e8a16', 'Spec approved in WorkPulse'),
+    kAgentOkLabel: ('1d76db', 'Agents may pick this up'),
+  };
+
+  /// The id of [name], creating it (or finding it past the first hundred).
+  Future<AppResult<String>> _createLabel(RepoRef repo, String name) async {
+    final path = '/repos/${repo.owner}/${repo.name}/labels';
+    final (color, description) = _appLabels[name]!;
+    final made = await client.post(path, {'name': name, 'color': color, 'description': description});
+    if (made case Ok(value: {'node_id': final String id})) return Ok(id);
+    final found = await client.get('$path/${Uri.encodeComponent(name)}');
+    if (found case Ok(value: {'node_id': final String id})) return Ok(id);
+    return Err(made.errorOrNull ?? UnknownFailure('Couldn\'t create the label "$name"'));
+  }
+
+  /// Label and assignee ids; refreshes once if a name is unknown (just
+  /// created). Missing app labels are created; missing [optional] ones are
+  /// left out.
   Future<AppResult<({List<String>? labels, List<String>? assignees})>> _ids(
     RepoRef repo, {
     List<String>? labels,
     List<String>? assignees,
+    List<String> optional = const [],
   }) async {
     for (final fresh in [false, true]) {
       final m = await _repoMeta(repo, fresh: fresh);
       if (m case Err(:final error)) return Err(error);
       final meta = m.valueOrNull!;
+      final wanted = {...?labels, ...optional};
+      if (fresh) {
+        for (final name in wanted.where((l) => _appLabels.containsKey(l) && !meta.labels.containsKey(l))) {
+          final made = await _createLabel(repo, name);
+          if (made case Err(:final error)) return Err(error);
+          meta.labels[name] = made.valueOrNull!;
+        }
+      }
       final missingLabel = labels?.where((l) => !meta.labels.containsKey(l)).firstOrNull;
       final missingUser = assignees?.where((a) => !meta.users.containsKey(a.toLowerCase())).firstOrNull;
-      if (missingLabel == null && missingUser == null) {
+      final complete = missingLabel == null && missingUser == null && optional.every(meta.labels.containsKey);
+      // An unknown optional label is still looked up once before it is dropped.
+      if (complete || (fresh && missingLabel == null && missingUser == null)) {
         return Ok((
-          labels: labels?.map((l) => meta.labels[l]!).toList(),
+          labels: labels == null && optional.isEmpty ? null : [for (final l in wanted) ?meta.labels[l]],
           assignees: assignees?.map((a) => meta.users[a.toLowerCase()]!).toList(),
         ));
       }
@@ -231,7 +261,12 @@ class BoardWriter {
         var issueId = p['issueId'] as String?;
         var number = p['issueNumber'] as int?;
         if (issueId == null) {
-          final ids = await _ids(target, labels: task.labels, assignees: task.assignees);
+          final ids = await _ids(
+            target,
+            labels: task.labels,
+            optional: task.optionalLabels,
+            assignees: task.assignees,
+          );
           if (ids case Err(:final error)) return Err(error);
           final meta = (await _repoMeta(target)).valueOrNull!;
           final r = await client.graphql(
@@ -240,7 +275,7 @@ class BoardWriter {
               'repo': meta.id,
               'title': task.title,
               if (task.body.isNotEmpty) 'body': task.body,
-              if (task.labels.isNotEmpty) 'labels': ids.valueOrNull!.labels,
+              if (ids.valueOrNull!.labels case final l? when l.isNotEmpty) 'labels': l,
               if (task.assignees.isNotEmpty) 'assignees': ids.valueOrNull!.assignees,
             },
           );

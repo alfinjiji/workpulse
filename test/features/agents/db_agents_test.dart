@@ -71,7 +71,10 @@ void main() {
     final upgraded = AppDatabase(NativeDatabase(file));
     addTearDown(upgraded.close);
     expect(await upgraded.getSetting('theme'), 'dark');
-    expect((await upgraded.customSelect('PRAGMA user_version').getSingle()).data.values.single, 13);
+    expect(
+      (await upgraded.customSelect('PRAGMA user_version').getSingle()).data.values.single,
+      upgraded.schemaVersion,
+    );
     final tables = await upgraded
         .customSelect("SELECT name FROM sqlite_master WHERE type IN ('table', 'index')")
         .get();

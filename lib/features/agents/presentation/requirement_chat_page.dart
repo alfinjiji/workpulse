@@ -11,6 +11,7 @@ import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/agent_avatar.dart';
 import '../../../core/widgets/atoms.dart';
+import '../../../core/widgets/chat_list.dart';
 import 'requirement_controller.dart';
 
 /// The requirement chat (#93): describe → clarify → approve → issue, with
@@ -24,26 +25,61 @@ class RequirementChatPage extends ConsumerStatefulWidget {
 
 class _RequirementChatPageState extends ConsumerState<RequirementChatPage> {
   final _input = TextEditingController();
-  final _scroll = ScrollController();
 
-  /// (message id, question index) → the picked option.
-  final _answers = <(String, int), String>{};
+  /// (reply id, question index) → the picked option.
+  final _picked = <(String, int), String>{};
+
+  /// (reply id, question index) → the typed answer (Other, or a question
+  /// without options).
+  final _typed = <(String, int), TextEditingController>{};
+
+  static const _other = 'Other…';
 
   @override
   void dispose() {
     _input.dispose();
-    _scroll.dispose();
+    for (final c in _typed.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
+  TextEditingController _typedFor((String, int) key) => _typed.putIfAbsent(key, TextEditingController.new);
+
+  /// The answer to [q]; null while it has none.
+  String? _answer((String, int) key, AgentQuestion q) {
+    final picked = _picked[key];
+    if (q.options.isNotEmpty && picked != _other) return picked;
+    final typed = _typed[key]?.text.trim() ?? '';
+    return typed.isEmpty ? null : typed;
+  }
+
+  /// The filled-in cards of [chat]'s latest reply, one line each.
+  List<String> _answerLines(RequirementChat chat) => [
+    for (final (i, q) in chat.questions.indexed)
+      if (_answer((chat.lastReply!.id, i), q) case final a?) '${i + 1}. ${q.text} → $a',
+  ];
+
   Future<void> _send() async {
-    final picked = [for (final e in _answers.entries) e.value];
+    final chat = _chatNow();
     final typed = _input.text.trim();
-    final text = [?(picked.isEmpty ? null : picked.join('; ')), if (typed.isNotEmpty) typed].join('\n');
-    if (text.isEmpty) return;
+    final text = [if (!chat.answered) ..._answerLines(chat), if (typed.isNotEmpty) typed].join('\n');
+    if (text.isEmpty || ref.read(requirementControllerProvider).busy) return;
     _input.clear();
-    setState(_answers.clear);
     await ref.read(requirementControllerProvider.notifier).send(text);
+  }
+
+  Future<void> _sendAnswers(RequirementChat chat) async {
+    final text = _answerLines(chat).join('\n');
+    if (text.isEmpty || ref.read(requirementControllerProvider).busy) return;
+    await ref.read(requirementControllerProvider.notifier).send(text);
+  }
+
+  RequirementChat _chatNow() {
+    final id = ref.read(requirementThreadProvider);
+    return RequirementChat.of(
+      id == null ? const [] : ref.read(agentMessagesProvider(id)).value ?? const <AgentMessage>[],
+    );
   }
 
   Future<void> _approve() async {
@@ -66,22 +102,43 @@ class _RequirementChatPageState extends ConsumerState<RequirementChatPage> {
         ? const <AgentMessage>[]
         : ref.watch(agentMessagesProvider(threadId)).value ?? const <AgentMessage>[];
     final state = ref.watch(requirementControllerProvider);
-    final specText = latestSpec(messages);
-    final spec = specText == null ? null : SpecDraft.parse(specText);
-    final created = threadId == null ? null : state.created[threadId];
-    final step = created != null
+    final chat = RequirementChat.of(messages);
+    final busy = state.busy && (state.busyThread == threadId);
+    final error = state.errorThread == threadId ? state.error : null;
+    final approved = thread?.runId != null;
+    final ready = chat.ready && !approved;
+    final step = approved
         ? 3
-        : spec != null
+        : ready
         ? 2
         : messages.any((m) => m.isFromUser)
         ? 1
         : 0;
+    final open = chat.answered || busy || approved ? null : chat.lastReply?.id;
     final model = ref.watch(appSettingsProvider).modelFor(requirementEngineer);
+
+    final next = approved
+        ? (thread!.issueNumber == null ? 'Saved in Backlog.' : 'Created #${thread.issueNumber}.')
+        : busy
+        ? 'Waiting for the reply.'
+        : error != null
+        ? 'Retry, or send another message.'
+        : chat.questions.isNotEmpty && !chat.answered
+        ? 'Answer ${_count(chat.questions.length, 'question')} to continue.'
+        : ready
+        ? 'Review the spec and approve.'
+        : chat.spec != null && chat.spec!.open.isNotEmpty
+        ? 'Answer what is still open, in a reply.'
+        : chat.awaitingReply
+        ? 'No reply yet.'
+        : messages.isEmpty
+        ? 'Describe what you need.'
+        : 'Add details in a reply.';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Header(title: thread?.title ?? 'New requirement', step: step, busy: state.busy),
+        _Header(title: thread?.title ?? 'New requirement', step: step, busy: busy),
         Expanded(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -91,46 +148,35 @@ class _RequirementChatPageState extends ConsumerState<RequirementChatPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(
-                      child: ListView(
-                        controller: _scroll,
+                      child: ChatList(
+                        conversation: threadId,
                         padding: const EdgeInsets.fromLTRB(28, 20, 28, 20),
-                        children: [
-                          if (messages.isEmpty) const _Intro(),
-                          for (final m in messages) _message(m),
-                          if (state.busy && created == null)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 8),
-                              child: Row(
-                                children: [
-                                  AgentAvatar(
-                                    role: requirementEngineer,
-                                    size: 28,
-                                    state: AgentState.thinking,
-                                  ),
-                                  SizedBox(width: 10),
-                                  Text(
-                                    'Requirement engineer is thinking…',
-                                    style: TextStyle(fontSize: 13, color: AppColors.textMuted),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          if (state.error != null)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              child: Text(state.error!, style: const TextStyle(color: AppColors.dangerText)),
+                        header: messages.isEmpty ? const _Intro() : null,
+                        entries: [
+                          for (final (i, m) in messages.indexed)
+                            ChatEntry(
+                              id: m.id,
+                              mine: m.isFromUser,
+                              child: _message(m, chat: chat, open: open, next: messages.skip(i + 1)),
                             ),
                         ],
                       ),
                     ),
+                    if (busy && !approved) const _Thinking(),
+                    if (chat.awaitingReply && !busy && !approved)
+                      _Failed(
+                        message: error ?? "The requirement engineer hasn't answered.",
+                        onRetry: () => unawaited(ref.read(requirementControllerProvider.notifier).retry()),
+                      ),
                     _Composer(
                       controller: _input,
                       busy: state.busy,
                       onSend: _send,
+                      nextStep: next,
                       footer: '${_modelName(model)} · requirement engineer',
                       hint: messages.isEmpty
                           ? 'Describe what you need, in your own words…'
-                          : 'Answer, or add details…',
+                          : 'Or type a reply…',
                     ),
                   ],
                 ),
@@ -139,9 +185,11 @@ class _RequirementChatPageState extends ConsumerState<RequirementChatPage> {
               SizedBox(
                 width: 400,
                 child: _SpecPanel(
-                  spec: spec,
+                  chat: chat,
                   project: thread?.projectId ?? ref.watch(selectedProjectProvider),
-                  created: created,
+                  approved: approved,
+                  issueNumber: thread?.issueNumber,
+                  error: error,
                   busy: state.busy,
                   onApprove: () => unawaited(_approve()),
                 ),
@@ -153,7 +201,14 @@ class _RequirementChatPageState extends ConsumerState<RequirementChatPage> {
     );
   }
 
-  Widget _message(AgentMessage m) {
+  /// [open] is the reply whose question cards can still be answered; [next]
+  /// are the messages after [m].
+  Widget _message(
+    AgentMessage m, {
+    required RequirementChat chat,
+    required String? open,
+    required Iterable<AgentMessage> next,
+  }) {
     final time = TimeOfDay.fromDateTime(m.createdAt).format(context);
     if (m.kind == MessageKind.event) {
       return Padding(
@@ -194,8 +249,16 @@ class _RequirementChatPageState extends ConsumerState<RequirementChatPage> {
         ),
       );
     }
-    final isSpec = m.handoff == HandoffKind.spec;
-    final parsed = parseQuestions(m.text);
+    final reply = splitReply(m.text);
+    final parsed = parseQuestions(reply.chat);
+    final latest = m.id == chat.lastReply?.id;
+    final note = reply.chat.isNotEmpty
+        ? parsed.intro
+        : latest && chat.ready
+        ? 'The spec is ready. Check it on the right, then approve to create the issue.'
+        : 'I updated the draft on the right.';
+    final active = m.id == open;
+    final answers = _sentAnswers(next.where((n) => n.isFromUser).firstOrNull?.text);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
@@ -212,16 +275,10 @@ class _RequirementChatPageState extends ConsumerState<RequirementChatPage> {
                   style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                 ),
                 const SizedBox(height: 4),
-                if (isSpec)
-                  const Text(
-                    'The spec is ready. Check it on the right, then approve to create the issue.',
-                    style: TextStyle(fontSize: 14, height: 1.45),
-                  )
-                else ...[
-                  if (parsed.intro.isNotEmpty)
-                    Text(parsed.intro, style: const TextStyle(fontSize: 14, height: 1.45)),
-                  for (final (i, q) in parsed.questions.indexed) _question(m.id, i, q),
-                ],
+                if (note.isNotEmpty) Text(note, style: const TextStyle(fontSize: 14, height: 1.45)),
+                for (final (i, q) in parsed.questions.indexed)
+                  _question((m.id, i), q, active: active, sent: answers[q.text]),
+                if (active && parsed.questions.isNotEmpty) _submitRow(chat),
               ],
             ),
           ),
@@ -230,54 +287,146 @@ class _RequirementChatPageState extends ConsumerState<RequirementChatPage> {
     );
   }
 
-  Widget _question(String messageId, int i, AgentQuestion q) => Container(
-    margin: const EdgeInsets.only(top: 10),
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: AppColors.card,
-      borderRadius: BorderRadius.circular(AppRadii.lg),
-      border: Border.all(color: AppColors.borderStrong),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Container(
-              width: 20,
-              height: 20,
-              alignment: Alignment.center,
-              decoration: const BoxDecoration(color: AppColors.navActive, shape: BoxShape.circle),
-              child: Text('${i + 1}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+  /// Question → answer, read back from a sent `1. question → answer` reply.
+  Map<String, String> _sentAnswers(String? text) => {
+    for (final line in (text ?? '').split('\n'))
+      if (RegExp(r'^\d+\. (.+?) → (.+)$').firstMatch(line) case final m?) m.group(1)!: m.group(2)!,
+  };
+
+  Widget _submitRow(RequirementChat chat) {
+    final questions = chat.questions;
+    final done = _answerLines(chat).length;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        children: [
+          Text(
+            '$done of ${questions.length} answered',
+            style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+          ),
+          const Spacer(),
+          FilledButton(
+            key: const Key('req.sendAnswers'),
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 34)),
+            onPressed: done == 0 ? null : () => unawaited(_sendAnswers(chat)),
+            child: Text(
+              done > 0 && done < questions.length ? 'Send $done of ${questions.length}' : 'Send answers',
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(q.text, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-            ),
-          ],
-        ),
-        if (q.options.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final o in q.options)
-                ToggleChip(
-                  key: Key('req.option.$o'),
-                  label: o,
-                  selected: _answers[(messageId, i)] == o,
-                  onTap: () => setState(() {
-                    if (_answers[(messageId, i)] == o) {
-                      _answers.remove((messageId, i));
-                    } else {
-                      _answers[(messageId, i)] = o;
-                    }
-                  }),
-                ),
-            ],
           ),
         ],
+      ),
+    );
+  }
+
+  /// One question card. A card that is no longer [active] is locked and
+  /// shows what was [sent] for it.
+  Widget _question((String, int) key, AgentQuestion q, {required bool active, String? sent}) {
+    final i = key.$2;
+    final other = q.options.isEmpty || _picked[key] == _other;
+    return Container(
+      margin: const EdgeInsets.only(top: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        border: Border.all(color: AppColors.borderStrong),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 20,
+                height: 20,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(color: AppColors.navActive, shape: BoxShape.circle),
+                child: Text('${i + 1}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(q.text, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+              ),
+            ],
+          ),
+          if (active) ...[
+            if (q.options.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final o in [...q.options, _other])
+                    ToggleChip(
+                      key: Key(o == _other ? 'req.other.$i' : 'req.option.$o'),
+                      label: o,
+                      selected: _picked[key] == o,
+                      onTap: () => setState(() {
+                        if (_picked[key] == o) {
+                          _picked.remove(key);
+                        } else {
+                          _picked[key] = o;
+                        }
+                      }),
+                    ),
+                ],
+              ),
+            ],
+            if (other) ...[
+              const SizedBox(height: 14),
+              TextField(
+                key: Key('req.answer.$i'),
+                controller: _typedFor(key),
+                autofocus: q.options.isNotEmpty,
+                decoration: InputDecoration(hintText: 'Type your answer', labelText: 'Answer ${i + 1}'),
+                onChanged: (_) => setState(() {}),
+              ),
+            ],
+          ] else if (sent != null) ...[
+            const SizedBox(height: 10),
+            Text(sent, style: const TextStyle(fontSize: 13, color: AppColors.accentSoft)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+String _count(int n, String word) => '$n $word${n == 1 ? '' : 's'}';
+
+class _Thinking extends StatelessWidget {
+  const _Thinking();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    key: Key('req.thinking'),
+    padding: EdgeInsets.fromLTRB(28, 8, 28, 8),
+    child: Row(
+      children: [
+        AgentAvatar(role: requirementEngineer, size: 28, state: AgentState.thinking),
+        SizedBox(width: 10),
+        Text('Requirement engineer is thinking…', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
+      ],
+    ),
+  );
+}
+
+/// A reply that never came, with a way to ask again.
+class _Failed extends StatelessWidget {
+  const _Failed({required this.message, required this.onRetry});
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(28, 8, 28, 8),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(message, style: const TextStyle(fontSize: 13, color: AppColors.dangerText)),
+        ),
+        const SizedBox(width: 12),
+        OutlinedButton(key: const Key('req.retry'), onPressed: onRetry, child: const Text('Retry')),
       ],
     ),
   );
@@ -429,7 +578,9 @@ class _Composer extends StatelessWidget {
     required this.onSend,
     required this.footer,
     required this.hint,
+    required this.nextStep,
   });
+  final String nextStep;
   final TextEditingController controller;
   final bool busy;
   final VoidCallback onSend;
@@ -445,6 +596,12 @@ class _Composer extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Text(
+          nextStep,
+          key: const Key('req.next'),
+          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: 8),
         TextField(
           key: const Key('req.input'),
           controller: controller,
@@ -471,26 +628,38 @@ class _Composer extends StatelessWidget {
 
 class _SpecPanel extends StatelessWidget {
   const _SpecPanel({
-    required this.spec,
+    required this.chat,
     required this.project,
-    required this.created,
+    required this.approved,
+    required this.issueNumber,
+    required this.error,
     required this.busy,
     required this.onApprove,
   });
-  final SpecDraft? spec;
+  final RequirementChat chat;
   final String project;
-  final BoardItem? created;
+  final bool approved;
+  final int? issueNumber;
+  final String? error;
   final bool busy;
   final VoidCallback onApprove;
 
   @override
   Widget build(BuildContext context) {
-    final spec = this.spec;
-    Widget heading(String t) => Padding(
+    final spec = chat.spec;
+    final before = chat.previous;
+    bool changed(Object? Function(SpecDraft s) part) =>
+        spec != null && before != null && '${part(spec)}' != '${part(before)}';
+    Widget heading(String t, {bool updated = false}) => Padding(
       padding: const EdgeInsets.only(top: 16, bottom: 6),
-      child: Text(
-        t,
-        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textMuted),
+      child: Row(
+        children: [
+          Text(
+            t,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textMuted),
+          ),
+          if (updated) ...[const SizedBox(width: 8), const TagChip('Updated')],
+        ],
       ),
     );
     Widget kv(String k, String v) => Expanded(
@@ -503,6 +672,16 @@ class _SpecPanel extends StatelessWidget {
         ],
       ),
     );
+    // Why Approve is off, so the button is never silently disabled.
+    final blocked = chat.questions.isNotEmpty
+        ? 'Answer ${_count(chat.questions.length, 'question')} to enable approval.'
+        : spec == null
+        ? null
+        : spec.open.isNotEmpty
+        ? '${_count(spec.open.length, 'open point')} to settle before approval.'
+        : !spec.isComplete
+        ? 'The draft still needs a title, a story and acceptance criteria.'
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -513,7 +692,13 @@ class _SpecPanel extends StatelessWidget {
               const Text('Spec', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
               const Spacer(),
               Text(
-                spec == null ? 'Not started' : 'Draft · ${spec.filled} of ${SpecDraft.fieldCount}',
+                spec == null
+                    ? 'Not started'
+                    : 'v${chat.version} · ${spec.open.isNotEmpty
+                          ? '${spec.open.length} open'
+                          : chat.ready
+                          ? 'ready'
+                          : 'draft'}',
                 key: const Key('req.specProgress'),
                 style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
               ),
@@ -534,11 +719,11 @@ class _SpecPanel extends StatelessWidget {
               : ListView(
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
                   children: [
-                    heading('Title'),
+                    heading('Title', updated: changed((s) => s.title)),
                     Text(spec.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                    heading('User story'),
+                    heading('User story', updated: changed((s) => s.story)),
                     Text(spec.story, style: const TextStyle(fontSize: 13.5, height: 1.45)),
-                    heading('Acceptance criteria'),
+                    heading('Acceptance criteria', updated: changed((s) => s.criteria.join('\n'))),
                     for (final c in spec.criteria)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 4),
@@ -569,18 +754,13 @@ class _SpecPanel extends StatelessWidget {
                           border: Border.all(color: AgentColors.waiting.withValues(alpha: .4)),
                         ),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             for (final o in spec.open)
                               Text(
                                 'Open: $o',
                                 style: const TextStyle(fontSize: 13, color: AgentColors.waiting),
                               ),
-                            const SizedBox(height: 2),
-                            const Text(
-                              'Answer it in the chat.',
-                              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
-                            ),
                           ],
                         ),
                       ),
@@ -589,6 +769,7 @@ class _SpecPanel extends StatelessWidget {
                     Row(children: [kv('Project', project), kv('Size', spec.size?.label ?? '—')]),
                     const SizedBox(height: 10),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         kv('Labels', spec.labels.isEmpty ? '—' : spec.labels.join(', ')),
                         kv('Out of scope', spec.outOfScope.isEmpty ? '—' : spec.outOfScope.join(', ')),
@@ -600,16 +781,14 @@ class _SpecPanel extends StatelessWidget {
         const Divider(),
         Container(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-          child: created != null
+          child: approved
               ? Row(
                   children: [
                     const Icon(Icons.check_circle, size: 18, color: AppColors.success),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        created!.number == null
-                            ? 'Saved in Backlog'
-                            : 'Issue #${created!.number} is in Backlog',
+                        issueNumber == null ? 'Saved in Backlog' : 'Issue #$issueNumber is in Backlog',
                         key: const Key('req.created'),
                         style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                       ),
@@ -624,18 +803,27 @@ class _SpecPanel extends StatelessWidget {
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text(
-                      'Creates a Backlog issue labelled $kSpecApprovedLabel.',
-                      style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                    Text(
+                      blocked ?? 'Creates a Backlog issue labelled $kSpecApprovedLabel.',
+                      key: const Key('req.approveHint'),
+                      style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                     ),
                     const SizedBox(height: 10),
                     FilledButton.icon(
                       key: const Key('req.approve'),
-                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(40)),
-                      onPressed: spec != null && spec.isComplete && !busy ? onApprove : null,
+                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(34)),
+                      onPressed: chat.ready && !busy ? onApprove : null,
                       icon: const Icon(Icons.check, size: 16),
                       label: const Text('Approve & create issue'),
                     ),
+                    if (error != null && !chat.awaitingReply) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        error!,
+                        key: const Key('req.approveError'),
+                        style: const TextStyle(fontSize: 12, color: AppColors.dangerText),
+                      ),
+                    ],
                   ],
                 ),
         ),

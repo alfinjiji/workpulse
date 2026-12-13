@@ -78,6 +78,7 @@ abstract interface class GitHubBoardRepo {
 
   /// Returns the created item once GitHub confirms it, or the queued local
   /// item (`number` null, [BoardItem.isLocal]) if GitHub can't be reached yet.
+  /// [Err] with GitHub's reason when it refuses; nothing stays queued then.
   Future<AppResult<BoardItem>> createIssue(String projectId, NewTask task);
   Future<AppResult<BoardItem>> createDraft(String projectId, NewTask task);
   Future<AppResult<BoardItem>> convertDraft(String projectId, String itemId);
@@ -110,6 +111,13 @@ abstract interface class PullRepo {
 
   /// Deletes the PR's head branch (same-repo branches only).
   Future<AppResult<void>> deleteBranch(PullRequest pr);
+
+  /// How far [pr]'s branch is behind its base.
+  Future<AppResult<BranchStatus>> branchStatus(PullRequest pr);
+
+  /// Brings [pr]'s branch up to date with its base. GitHub refuses when the
+  /// branch moved since [PullRequest.headRefOid] was read.
+  Future<AppResult<void>> updateBranch(PullRequest pr, BranchUpdateMethod method);
 }
 
 abstract interface class DockerEngine {
@@ -301,6 +309,12 @@ abstract interface class NotesRepo {
 
   /// Rewrites positions so [orderedIds] appear in that order.
   Future<void> reorderStickies(List<String> orderedIds);
+
+  Stream<List<Todo>> watchTodos();
+
+  /// Adds or replaces a todo. Its title is trimmed and must not be empty.
+  Future<Todo> upsertTodo(Todo todo);
+  Future<void> deleteTodo(String id);
 }
 
 /// GitHub Actions (later maybe other CI) for one pipeline project: runs,
@@ -605,6 +619,10 @@ abstract interface class AgentChatRepo {
   Stream<List<AgentMessage>> watchMessages(String threadId);
   Future<AppResult<AgentThread>> createThread(AgentThread thread);
   Future<AppResult<void>> post(AgentMessage message);
+
+  /// Remembers what [threadId] led to: its run, and its issue once GitHub
+  /// numbered it. A null leaves that value as it is.
+  Future<AppResult<void>> link(String threadId, {String? runId, int? issueNumber});
   Future<AppResult<void>> markSeen(String threadId);
 
   /// Marks [threadId] as waiting on the user (a gate, a question, a block).

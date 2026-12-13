@@ -456,7 +456,7 @@ class AgentScheduler implements AgentLoop {
 
   Future<AgentThread?> _threadFor(AgentRun run, {bool create = true}) async {
     final threads = await _chats.watchThreads(projectId: run.projectId).first;
-    final found = threads.where((t) => t.runId == run.id).firstOrNull;
+    final found = threads.where((t) => t.kind == ThreadKind.task && t.runId == run.id).firstOrNull;
     if (found != null || !create || run.issueNumber == null) return found;
     final t = AgentThread(
       id: 'thread-${run.id}',

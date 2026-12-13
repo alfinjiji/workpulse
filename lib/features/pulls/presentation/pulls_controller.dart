@@ -108,3 +108,47 @@ final visiblePullsProvider = Provider<List<PullRequest>>((ref) {
   final all = ref.watch(pullsProvider).value ?? const <PullRequest>[];
   return all.where(view.matches).toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 });
+
+/// How far the selected PR is behind its base; null while that is unknown or
+/// can't be told (the banner then stays away). Read again with every new
+/// list, since the base may have moved.
+final branchStatusProvider = FutureProvider.autoDispose.family<BranchStatus?, String>((ref, prId) async {
+  final pr = ref.watch(pullsProvider).value?.where((p) => p.id == prId).firstOrNull;
+  if (pr == null || !pr.isOpen) return null;
+  return (await ref.watch(pullRepoProvider).branchStatus(pr)).valueOrNull;
+});
+
+/// One PR's "Update branch".
+@immutable
+class BranchUpdate {
+  const BranchUpdate({this.busy = false, this.error, this.updatedHead});
+
+  final bool busy;
+  final String? error;
+
+  /// The head commit that was updated: the list may still show it until
+  /// GitHub's next answer.
+  final String? updatedHead;
+}
+
+class BranchUpdates extends Notifier<Map<String, BranchUpdate>> {
+  @override
+  Map<String, BranchUpdate> build() => const {};
+
+  void _set(String id, BranchUpdate update) => state = {...state, id: update};
+
+  /// Updates [pr]'s branch from its base. Null on success.
+  Future<AppFailure?> update(PullRequest pr, BranchUpdateMethod method) async {
+    if (state[pr.id]?.busy ?? false) return null;
+    _set(pr.id, const BranchUpdate(busy: true));
+    final r = await ref.read(pullRepoProvider).updateBranch(pr, method);
+    if (!ref.mounted) return r.errorOrNull;
+    _set(pr.id, switch (r) {
+      Ok() => BranchUpdate(updatedHead: pr.headRefOid),
+      Err(:final error) => BranchUpdate(error: error.message),
+    });
+    return r.errorOrNull;
+  }
+}
+
+final branchUpdatesProvider = NotifierProvider<BranchUpdates, Map<String, BranchUpdate>>(BranchUpdates.new);

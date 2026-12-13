@@ -5,7 +5,7 @@ import 'package:meta/meta.dart';
 
 import '../models/notes.dart';
 
-/// One note or sticky as it travels in the sync file. A deleted row stays as
+/// One note, sticky or todo as it travels in the sync file. A deleted row stays as
 /// a tombstone ([deleted]) so the delete reaches the other machines.
 @immutable
 class SyncRecord {
@@ -42,7 +42,7 @@ class SyncRecord {
   static Map<String, Object?> _sorted(Map<String, Object?> m) =>
       Map.fromEntries(m.entries.toList()..sort((a, b) => a.key.compareTo(b.key)));
 
-  // --- Notes and stickies <-> records ---------------------------------------
+  // --- Notes, stickies and todos <-> records --------------------------------
 
   static SyncRecord fromNote(Note n) => SyncRecord(
     id: n.id,
@@ -82,6 +82,38 @@ class SyncRecord {
     noteId: data['noteId'] as String?,
     updatedAt: updatedAt,
   );
+
+  static SyncRecord fromTodo(Todo t) => SyncRecord(
+    id: t.id,
+    updatedAt: t.updatedAt,
+    data: {
+      'projectId': t.projectId,
+      'title': t.title,
+      'done': t.done,
+      'doneAt': t.doneAt?.toUtc().toIso8601String(),
+      // A date: the same day on every machine, whatever its time zone.
+      'due': switch (t.due) {
+        final d? => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}',
+        null => null,
+      },
+      'createdAt': t.createdAt.toUtc().toIso8601String(),
+    },
+  );
+
+  Todo toTodo() {
+    DateTime? date(String key) =>
+        data[key] is String ? DateTime.tryParse(data[key] as String)?.toLocal() : null;
+    return Todo(
+      id: id,
+      projectId: data['projectId'] as String?,
+      title: (data['title'] as String?) ?? '',
+      done: data['done'] == true,
+      doneAt: date('doneAt'),
+      due: date('due'),
+      createdAt: date('createdAt') ?? updatedAt,
+      updatedAt: updatedAt,
+    );
+  }
 }
 
 /// A local row plus the hash it had when it last synced (null: never synced).
@@ -177,37 +209,43 @@ String _day(DateTime d) {
   return '${l.year}-${two(l.month)}-${two(l.day)} ${two(l.hour)}:${two(l.minute)}';
 }
 
-/// The sync file: `{"v": 1, "notes": [...], "stickies": [...]}`.
+/// The sync file: `{"v": 1, "notes": [...], "stickies": [...], "todos": [...]}`.
+/// An app that predates todos drops the key when it writes; an updated one
+/// puts them back on its next sync.
 @immutable
 class NotesSyncFile {
-  const NotesSyncFile({this.notes = const [], this.stickies = const []});
+  const NotesSyncFile({this.notes = const [], this.stickies = const [], this.todos = const []});
   final List<SyncRecord> notes;
   final List<SyncRecord> stickies;
+  final List<SyncRecord> todos;
 
   String encode() => jsonEncode({
     'v': 1,
     'notes': [for (final r in notes) r.toJson()],
     'stickies': [for (final r in stickies) r.toJson()],
+    'todos': [for (final r in todos) r.toJson()],
   });
 
   static NotesSyncFile decode(String text) {
     final j = jsonDecode(text);
     if (j is! Map) throw const FormatException('Not a WorkPulse notes file');
     List<SyncRecord> list(String k) => [for (final r in (j[k] as List?) ?? const []) ?SyncRecord.fromJson(r)];
-    return NotesSyncFile(notes: list('notes'), stickies: list('stickies'));
+    return NotesSyncFile(notes: list('notes'), stickies: list('stickies'), todos: list('todos'));
   }
 }
 
-/// This machine's notes and stickies, tombstones included.
+/// This machine's notes, stickies and todos, tombstones included.
 abstract interface class NotesSyncLocal {
   Future<List<LocalRecord>> notes();
   Future<List<LocalRecord>> stickies();
+  Future<List<LocalRecord>> todos();
 
   /// Writes the merged rows and marks them synced. A row edited locally
   /// since [notes]/[stickies] were read is left alone (the next sync takes it).
   Future<void> apply({
     required List<SyncRecord> notes,
     required List<SyncRecord> stickies,
+    required List<SyncRecord> todos,
     required Map<String, String> readHashes,
   });
 }
@@ -243,6 +281,7 @@ class NotesSync {
     final now = _clock();
     final localNotes = await _local.notes();
     final localStickies = await _local.stickies();
+    final localTodos = await _local.todos();
     final file = await _remote.read() ?? const NotesSyncFile();
     final notes = mergeRecords(local: localNotes, remote: file.notes, now: now, newId: _newId);
     final stickies = mergeRecords(
@@ -252,12 +291,22 @@ class NotesSync {
       newId: _newId,
       keepConflictCopies: false,
     );
-    await _remote.write(NotesSyncFile(notes: notes.records, stickies: stickies.records));
+    final todos = mergeRecords(
+      local: localTodos,
+      remote: file.todos,
+      now: now,
+      newId: _newId,
+      keepConflictCopies: false,
+    );
+    await _remote.write(
+      NotesSyncFile(notes: notes.records, stickies: stickies.records, todos: todos.records),
+    );
     await _local.apply(
       notes: notes.records,
       stickies: stickies.records,
+      todos: todos.records,
       readHashes: {
-        for (final l in [...localNotes, ...localStickies]) l.record.id: l.record.hash,
+        for (final l in [...localNotes, ...localStickies, ...localTodos]) l.record.id: l.record.hash,
       },
     );
     return NotesSyncReport(at: now, conflicts: notes.conflictCopies.length);

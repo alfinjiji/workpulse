@@ -233,6 +233,8 @@ abstract final class Seed {
       baseRef: base,
       linkedIssues: issues,
       headRefId: 'ref:${p.id}#$n',
+      headRefOid: 'oid-$n',
+      viewerCanUpdateBranch: true,
       mergeable: Mergeable.mergeable,
       additions: 40 * n % 400,
       deletions: 7 * n % 90,
@@ -614,6 +616,27 @@ abstract final class Seed {
     ),
     Sticky(id: 's5', text: 'Book dentist', color: StickyColor.purple, position: 4, updatedAt: now),
   ];
+
+  /// One overdue, two open and one completed, dated around today.
+  static List<Todo> todos() {
+    final today = DateTime(now.year, now.month, now.day);
+    Todo todo(String id, String title, String? project, {int? due, bool done = false}) => Todo(
+      id: id,
+      title: title,
+      projectId: project,
+      due: due == null ? null : DateTime(today.year, today.month, today.day + due),
+      done: done,
+      doneAt: done ? now.subtract(const Duration(days: 1)) : null,
+      createdAt: now.subtract(const Duration(days: 3)),
+      updatedAt: now,
+    );
+    return [
+      todo('t1', 'Rotate the deploy key', 'nestofar', due: -2),
+      todo('t2', 'Write release notes\nMention the new upload limits.', 'nestofar', due: 3),
+      todo('t3', 'Bump the PHP image', 'core-be'),
+      todo('t4', 'Update screenshots', 'nestofar', done: true),
+    ];
+  }
 
   // --- Pipelines ----------------------------------------------------------------
 

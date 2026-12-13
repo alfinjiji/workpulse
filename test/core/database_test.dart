@@ -8,6 +8,7 @@ import 'package:workpulse/core/github/api_cache.dart';
 import 'package:workpulse/core/sync/db_outbox_store.dart';
 import 'package:workpulse/features/deployments/data/db_deploy_secret_binding_store.dart';
 import 'package:workpulse/features/deployments/data/db_pipeline_project_store.dart';
+import 'package:workpulse/features/notes/data/drift_notes_repo.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 void main() {
@@ -376,5 +377,83 @@ void main() {
         'finished_at',
       ]);
     });
+  });
+
+  test('a v13 database gains the todos table on upgrade and keeps its rows', () async {
+    final dir = await Directory.systemTemp.createTemp('wp-db-');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/workpulse.sqlite');
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    addTearDown(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = false);
+
+    // What a v13 install has on disk: everything but todos.
+    final v13 = AppDatabase(NativeDatabase(file));
+    await v13.setSetting('theme', 'dark');
+    final notes = DriftNotesRepo(v13);
+    await notes.upsertNote(Note(id: 'n1', title: 'Kept', body: 'b', updatedAt: DateTime(2026)));
+    await notes.upsertSticky(Sticky(id: 's1', text: 'Kept too', position: 0, updatedAt: DateTime(2026)));
+    notes.dispose();
+    await v13.customStatement('DROP TABLE todos');
+    await v13.customStatement('PRAGMA user_version = 13');
+    await v13.close();
+
+    final db = AppDatabase(NativeDatabase(file));
+    addTearDown(db.close);
+    final repo = DriftNotesRepo(db);
+    addTearDown(repo.dispose);
+    final version = await db.customSelect('PRAGMA user_version').getSingle();
+    expect(version.data.values.single, 14);
+    expect(await db.getSetting('theme'), 'dark');
+    expect((await repo.watchNotes().first).single.title, 'Kept');
+    expect((await repo.watchStickies().first).single.text, 'Kept too');
+    expect(await repo.watchTodos().first, isEmpty);
+  });
+
+  test('todos: add, complete, delete and sync through the drift adapter', () async {
+    var now = DateTime.utc(2026, 12, 12, 10);
+    final repo = DriftNotesRepo(db, clock: () => now);
+    addTearDown(repo.dispose);
+    var changes = 0;
+    repo.changes.listen((_) => changes++);
+    final added = await repo.upsertTodo(
+      Todo(
+        id: 'todo-1',
+        title: ' Ship\nit ',
+        projectId: 'nestofar',
+        due: DateTime(2026, 12, 24),
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    var read = (await repo.watchTodos().first).single;
+    expect((read.title, read.projectId, read.due), ('Ship\nit', 'nestofar', DateTime(2026, 12, 24)));
+    await repo.upsertTodo(added.completed(true, now));
+    expect((await repo.watchTodos().first).single.done, isTrue);
+
+    // What sync writes back reads the same as what it read.
+    final local = (await repo.todos()).single;
+    await repo.apply(
+      notes: const [],
+      stickies: const [],
+      todos: [local.record],
+      readHashes: {'todo-1': local.record.hash},
+    );
+    final synced = (await repo.todos()).single;
+    expect(synced.changedSinceSync, isFalse);
+
+    now = now.add(const Duration(minutes: 1));
+    await repo.deleteTodo('todo-1');
+    expect(await repo.watchTodos().first, isEmpty);
+    expect((await repo.todos()).single.record.deleted, isTrue);
+    await repo.apply(
+      notes: const [],
+      stickies: const [],
+      todos: [SyncRecord(id: 'todo-2', updatedAt: now, data: SyncRecord.fromTodo(added).data)],
+      readHashes: const {},
+    );
+    read = (await repo.watchTodos().first).single;
+    expect((read.id, read.title), ('todo-2', 'Ship\nit'));
+    await pumpEventQueue();
+    expect(changes, 3, reason: 'local edits announce themselves; sync writes do not');
   });
 }

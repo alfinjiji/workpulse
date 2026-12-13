@@ -3,6 +3,9 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../features/notes/presentation/notes_controller.dart';
+import '../../features/notes/presentation/sticky_panel.dart';
+import '../../features/notes/presentation/todo_panel.dart';
 import '../project_colors.dart';
 import '../providers.dart';
 import '../router/routes.dart';
@@ -56,6 +59,9 @@ class TitleBar extends ConsumerWidget {
               ),
             ),
           ),
+          const _TodoButton(),
+          const _StickyButton(),
+          const SizedBox(width: 6),
           const SyncNowButton(),
           const SizedBox(width: 6),
           const ProjectSwitcher(),
@@ -116,6 +122,83 @@ class TitleBar extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Opens the todo panel; shows how many are open.
+class _TodoButton extends ConsumerWidget {
+  const _TodoButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final open = ref.watch(todosProvider.select((t) => t.value?.where((x) => !x.done).length ?? 0));
+    return _CountButton(
+      key: const Key('titlebar.todos'),
+      icon: Icons.check_circle_outline,
+      count: open,
+      label: 'Todos, $open open',
+      tooltip: 'Todos (Ctrl+Shift+D)',
+      onPressed: () => showTodoPanel(context),
+    );
+  }
+}
+
+/// Opens the sticky panel; shows how many there are.
+class _StickyButton extends ConsumerWidget {
+  const _StickyButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final count = ref.watch(stickiesProvider.select((s) => s.value?.length ?? 0));
+    return _CountButton(
+      key: const Key('titlebar.stickies'),
+      icon: Icons.sticky_note_2_outlined,
+      count: count,
+      label: 'Sticky notes, $count',
+      tooltip: 'Sticky notes (Ctrl+Shift+S)',
+      onPressed: () => showStickyPanel(context),
+    );
+  }
+}
+
+/// A title bar icon with a count beside it.
+class _CountButton extends StatelessWidget {
+  const _CountButton({
+    super.key,
+    required this.icon,
+    required this.count,
+    required this.label,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final int count;
+  final String label;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: tooltip,
+    child: _BarButton(
+      semanticLabel: label,
+      onPressed: onPressed,
+      width: 46,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 17),
+          if (count > 0) ...[
+            const SizedBox(width: 3),
+            Text(
+              count > 99 ? '99+' : '$count',
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textMuted),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
 }
 
 /// The selected project: the board, terminal, notes, PRs and Local & Docker
@@ -325,8 +408,10 @@ class _BarButton extends StatelessWidget {
     required this.onPressed,
     required this.child,
     this.active = false,
+    this.width = 36,
   });
 
+  final double width;
   final String semanticLabel;
   final VoidCallback onPressed;
   final Widget child;
@@ -343,7 +428,7 @@ class _BarButton extends StatelessWidget {
         hoverColor: const Color(0xFF1A2130),
         onTap: onPressed,
         child: Container(
-          width: 36,
+          width: width,
           height: 32,
           alignment: Alignment.center,
           decoration: BoxDecoration(

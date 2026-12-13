@@ -113,6 +113,26 @@ class StickyRows extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// Per-project todos; sync columns as for [NoteRows].
+class TodoRows extends Table {
+  @override
+  String get tableName => 'todos';
+
+  TextColumn get id => text()();
+  TextColumn get projectId => text().nullable()();
+  TextColumn get title => text().withDefault(const Constant(''))();
+  BoolColumn get done => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get doneAt => dateTime().nullable()();
+  DateTimeColumn get due => dateTime().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+  BoolColumn get deleted => boolean().withDefault(const Constant(false))();
+  TextColumn get syncedHash => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 /// The bell: the last [kKeepNotifications] notifications, newest first.
 /// [actionsJson] is `[{"id": …, "label": …}]`.
 class NotificationRows extends Table {
@@ -365,6 +385,7 @@ const kKeepNotifications = 200;
     Servers,
     NoteRows,
     StickyRows,
+    TodoRows,
     NotificationRows,
     PipelineProjects,
     DeploySecretBindings,
@@ -392,7 +413,7 @@ class AppDatabase extends _$AppDatabase {
   );
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -452,6 +473,7 @@ class AppDatabase extends _$AppDatabase {
         }
         await customStatement(kCreateLessonsFts);
       }
+      if (from < 14) await m.createTable(todoRows);
     },
   );
 

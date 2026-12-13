@@ -88,6 +88,17 @@ class DbAgentChatRepo implements AgentChatRepo {
   }
 
   @override
+  Future<AppResult<void>> link(String threadId, {String? runId, int? issueNumber}) async {
+    await (_db.update(_db.agentThreads)..where((t) => t.id.equals(threadId))).write(
+      AgentThreadsCompanion(
+        runId: runId == null ? const Value.absent() : Value(runId),
+        issueNumber: issueNumber == null ? const Value.absent() : Value(issueNumber),
+      ),
+    );
+    return const Ok(null);
+  }
+
+  @override
   Future<AppResult<void>> flag(String threadId) async {
     await (_db.update(
       _db.agentThreads,

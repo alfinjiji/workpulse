@@ -6,6 +6,7 @@ import 'package:workpulse_core/workpulse_core.dart';
 import '../../../core/providers.dart';
 
 final notesProvider = StreamProvider<List<Note>>((ref) => ref.watch(notesRepoProvider).watchNotes());
+final todosProvider = StreamProvider<List<Todo>>((ref) => ref.watch(notesRepoProvider).watchTodos());
 final stickiesProvider = StreamProvider<List<Sticky>>((ref) => ref.watch(notesRepoProvider).watchStickies());
 
 /// How long typing pauses before a note autosaves.

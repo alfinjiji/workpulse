@@ -5,7 +5,7 @@ import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/db/database.dart';
 
-/// Notes and stickies in SQLite. Deletes leave tombstones for sync; every
+/// Notes, stickies and todos in SQLite. Deletes leave tombstones for sync; every
 /// local change is announced on [changes] (sync debounces on it).
 class DriftNotesRepo implements NotesRepo, NotesSyncLocal {
   DriftNotesRepo(this._db, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
@@ -91,6 +91,31 @@ class DriftNotesRepo implements NotesRepo, NotesSyncLocal {
     _changes.add(null);
   }
 
+  @override
+  Stream<List<Todo>> watchTodos() =>
+      (_db.select(_db.todoRows)
+            ..where((t) => t.deleted.equals(false))
+            ..orderBy([(t) => OrderingTerm(expression: t.createdAt), (t) => OrderingTerm(expression: t.id)]))
+          .watch()
+          .map((rows) => [for (final r in rows) _todo(r)]);
+
+  @override
+  Future<Todo> upsertTodo(Todo todo) async {
+    final t = todo.stamped(_clock());
+    if (t.title.isEmpty) throw ArgumentError('A todo needs a title');
+    await _db.into(_db.todoRows).insertOnConflictUpdate(_todoCompanion(t));
+    _changes.add(null);
+    return t;
+  }
+
+  @override
+  Future<void> deleteTodo(String id) async {
+    await (_db.update(_db.todoRows)..where((t) => t.id.equals(id))).write(
+      TodoRowsCompanion(deleted: const Value(true), updatedAt: Value(_clock())),
+    );
+    _changes.add(null);
+  }
+
   // --- NotesSyncLocal ------------------------------------------------------------
 
   @override
@@ -104,9 +129,15 @@ class DriftNotesRepo implements NotesRepo, NotesSyncLocal {
   ];
 
   @override
+  Future<List<LocalRecord>> todos() async => [
+    for (final r in await _db.select(_db.todoRows).get()) LocalRecord(_todoRecord(r), r.syncedHash),
+  ];
+
+  @override
   Future<void> apply({
     required List<SyncRecord> notes,
     required List<SyncRecord> stickies,
+    required List<SyncRecord> todos,
     required Map<String, String> readHashes,
   }) => _db.transaction(() async {
     final noteRows = {for (final r in await _db.select(_db.noteRows).get()) r.id: r};
@@ -164,12 +195,38 @@ class DriftNotesRepo implements NotesRepo, NotesSyncLocal {
             _stickyCompanion(s).copyWith(deleted: Value(rec.deleted), syncedHash: Value(rec.hash)),
           );
     }
+    final todoRows = {for (final r in await _db.select(_db.todoRows).get()) r.id: r};
+    for (final rec in todos) {
+      final cur = todoRows.remove(rec.id);
+      if (!untouched(rec.id, cur == null ? null : _todoRecord(cur).hash)) {
+        if (readHashes[rec.id] == rec.hash) {
+          await (_db.update(
+            _db.todoRows,
+          )..where((t) => t.id.equals(rec.id))).write(TodoRowsCompanion(syncedHash: Value(rec.hash)));
+        }
+        continue;
+      }
+      // A tombstone carries no content: keep what the row had.
+      final t = rec.deleted && cur != null ? _todo(cur) : rec.toTodo();
+      await _db
+          .into(_db.todoRows)
+          .insertOnConflictUpdate(
+            _todoCompanion(t).copyWith(
+              updatedAt: Value(rec.updatedAt),
+              deleted: Value(rec.deleted),
+              syncedHash: Value(rec.hash),
+            ),
+          );
+    }
     // Tombstones the merge dropped (expired) go for good.
     for (final r in noteRows.values.where((r) => r.deleted && readHashes[r.id] == 'deleted')) {
       await (_db.delete(_db.noteRows)..where((n) => n.id.equals(r.id))).go();
     }
     for (final r in stickyRows.values.where((r) => r.deleted && readHashes[r.id] == 'deleted')) {
       await (_db.delete(_db.stickyRows)..where((n) => n.id.equals(r.id))).go();
+    }
+    for (final r in todoRows.values.where((r) => r.deleted && readHashes[r.id] == 'deleted')) {
+      await (_db.delete(_db.todoRows)..where((t) => t.id.equals(r.id))).go();
     }
   });
 
@@ -193,6 +250,33 @@ class DriftNotesRepo implements NotesRepo, NotesSyncLocal {
     position: r.position,
     noteId: r.noteId,
     updatedAt: r.updatedAt,
+  );
+
+  static Todo _todo(TodoRow r) => Todo(
+    id: r.id,
+    projectId: r.projectId,
+    title: r.title,
+    done: r.done,
+    doneAt: r.doneAt,
+    due: r.due,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+  );
+
+  static SyncRecord _todoRecord(TodoRow r) => r.deleted
+      ? SyncRecord(id: r.id, updatedAt: r.updatedAt, data: const {}, deleted: true)
+      : SyncRecord.fromTodo(_todo(r));
+
+  static TodoRowsCompanion _todoCompanion(Todo t) => TodoRowsCompanion.insert(
+    id: t.id,
+    projectId: Value(t.projectId),
+    title: Value(t.title),
+    done: Value(t.done),
+    doneAt: Value(t.doneAt),
+    due: Value(t.due),
+    createdAt: t.createdAt,
+    updatedAt: t.updatedAt,
+    deleted: const Value(false),
   );
 
   static SyncRecord _noteRecord(NoteRow r) => r.deleted

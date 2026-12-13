@@ -259,6 +259,7 @@ class NewTask {
     this.body = '',
     this.asDraft = false,
     this.labels = const [],
+    this.optionalLabels = const [],
     this.assignees = const [],
     this.repo,
   });
@@ -271,6 +272,10 @@ class NewTask {
   /// project shares one board across several repos.
   final RepoRef? repo;
   final List<String> labels;
+
+  /// Set when the repo already has them, left out otherwise (labels a model
+  /// suggested).
+  final List<String> optionalLabels;
   final List<String> assignees;
 }
 
@@ -338,6 +343,29 @@ enum MergeMethod {
   final String graphql;
 }
 
+/// How "Update branch" brings a PR's branch up to its base.
+enum BranchUpdateMethod {
+  merge('Update with merge commit', 'MERGE'),
+  rebase('Update with rebase', 'REBASE');
+
+  const BranchUpdateMethod(this.label, this.graphql);
+  final String label;
+
+  /// The `PullRequestBranchUpdateMethod` value.
+  final String graphql;
+}
+
+/// Where a PR's branch stands against its base.
+@immutable
+class BranchStatus {
+  const BranchStatus({required this.behindBy});
+
+  /// Commits on the base that the branch doesn't have.
+  final int behindBy;
+
+  bool get isBehind => behindBy > 0;
+}
+
 /// Whether GitHub can merge a PR's head into its base without conflicts.
 enum Mergeable { mergeable, conflicting, unknown }
 
@@ -363,6 +391,8 @@ class PullRequest {
     this.mergeable = Mergeable.unknown,
     this.mergeMethods = MergeMethod.values,
     this.headRefId,
+    this.headRefOid,
+    this.viewerCanUpdateBranch = false,
     this.deleteBranchOnMerge = false,
   });
   final String id;
@@ -392,8 +422,17 @@ class PullRequest {
   /// fork's branch, which WorkPulse can't delete).
   final String? headRefId;
 
+  /// The head commit: what "Update branch" expects to be updating.
+  final String? headRefOid;
+
+  /// Whether this sign-in may update the branch from its base.
+  final bool viewerCanUpdateBranch;
+
   /// The repo's "Automatically delete head branches" setting.
   final bool deleteBranchOnMerge;
+
+  /// Not merged or closed (drafts included).
+  bool get isOpen => state == PrState.open || state == PrState.draft;
 
   /// Open and ready for review (drafts, merged and closed PRs can't merge).
   bool get canMerge => state == PrState.open;
@@ -419,6 +458,8 @@ class PullRequest {
     mergeable: mergeable,
     mergeMethods: mergeMethods,
     headRefId: headRefId,
+    headRefOid: headRefOid,
+    viewerCanUpdateBranch: viewerCanUpdateBranch,
     deleteBranchOnMerge: deleteBranchOnMerge,
   );
 

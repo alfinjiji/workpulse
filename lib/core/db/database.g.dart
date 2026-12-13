@@ -2593,6 +2593,526 @@ class StickyRowsCompanion extends UpdateCompanion<StickyRow> {
   }
 }
 
+class $TodoRowsTable extends TodoRows with TableInfo<$TodoRowsTable, TodoRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TodoRowsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta('projectId');
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+    'project_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _doneMeta = const VerificationMeta('done');
+  @override
+  late final GeneratedColumn<bool> done = GeneratedColumn<bool>(
+    'done',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("done" IN (0, 1))'),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _doneAtMeta = const VerificationMeta('doneAt');
+  @override
+  late final GeneratedColumn<DateTime> doneAt = GeneratedColumn<DateTime>(
+    'done_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _dueMeta = const VerificationMeta('due');
+  @override
+  late final GeneratedColumn<DateTime> due = GeneratedColumn<DateTime>(
+    'due',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta('createdAt');
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta('updatedAt');
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedMeta = const VerificationMeta('deleted');
+  @override
+  late final GeneratedColumn<bool> deleted = GeneratedColumn<bool>(
+    'deleted',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("deleted" IN (0, 1))'),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _syncedHashMeta = const VerificationMeta('syncedHash');
+  @override
+  late final GeneratedColumn<String> syncedHash = GeneratedColumn<String>(
+    'synced_hash',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    projectId,
+    title,
+    done,
+    doneAt,
+    due,
+    createdAt,
+    updatedAt,
+    deleted,
+    syncedHash,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'todos';
+  @override
+  VerificationContext validateIntegrity(Insertable<TodoRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(_projectIdMeta, projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta));
+    }
+    if (data.containsKey('title')) {
+      context.handle(_titleMeta, title.isAcceptableOrUnknown(data['title']!, _titleMeta));
+    }
+    if (data.containsKey('done')) {
+      context.handle(_doneMeta, done.isAcceptableOrUnknown(data['done']!, _doneMeta));
+    }
+    if (data.containsKey('done_at')) {
+      context.handle(_doneAtMeta, doneAt.isAcceptableOrUnknown(data['done_at']!, _doneAtMeta));
+    }
+    if (data.containsKey('due')) {
+      context.handle(_dueMeta, due.isAcceptableOrUnknown(data['due']!, _dueMeta));
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(_createdAtMeta, createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(_updatedAtMeta, updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('deleted')) {
+      context.handle(_deletedMeta, deleted.isAcceptableOrUnknown(data['deleted']!, _deletedMeta));
+    }
+    if (data.containsKey('synced_hash')) {
+      context.handle(
+        _syncedHashMeta,
+        syncedHash.isAcceptableOrUnknown(data['synced_hash']!, _syncedHashMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  TodoRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TodoRow(
+      id: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      projectId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}project_id']),
+      title: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}title'])!,
+      done: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}done'])!,
+      doneAt: attachedDatabase.typeMapping.read(DriftSqlType.dateTime, data['${effectivePrefix}done_at']),
+      due: attachedDatabase.typeMapping.read(DriftSqlType.dateTime, data['${effectivePrefix}due']),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      deleted: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}deleted'])!,
+      syncedHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}synced_hash'],
+      ),
+    );
+  }
+
+  @override
+  $TodoRowsTable createAlias(String alias) {
+    return $TodoRowsTable(attachedDatabase, alias);
+  }
+}
+
+class TodoRow extends DataClass implements Insertable<TodoRow> {
+  final String id;
+  final String? projectId;
+  final String title;
+  final bool done;
+  final DateTime? doneAt;
+  final DateTime? due;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final bool deleted;
+  final String? syncedHash;
+  const TodoRow({
+    required this.id,
+    this.projectId,
+    required this.title,
+    required this.done,
+    this.doneAt,
+    this.due,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.deleted,
+    this.syncedHash,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    if (!nullToAbsent || projectId != null) {
+      map['project_id'] = Variable<String>(projectId);
+    }
+    map['title'] = Variable<String>(title);
+    map['done'] = Variable<bool>(done);
+    if (!nullToAbsent || doneAt != null) {
+      map['done_at'] = Variable<DateTime>(doneAt);
+    }
+    if (!nullToAbsent || due != null) {
+      map['due'] = Variable<DateTime>(due);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    map['deleted'] = Variable<bool>(deleted);
+    if (!nullToAbsent || syncedHash != null) {
+      map['synced_hash'] = Variable<String>(syncedHash);
+    }
+    return map;
+  }
+
+  TodoRowsCompanion toCompanion(bool nullToAbsent) {
+    return TodoRowsCompanion(
+      id: Value(id),
+      projectId: projectId == null && nullToAbsent ? const Value.absent() : Value(projectId),
+      title: Value(title),
+      done: Value(done),
+      doneAt: doneAt == null && nullToAbsent ? const Value.absent() : Value(doneAt),
+      due: due == null && nullToAbsent ? const Value.absent() : Value(due),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      deleted: Value(deleted),
+      syncedHash: syncedHash == null && nullToAbsent ? const Value.absent() : Value(syncedHash),
+    );
+  }
+
+  factory TodoRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TodoRow(
+      id: serializer.fromJson<String>(json['id']),
+      projectId: serializer.fromJson<String?>(json['projectId']),
+      title: serializer.fromJson<String>(json['title']),
+      done: serializer.fromJson<bool>(json['done']),
+      doneAt: serializer.fromJson<DateTime?>(json['doneAt']),
+      due: serializer.fromJson<DateTime?>(json['due']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      deleted: serializer.fromJson<bool>(json['deleted']),
+      syncedHash: serializer.fromJson<String?>(json['syncedHash']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'projectId': serializer.toJson<String?>(projectId),
+      'title': serializer.toJson<String>(title),
+      'done': serializer.toJson<bool>(done),
+      'doneAt': serializer.toJson<DateTime?>(doneAt),
+      'due': serializer.toJson<DateTime?>(due),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'deleted': serializer.toJson<bool>(deleted),
+      'syncedHash': serializer.toJson<String?>(syncedHash),
+    };
+  }
+
+  TodoRow copyWith({
+    String? id,
+    Value<String?> projectId = const Value.absent(),
+    String? title,
+    bool? done,
+    Value<DateTime?> doneAt = const Value.absent(),
+    Value<DateTime?> due = const Value.absent(),
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    bool? deleted,
+    Value<String?> syncedHash = const Value.absent(),
+  }) => TodoRow(
+    id: id ?? this.id,
+    projectId: projectId.present ? projectId.value : this.projectId,
+    title: title ?? this.title,
+    done: done ?? this.done,
+    doneAt: doneAt.present ? doneAt.value : this.doneAt,
+    due: due.present ? due.value : this.due,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deleted: deleted ?? this.deleted,
+    syncedHash: syncedHash.present ? syncedHash.value : this.syncedHash,
+  );
+  TodoRow copyWithCompanion(TodoRowsCompanion data) {
+    return TodoRow(
+      id: data.id.present ? data.id.value : this.id,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      title: data.title.present ? data.title.value : this.title,
+      done: data.done.present ? data.done.value : this.done,
+      doneAt: data.doneAt.present ? data.doneAt.value : this.doneAt,
+      due: data.due.present ? data.due.value : this.due,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deleted: data.deleted.present ? data.deleted.value : this.deleted,
+      syncedHash: data.syncedHash.present ? data.syncedHash.value : this.syncedHash,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TodoRow(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('title: $title, ')
+          ..write('done: $done, ')
+          ..write('doneAt: $doneAt, ')
+          ..write('due: $due, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deleted: $deleted, ')
+          ..write('syncedHash: $syncedHash')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, projectId, title, done, doneAt, due, createdAt, updatedAt, deleted, syncedHash);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TodoRow &&
+          other.id == this.id &&
+          other.projectId == this.projectId &&
+          other.title == this.title &&
+          other.done == this.done &&
+          other.doneAt == this.doneAt &&
+          other.due == this.due &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.deleted == this.deleted &&
+          other.syncedHash == this.syncedHash);
+}
+
+class TodoRowsCompanion extends UpdateCompanion<TodoRow> {
+  final Value<String> id;
+  final Value<String?> projectId;
+  final Value<String> title;
+  final Value<bool> done;
+  final Value<DateTime?> doneAt;
+  final Value<DateTime?> due;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<bool> deleted;
+  final Value<String?> syncedHash;
+  final Value<int> rowid;
+  const TodoRowsCompanion({
+    this.id = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.title = const Value.absent(),
+    this.done = const Value.absent(),
+    this.doneAt = const Value.absent(),
+    this.due = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deleted = const Value.absent(),
+    this.syncedHash = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  TodoRowsCompanion.insert({
+    required String id,
+    this.projectId = const Value.absent(),
+    this.title = const Value.absent(),
+    this.done = const Value.absent(),
+    this.doneAt = const Value.absent(),
+    this.due = const Value.absent(),
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.deleted = const Value.absent(),
+    this.syncedHash = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<TodoRow> custom({
+    Expression<String>? id,
+    Expression<String>? projectId,
+    Expression<String>? title,
+    Expression<bool>? done,
+    Expression<DateTime>? doneAt,
+    Expression<DateTime>? due,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<bool>? deleted,
+    Expression<String>? syncedHash,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (projectId != null) 'project_id': projectId,
+      if (title != null) 'title': title,
+      if (done != null) 'done': done,
+      if (doneAt != null) 'done_at': doneAt,
+      if (due != null) 'due': due,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deleted != null) 'deleted': deleted,
+      if (syncedHash != null) 'synced_hash': syncedHash,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  TodoRowsCompanion copyWith({
+    Value<String>? id,
+    Value<String?>? projectId,
+    Value<String>? title,
+    Value<bool>? done,
+    Value<DateTime?>? doneAt,
+    Value<DateTime?>? due,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<bool>? deleted,
+    Value<String?>? syncedHash,
+    Value<int>? rowid,
+  }) {
+    return TodoRowsCompanion(
+      id: id ?? this.id,
+      projectId: projectId ?? this.projectId,
+      title: title ?? this.title,
+      done: done ?? this.done,
+      doneAt: doneAt ?? this.doneAt,
+      due: due ?? this.due,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deleted: deleted ?? this.deleted,
+      syncedHash: syncedHash ?? this.syncedHash,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (done.present) {
+      map['done'] = Variable<bool>(done.value);
+    }
+    if (doneAt.present) {
+      map['done_at'] = Variable<DateTime>(doneAt.value);
+    }
+    if (due.present) {
+      map['due'] = Variable<DateTime>(due.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (deleted.present) {
+      map['deleted'] = Variable<bool>(deleted.value);
+    }
+    if (syncedHash.present) {
+      map['synced_hash'] = Variable<String>(syncedHash.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TodoRowsCompanion(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('title: $title, ')
+          ..write('done: $done, ')
+          ..write('doneAt: $doneAt, ')
+          ..write('due: $due, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deleted: $deleted, ')
+          ..write('syncedHash: $syncedHash, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $NotificationRowsTable extends NotificationRows
     with TableInfo<$NotificationRowsTable, NotificationRow> {
   @override
@@ -7355,6 +7875,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $ServersTable servers = $ServersTable(this);
   late final $NoteRowsTable noteRows = $NoteRowsTable(this);
   late final $StickyRowsTable stickyRows = $StickyRowsTable(this);
+  late final $TodoRowsTable todoRows = $TodoRowsTable(this);
   late final $NotificationRowsTable notificationRows = $NotificationRowsTable(this);
   late final $PipelineProjectsTable pipelineProjects = $PipelineProjectsTable(this);
   late final $DeploySecretBindingsTable deploySecretBindings = $DeploySecretBindingsTable(this);
@@ -7399,6 +7920,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     servers,
     noteRows,
     stickyRows,
+    todoRows,
     notificationRows,
     pipelineProjects,
     deploySecretBindings,
@@ -8812,6 +9334,248 @@ typedef $$StickyRowsTableProcessedTableManager =
       $$StickyRowsTableUpdateCompanionBuilder,
       (StickyRow, BaseReferences<_$AppDatabase, $StickyRowsTable, StickyRow>),
       StickyRow,
+      PrefetchHooks Function()
+    >;
+typedef $$TodoRowsTableCreateCompanionBuilder = TodoRowsCompanion Function({
+  required String id,
+  Value<String?> projectId,
+  Value<String> title,
+  Value<bool> done,
+  Value<DateTime?> doneAt,
+  Value<DateTime?> due,
+  required DateTime createdAt,
+  required DateTime updatedAt,
+  Value<bool> deleted,
+  Value<String?> syncedHash,
+  Value<int> rowid,
+});
+typedef $$TodoRowsTableUpdateCompanionBuilder = TodoRowsCompanion Function({
+  Value<String> id,
+  Value<String?> projectId,
+  Value<String> title,
+  Value<bool> done,
+  Value<DateTime?> doneAt,
+  Value<DateTime?> due,
+  Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+  Value<bool> deleted,
+  Value<String?> syncedHash,
+  Value<int> rowid,
+});
+
+class $$TodoRowsTableFilterComposer extends Composer<_$AppDatabase, $TodoRowsTable> {
+  $$TodoRowsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get done =>
+      $composableBuilder(column: $table.done, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get doneAt =>
+      $composableBuilder(column: $table.doneAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get due =>
+      $composableBuilder(column: $table.due, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get syncedHash =>
+      $composableBuilder(column: $table.syncedHash, builder: (column) => ColumnFilters(column));
+}
+
+class $$TodoRowsTableOrderingComposer extends Composer<_$AppDatabase, $TodoRowsTable> {
+  $$TodoRowsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get done =>
+      $composableBuilder(column: $table.done, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get doneAt =>
+      $composableBuilder(column: $table.doneAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get due =>
+      $composableBuilder(column: $table.due, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get syncedHash =>
+      $composableBuilder(column: $table.syncedHash, builder: (column) => ColumnOrderings(column));
+}
+
+class $$TodoRowsTableAnnotationComposer extends Composer<_$AppDatabase, $TodoRowsTable> {
+  $$TodoRowsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id => $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<String> get title => $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<bool> get done => $composableBuilder(column: $table.done, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get doneAt =>
+      $composableBuilder(column: $table.doneAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get due => $composableBuilder(column: $table.due, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => column);
+
+  GeneratedColumn<String> get syncedHash =>
+      $composableBuilder(column: $table.syncedHash, builder: (column) => column);
+}
+
+class $$TodoRowsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $TodoRowsTable,
+          TodoRow,
+          $$TodoRowsTableFilterComposer,
+          $$TodoRowsTableOrderingComposer,
+          $$TodoRowsTableAnnotationComposer,
+          $$TodoRowsTableCreateCompanionBuilder,
+          $$TodoRowsTableUpdateCompanionBuilder,
+          (TodoRow, BaseReferences<_$AppDatabase, $TodoRowsTable, TodoRow>),
+          TodoRow,
+          PrefetchHooks Function()
+        > {
+  $$TodoRowsTableTableManager(_$AppDatabase db, $TodoRowsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$TodoRowsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$TodoRowsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$TodoRowsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String?> projectId = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<bool> done = const Value.absent(),
+                Value<DateTime?> doneAt = const Value.absent(),
+                Value<DateTime?> due = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<bool> deleted = const Value.absent(),
+                Value<String?> syncedHash = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TodoRowsCompanion(
+                id: id,
+                projectId: projectId,
+                title: title,
+                done: done,
+                doneAt: doneAt,
+                due: due,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deleted: deleted,
+                syncedHash: syncedHash,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<String?> projectId = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<bool> done = const Value.absent(),
+                Value<DateTime?> doneAt = const Value.absent(),
+                Value<DateTime?> due = const Value.absent(),
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                Value<bool> deleted = const Value.absent(),
+                Value<String?> syncedHash = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TodoRowsCompanion.insert(
+                id: id,
+                projectId: projectId,
+                title: title,
+                done: done,
+                doneAt: doneAt,
+                due: due,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deleted: deleted,
+                syncedHash: syncedHash,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$TodoRowsTable, TodoRow>(table),
+                  BaseReferences<_$AppDatabase, $TodoRowsTable, TodoRow>(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$TodoRowsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $TodoRowsTable,
+      TodoRow,
+      $$TodoRowsTableFilterComposer,
+      $$TodoRowsTableOrderingComposer,
+      $$TodoRowsTableAnnotationComposer,
+      $$TodoRowsTableCreateCompanionBuilder,
+      $$TodoRowsTableUpdateCompanionBuilder,
+      (TodoRow, BaseReferences<_$AppDatabase, $TodoRowsTable, TodoRow>),
+      TodoRow,
       PrefetchHooks Function()
     >;
 typedef $$NotificationRowsTableCreateCompanionBuilder = NotificationRowsCompanion Function({
@@ -11603,6 +12367,7 @@ class $AppDatabaseManager {
   $$ServersTableTableManager get servers => $$ServersTableTableManager(_db, _db.servers);
   $$NoteRowsTableTableManager get noteRows => $$NoteRowsTableTableManager(_db, _db.noteRows);
   $$StickyRowsTableTableManager get stickyRows => $$StickyRowsTableTableManager(_db, _db.stickyRows);
+  $$TodoRowsTableTableManager get todoRows => $$TodoRowsTableTableManager(_db, _db.todoRows);
   $$NotificationRowsTableTableManager get notificationRows =>
       $$NotificationRowsTableTableManager(_db, _db.notificationRows);
   $$PipelineProjectsTableTableManager get pipelineProjects =>

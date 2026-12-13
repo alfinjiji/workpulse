@@ -354,6 +354,11 @@ class _PullDetail extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final links = ref.read(linkOpenerProvider);
+    final update = ref.watch(branchUpdatesProvider.select((m) => m[pr.id])) ?? const BranchUpdate();
+    final status = ref.watch(branchStatusProvider(pr.id)).value;
+    final updated = update.updatedHead != null && update.updatedHead == pr.headRefOid;
+    final behind = pr.isOpen && !updated && (status?.isBehind ?? false) ? status!.behindBy : 0;
+    final outdated = behind > 0 || update.busy;
     final stateLabel = switch (pr.state) {
       PrState.open => 'Open',
       PrState.draft => 'Draft',
@@ -386,6 +391,10 @@ class _PullDetail extends ConsumerWidget {
             ].join(' · '),
             style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
           ),
+          if (outdated) ...[
+            const SizedBox(height: 16),
+            _OutdatedBanner(pr: pr, behindBy: behind, update: update),
+          ],
           const SizedBox(height: 18),
           const Text('CHECKS', style: AppText.overline),
           const SizedBox(height: 8),
@@ -419,13 +428,25 @@ class _PullDetail extends ConsumerWidget {
                 backgroundColor: const Color(0xFF238636),
                 foregroundColor: Colors.white,
               ),
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (_) => MergePullDialog(pr: pr),
-              ),
+              onPressed: outdated
+                  ? null
+                  : () => showDialog<void>(
+                      context: context,
+                      builder: (_) => MergePullDialog(pr: pr),
+                    ),
               icon: const Icon(Icons.merge, size: 16),
               label: const Text('Merge pull request'),
             ),
+            if (outdated) ...[
+              const SizedBox(height: 6),
+              Text(
+                update.busy
+                    ? 'Merging is off while the branch updates.'
+                    : 'Merging is off until the branch is up to date.',
+                key: const Key('pulls.mergeOff'),
+                style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+              ),
+            ],
             const SizedBox(height: 8),
           ],
           OutlinedButton(onPressed: () => links.open(pr.htmlUrl), child: const Text('Open on GitHub ↗')),
@@ -459,6 +480,169 @@ class _PullDetail extends ConsumerWidget {
               label: const Text('Copy checkout command'),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "This branch is out of date", with Update branch (merge by default, or
+/// rebase from the menu).
+class _OutdatedBanner extends ConsumerWidget {
+  const _OutdatedBanner({required this.pr, required this.behindBy, required this.update});
+
+  final PullRequest pr;
+  final int behindBy;
+  final BranchUpdate update;
+
+  Future<void> _run(BuildContext context, WidgetRef ref, BranchUpdateMethod method) async {
+    if (method == BranchUpdateMethod.rebase) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AppDialog(
+          title: 'Update with rebase?',
+          width: 460,
+          body: Text(
+            'This rewrites ${pr.headRef} on top of ${pr.baseRef}. Anyone who has the branch checked '
+            'out must fetch it again.',
+            style: const TextStyle(fontSize: 13.5, height: 1.45),
+          ),
+          footer: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              OutlinedButton(onPressed: () => Navigator.of(dialog).pop(false), child: const Text('Cancel')),
+              const SizedBox(width: 12),
+              FilledButton(
+                key: const Key('pulls.rebaseConfirm'),
+                onPressed: () => Navigator.of(dialog).pop(true),
+                child: const Text('Update with rebase'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (ok != true || !context.mounted) return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    final failure = await ref.read(branchUpdatesProvider.notifier).update(pr, method);
+    if (failure == null) {
+      messenger.showSnackBar(SnackBar(content: Text('Updated #${pr.number} from ${pr.baseRef}')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final conflicts = pr.mergeable == Mergeable.conflicting;
+    const green = Color(0xFF238636);
+    return Container(
+      key: const Key('pulls.outdated'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.warning.withValues(alpha: .08),
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        border: Border.all(color: AppColors.warning.withValues(alpha: .35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, size: 16, color: AppColors.warning),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'This branch is out of date',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            update.busy
+                ? 'Updating ${pr.headRef}…'
+                : '$behindBy ${behindBy == 1 ? 'commit' : 'commits'} behind ${pr.baseRef}',
+            style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+          ),
+          if (conflicts) ...[
+            const SizedBox(height: 8),
+            Text(
+              'It conflicts with ${pr.baseRef}. Resolve the conflicts on GitHub.',
+              style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              key: const Key('pulls.resolve'),
+              onPressed: () => ref.read(linkOpenerProvider).open(pr.htmlUrl),
+              child: const Text('Resolve on GitHub ↗'),
+            ),
+          ] else if (pr.viewerCanUpdateBranch) ...[
+            const SizedBox(height: 14),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FilledButton.icon(
+                  key: const Key('pulls.updateBranch'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: green,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(0, 34),
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.horizontal(left: Radius.circular(AppRadii.md)),
+                    ),
+                  ),
+                  onPressed: update.busy ? null : () => _run(context, ref, BranchUpdateMethod.merge),
+                  icon: update.busy
+                      ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.sync, size: 15),
+                  label: Text(update.busy ? 'Updating…' : 'Update branch'),
+                ),
+                const SizedBox(width: 1),
+                MenuAnchor(
+                  // Opens leftwards: the panel sits at the window's edge.
+                  alignmentOffset: const Offset(-200, 4),
+                  menuChildren: [
+                    for (final m in BranchUpdateMethod.values)
+                      MenuItemButton(
+                        key: Key('pulls.update.${m.name}'),
+                        leadingIcon: Icon(
+                          Icons.check,
+                          size: 15,
+                          color: m == BranchUpdateMethod.merge ? AppColors.text : Colors.transparent,
+                        ),
+                        onPressed: () => _run(context, ref, m),
+                        child: Text(m.label),
+                      ),
+                  ],
+                  builder: (context, menu, _) => Semantics(
+                    label: 'Choose how to update',
+                    child: FilledButton(
+                      key: const Key('pulls.updateMenu'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: green,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(32, 34),
+                        padding: EdgeInsets.zero,
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: BorderRadius.horizontal(right: Radius.circular(AppRadii.md)),
+                        ),
+                      ),
+                      onPressed: update.busy ? null : () => menu.isOpen ? menu.close() : menu.open(),
+                      child: const Icon(Icons.arrow_drop_down, size: 18),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (update.error != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              update.error!,
+              key: const Key('pulls.updateError'),
+              style: const TextStyle(fontSize: 12.5, color: AppColors.dangerText),
+            ),
+          ],
         ],
       ),
     );
