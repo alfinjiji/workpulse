@@ -244,6 +244,44 @@ void main() {
       expect(find.byKey(const Key('card.agent.nestofar-61')), findsOneWidget);
     });
 
+    testWidgets('a run that needs an agent is assigned from its drawer', (tester) async {
+      final (_, runs, _, board) = await pumpAgents(tester);
+      await settle(tester);
+      final now = DateTime(2026, 12, 13);
+      await tester.runAsync(
+        () => runs.save(
+          const WorkflowEngine().startFromIssue(
+            id: 'run-nestofar-61',
+            projectId: 'nestofar',
+            title: 'Waiting task',
+            issueNumber: 61,
+            itemId: 'nestofar-61',
+            settings: const ProjectAgentSettings(),
+            now: now,
+          ),
+        ),
+      );
+      await settle(tester);
+      final strip = find.byKey(const Key('card.agent.nestofar-61'));
+      await tester.ensureVisible(strip);
+      await tester.tap(strip);
+      await tester.pumpAndSettle();
+      expect(find.text('Coding · Not assigned yet'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('runDrawer.assign')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('assign.dev')));
+      await settle(tester);
+
+      final run = runs.all.firstWhere((r) => r.issueNumber == 61);
+      expect((run.roleId, run.step, run.status), ('dev', WorkflowStep.plan, AgentRunStatus.queued));
+      final item = (await tester.runAsync(() => board.watchBoard('nestofar').first))!.items
+          .firstWhere((i) => i.number == 61);
+      expect(item.labels, contains('agent:dev'));
+      expect(find.byKey(const Key('runDrawer.assign')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('the Backlog auto-pick switch is saved per project', (tester) async {
       final store = MemorySettingsStore();
       final (c, _, _, _) = await pumpAgents(tester, settings: store);

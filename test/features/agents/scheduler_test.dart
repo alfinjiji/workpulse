@@ -311,6 +311,44 @@ void main() {
     expect(local.prompts, isEmpty, reason: 'no triage for an assigned issue');
   });
 
+  test('turning auto-pick on starts runs waiting for an agent, but not finished cards', () async {
+    const done = BoardColumn(id: 'col-done', name: 'Done', position: 5);
+    board = TestBoard([
+      issue(7, 'Waiting in Ready', column: ready.id),
+      issue(8, 'Already done', column: done.id),
+    ]);
+    board.board.value = Board(
+      projectId: project,
+      title: 'Nestofar',
+      repo: repo,
+      columns: [...board.board.value.columns, done],
+      items: board.board.value.items,
+    );
+    for (final n in [7, 8]) {
+      await runs.save(
+        engine.startFromIssue(
+          id: 'run-req-$n',
+          projectId: project,
+          title: 'Run $n',
+          issueNumber: n,
+          itemId: 'item-$n',
+          settings: const ProjectAgentSettings(),
+          now: at,
+        ),
+      );
+    }
+    final loop = scheduler();
+    await loop.drain();
+
+    final started = (await runs.byId('run-req-7'))!;
+    expect(
+      (started.step, started.status, started.gate),
+      (WorkflowStep.plan, AgentRunStatus.waiting, Gate.plan),
+    );
+    expect((await runs.byId('run-req-8'))!.status, AgentRunStatus.unassigned);
+    loop.dispose();
+  });
+
   test('only labelled issues in Backlog are picked', () async {
     board = TestBoard([
       issue(1, 'No label', labels: const []),

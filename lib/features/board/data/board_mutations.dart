@@ -141,10 +141,16 @@ class BoardWriter {
     kAgentOkLabel: ('1d76db', 'Agents may pick this up'),
   };
 
+  /// Colour and description for a label WorkPulse may create; null for any
+  /// other (`agent:<role>` covers built-in and custom roles).
+  static (String, String)? _appLabel(String name) =>
+      _appLabels[name] ??
+      (name.startsWith(kAgentLabelPrefix) ? const ('5319e7', 'Assigned to an agent in WorkPulse') : null);
+
   /// The id of [name], creating it (or finding it past the first hundred).
   Future<AppResult<String>> _createLabel(RepoRef repo, String name) async {
     final path = '/repos/${repo.owner}/${repo.name}/labels';
-    final (color, description) = _appLabels[name]!;
+    final (color, description) = _appLabel(name)!;
     final made = await client.post(path, {'name': name, 'color': color, 'description': description});
     if (made case Ok(value: {'node_id': final String id})) return Ok(id);
     final found = await client.get('$path/${Uri.encodeComponent(name)}');
@@ -167,7 +173,7 @@ class BoardWriter {
       final meta = m.valueOrNull!;
       final wanted = {...?labels, ...optional};
       if (fresh) {
-        for (final name in wanted.where((l) => _appLabels.containsKey(l) && !meta.labels.containsKey(l))) {
+        for (final name in wanted.where((l) => _appLabel(l) != null && !meta.labels.containsKey(l))) {
           final made = await _createLabel(repo, name);
           if (made case Err(:final error)) return Err(error);
           meta.labels[name] = made.valueOrNull!;

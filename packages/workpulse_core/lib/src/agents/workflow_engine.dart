@@ -99,6 +99,11 @@ final class AssignedManually extends EngineEvent {
   final TaskSize? size;
 }
 
+/// Auto-pick was turned on while the run waited for an agent.
+final class AutoPicked extends EngineEvent {
+  const AutoPicked();
+}
+
 final class PrOpened extends EngineEvent {
   const PrOpened(this.number, {this.branch});
   final int number;
@@ -271,6 +276,10 @@ class WorkflowEngine {
         r.step == WorkflowStep.triage &&
                 (r.status == AgentRunStatus.unassigned || r.status == AgentRunStatus.queued)
             ? _queue(r.copyWith(roleId: roleId, size: size ?? TaskSize.m, step: WorkflowStep.plan), settings)
+            : Transition(run),
+      AutoPicked() =>
+        r.step == WorkflowStep.triage && r.status == AgentRunStatus.unassigned
+            ? _queue(r.copyWith(roleId: principalEngineer.id), settings)
             : Transition(run),
       PrOpened(:final number, :final branch) =>
         r.step == WorkflowStep.prOpen && r.status != AgentRunStatus.waiting
@@ -544,9 +553,12 @@ class WorkflowEngine {
   }
 
   Transition _issueCreated(AgentRun run, int number, String? itemId, ProjectAgentSettings settings) {
+    // The spec is written: the run is the principal engineer's until a coder
+    // is chosen.
     final r = run.copyWith(
       issueNumber: number,
       itemId: itemId,
+      roleId: principalEngineer.id,
       step: WorkflowStep.triage,
       clearSession: true,
     );
@@ -555,7 +567,7 @@ class WorkflowEngine {
         Notify('Issue #$number is in Backlog: assign an agent on the board'),
       ]);
     }
-    return _queue(r.copyWith(roleId: principalEngineer.id), settings, [Notify('Issue #$number created')]);
+    return _queue(r, settings, [Notify('Issue #$number created')]);
   }
 }
 
