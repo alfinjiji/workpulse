@@ -18,7 +18,7 @@ Future<void> connectServer(BuildContext context, WidgetRef ref, ServerProfile se
       builder: (_) => ProdConfirmDialog(
         server: server,
         projectName: name,
-        logPath: settings.sshSessionLog ? '${sshLogDir()}/' : null,
+        logPath: settings.sshSessionLog && ref.read(capabilitiesProvider).hasPty ? '${sshLogDir()}/' : null,
         readOnlyReminder: settings.prodReadOnlyReminder,
       ),
     );

@@ -101,8 +101,11 @@ class UpdatePage extends ConsumerWidget {
                 Text(
                   [
                     'You have ${updater.currentVersion}',
-                    debAssetName(r.version),
-                    if (r.sizeBytes > 0) formatBytes(r.sizeBytes, decimals: 0),
+                    // The release's size is the .deb's; a phone downloads something else.
+                    if (updater.installKind != InstallKind.apk) ...[
+                      debAssetName(r.version),
+                      if (r.sizeBytes > 0) formatBytes(r.sizeBytes, decimals: 0),
+                    ],
                   ].join(' · '),
                   style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
                 ),
@@ -123,7 +126,21 @@ class UpdatePage extends ConsumerWidget {
                     'Development build: install a release from GitHub to get updates.',
                     style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                   )
-                else ...[
+                else if (updater.installKind == InstallKind.apk) ...[
+                  const Text(
+                    'Releases have no Android package yet: build the APK from source to update.',
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                  ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilledButton(
+                      key: const Key('update.page.releasePage'),
+                      onPressed: () => ref.read(linkOpenerProvider).open(_releasePage(r)),
+                      child: const Text('Open release page'),
+                    ),
+                  ),
+                ] else ...[
                   Row(
                     children: [
                       Expanded(

@@ -28,6 +28,19 @@ flutter analyze && (cd packages/workpulse_core && dart analyze && dart test)
 flutter test
 ```
 
+## Android (in progress)
+
+A phone app is being built from the same code ([plan](docs/plans/android-companion.md), #16).
+So far the debug APK builds and leaves out everything that needs this machine
+(Docker, local shells, agents, deploys, runner hosts). Phone layouts, sign-in to
+Google and a signed release APK are still to come.
+
+```
+flutter build apk --debug --target-platform android-arm64
+```
+
+Needs the Android SDK with its licences accepted; Gradle fetches the NDK and CMake on the first build.
+
 ## Install on Ubuntu
 
 WorkPulse is a `.deb` package installed with apt (x86_64, Ubuntu 22.04 or

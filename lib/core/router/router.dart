@@ -46,6 +46,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (!signedIn && !atLogin) return AppRoute.login.path;
       if (signedIn && atLogin) return AppRoute.board.path;
       final route = AppRoute.fromLocation(state.uri.path);
+      if (route != null && route.needsDocker && !ref.read(capabilitiesProvider).hasDocker) {
+        return AppRoute.board.path;
+      }
       if (route != null && route.needsPipelines && !ref.read(pipelinesEnabledProvider)) {
         return AppRoute.board.path;
       }

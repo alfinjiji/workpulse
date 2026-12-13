@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../providers.dart';
+
 /// Window actions for the custom title bar. Behind an interface so widget
 /// tests (which have no native window) can replace it.
 abstract interface class WindowControls {
@@ -98,4 +100,8 @@ class NoopWindowControls implements WindowControls {
   Future<void> focus() async => calls.add('focus');
 }
 
-final windowControlsProvider = Provider<WindowControls>((_) => NativeWindowControls());
+/// [NoopWindowControls] without a window of our own: `window_manager` is
+/// never touched there.
+final windowControlsProvider = Provider<WindowControls>(
+  (ref) => ref.watch(capabilitiesProvider).hasWindowControls ? NativeWindowControls() : NoopWindowControls(),
+);

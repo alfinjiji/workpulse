@@ -95,6 +95,7 @@ class TerminalPage extends ConsumerWidget {
         actions: {
           _NewTabIntent: CallbackAction<_NewTabIntent>(
             onInvoke: (_) {
+              if (!ref.read(capabilitiesProvider).hasPty) return null;
               final id = ref.read(selectedProjectProvider);
               final p = ref.read(localProjectsProvider).where((p) => p.id == id).firstOrNull;
               if (p != null && p.localPath == null) return _setFolder(context, p);
@@ -222,7 +223,8 @@ class _TabStrip extends ConsumerWidget {
               ],
             ),
           ),
-          const _NewSessionButton(),
+          // Only shells on this machine start from here; SSH starts from a server.
+          if (ref.watch(capabilitiesProvider).hasPty) const _NewSessionButton(),
         ],
       ),
     );
@@ -412,6 +414,7 @@ class _EmptyState extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final hasPty = ref.watch(capabilitiesProvider).hasPty;
     final projects = ref.watch(localProjectsProvider);
     final members =
         ProjectGroup.find(projects, ref.watch(selectedProjectProvider))?.members ?? const <Project>[];
@@ -423,9 +426,11 @@ class _EmptyState extends ConsumerWidget {
           const SizedBox(height: 12),
           const Text('No sessions open', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
-          const Text(
-            'Open a host shell, a container shell, or connect to a server.',
-            style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+          Text(
+            hasPty
+                ? 'Open a host shell, a container shell, or connect to a server.'
+                : 'Connect to a server from Settings → Servers.',
+            style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
           ),
           const SizedBox(height: 16),
           Wrap(
@@ -433,7 +438,7 @@ class _EmptyState extends ConsumerWidget {
             runSpacing: 10,
             alignment: WrapAlignment.center,
             children: [
-              for (final p in members)
+              for (final p in hasPty ? members : const <Project>[])
                 FilledButton.icon(
                   key: Key('terminal.host.${p.id}'),
                   onPressed: () => p.localPath == null
@@ -535,50 +540,52 @@ class _SidePanel extends ConsumerWidget {
               child: const Text('+ Add server'),
             ),
           ),
-          title('Local containers'),
-          if (containers.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                'No project is running.',
-                style: TextStyle(fontSize: 13, color: AppColors.textFaint),
+          if (ref.watch(capabilitiesProvider).hasDocker) ...[
+            title('Local containers'),
+            if (containers.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  'No project is running.',
+                  style: TextStyle(fontSize: 13, color: AppColors.textFaint),
+                ),
               ),
-            ),
-          for (final c in containers)
-            Padding(
-              padding: const EdgeInsets.only(left: 16, right: 8),
-              child: Row(
-                children: [
-                  Icon(containerRoleIcon(ContainerRole.of(c)), size: 15, color: AppColors.accentSoft),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      '${c.service}-1',
-                      style: AppText.mono.copyWith(fontSize: 13, color: AppColors.text),
+            for (final c in containers)
+              Padding(
+                padding: const EdgeInsets.only(left: 16, right: 8),
+                child: Row(
+                  children: [
+                    Icon(containerRoleIcon(ContainerRole.of(c)), size: 15, color: AppColors.accentSoft),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '${c.service}-1',
+                        style: AppText.mono.copyWith(fontSize: 13, color: AppColors.text),
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'Open shell in ${c.service}-1',
-                    iconSize: 16,
-                    color: AppColors.textSecondary,
-                    onPressed: c.isRunning ? () => controller.openContainer(c) : null,
-                    icon: const Icon(Icons.terminal),
-                  ),
-                  IconButton(
-                    tooltip: 'Restart ${c.service}-1',
-                    iconSize: 16,
-                    color: AppColors.textSecondary,
-                    onPressed: () async {
-                      final f = await controller.restartContainer(c);
-                      if (f != null && context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(f.message)));
-                      }
-                    },
-                    icon: const Icon(Icons.restart_alt),
-                  ),
-                ],
+                    IconButton(
+                      tooltip: 'Open shell in ${c.service}-1',
+                      iconSize: 16,
+                      color: AppColors.textSecondary,
+                      onPressed: c.isRunning ? () => controller.openContainer(c) : null,
+                      icon: const Icon(Icons.terminal),
+                    ),
+                    IconButton(
+                      tooltip: 'Restart ${c.service}-1',
+                      iconSize: 16,
+                      color: AppColors.textSecondary,
+                      onPressed: () async {
+                        final f = await controller.restartContainer(c);
+                        if (f != null && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(f.message)));
+                        }
+                      },
+                      icon: const Icon(Icons.restart_alt),
+                    ),
+                  ],
+                ),
               ),
-            ),
+          ],
           const Padding(
             padding: EdgeInsets.all(16),
             child: Text(
