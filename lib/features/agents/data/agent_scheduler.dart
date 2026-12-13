@@ -10,7 +10,8 @@ import 'lesson_capture.dart';
 const kPickLabels = {'spec:approved', 'agent-ok'};
 
 /// The run loop (one per app):
-/// - picks Backlog issues labelled [kPickLabels] in projects with auto-pick on;
+/// - picks Backlog issues labelled [kPickLabels] in projects with auto-pick on,
+///   and starts that project's runs that were waiting for an agent;
 /// - triages them on the local model (or Haiku), then runs each queued step
 ///   through [AgentStepRunner] (plan, design, code, checks, QA, review);
 /// - carries out the engine's effects: pushes the branch and opens the PR
@@ -171,6 +172,11 @@ class AgentScheduler implements AgentLoop {
       final settings = _settingsFor(projectId);
       if (!settings.autoPick) continue;
       final board = await _board.watchBoard(projectId).first;
+      for (final run in active) {
+        if (run.projectId == projectId && run.status == AgentRunStatus.unassigned) {
+          await _startWaiting(run, board, settings);
+        }
+      }
       final backlog = backlogColumn(board);
       if (backlog == null) continue;
       for (final item in board.items) {
@@ -198,6 +204,26 @@ class AgentScheduler implements AgentLoop {
         if (thread != null) await _event(thread, 'Picked #$n from ${backlog.name}');
       }
     }
+  }
+
+  /// Queues a run that waited for an agent, unless its card is gone or done.
+  Future<void> _startWaiting(AgentRun run, Board board, ProjectAgentSettings settings) async {
+    final item = board.items.where((i) => i.id == run.itemId || i.number == run.issueNumber).firstOrNull;
+    if (item == null) return;
+    final column = board.columns.where((c) => c.id == item.statusOptionId).firstOrNull;
+    if (column?.name.toLowerCase() == 'done') return;
+    final role = roleFromLabels(item.labels);
+    final t = _engine.next(
+      run,
+      role == null ? const AutoPicked() : AssignedManually(role),
+      settings,
+      _clock(),
+    );
+    if (t.run.status == run.status) return;
+    await _runs.save(t.run);
+    final thread = await _threadFor(t.run);
+    if (thread != null) await _event(thread, 'Auto-pick started #${run.issueNumber}');
+    await handle(run, t);
   }
 
   // --- steps ---------------------------------------------------------------------

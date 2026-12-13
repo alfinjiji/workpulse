@@ -264,6 +264,18 @@ void main() {
     );
   });
 
+  test('turning auto-pick on queues a run that waited for an agent', () {
+    const off = ProjectAgentSettings(autoPick: false, gates: GateSettings(spec: false));
+    final (waiting, _) = drive(spec(), [const StepSucceeded(handoff: 's'), const IssueCreated(9)], off);
+    expect(waiting.roleId, principalEngineer.id, reason: 'no longer the requirement engineer');
+
+    const on = ProjectAgentSettings(autoPick: true);
+    final (picked, _) = drive(waiting, [const AutoPicked()], on);
+    expect((picked.step, picked.status), (WorkflowStep.triage, AgentRunStatus.queued));
+    // Anything already started is left alone.
+    expect(drive(picked, [const AutoPicked()], on).$1.status, AgentRunStatus.queued);
+  });
+
   test('auto-pick on queues the principal engineer for triage', () {
     final (run, _) = drive(spec(), [
       const StepSucceeded(handoff: 's'),

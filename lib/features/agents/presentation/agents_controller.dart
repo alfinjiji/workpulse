@@ -231,9 +231,12 @@ class AgentActions {
   }
 
   /// Turns auto-pick on or off for [projectId] (kept in settings).
-  void setAutoPick(String projectId, bool on) => _ref
-      .read(appSettingsProvider.notifier)
-      .update((s) => s.withAgentProject(projectId, (p) => p.copyWith(autoPick: on)));
+  void setAutoPick(String projectId, bool on) {
+    _ref
+        .read(appSettingsProvider.notifier)
+        .update((s) => s.withAgentProject(projectId, (p) => p.copyWith(autoPick: on)));
+    if (on) _ref.read(agentLoopProvider).poke();
+  }
 }
 
 final agentActionsProvider = Provider<AgentActions>(AgentActions.new);

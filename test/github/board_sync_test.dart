@@ -376,6 +376,16 @@ void main() {
       expect(gh.last('CreateIssue').vars['labels'], ['L_new_spec:approved', 'L_be']);
     });
 
+    test('assigning on a repo without the agent label creates it', () async {
+      await loaded();
+      await repo.updateItem('nestofar', 'PVTI_58', const TaskPatch(labels: ['agent:dev']));
+      await repo.worker.drain();
+      expect(gh.rest.single.path, '/repos/alfinjiji/nestofar/labels');
+      expect(gh.rest.single.body, contains('"agent:dev"'));
+      expect(gh.last('UpdateIssue').vars['labels'], ['L_new_agent:dev']);
+      expect(store.ops, isEmpty);
+    });
+
     test('a refused issue says why and leaves nothing queued', () async {
       await loaded();
       gh.restReply = (_) => (status: 403, body: {'message': 'Resource not accessible'});

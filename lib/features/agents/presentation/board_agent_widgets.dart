@@ -55,30 +55,33 @@ class CardAgentStrip extends ConsumerWidget {
   }
 }
 
-/// The card's "Assign agent" menu: adds the `agent:<role>` label.
+/// The card's "Assign agent" menu: adds the `agent:<role>` label. With
+/// [child] that is the menu's button (the run drawer), else a small icon.
 class AssignAgentButton extends ConsumerWidget {
-  const AssignAgentButton({super.key, required this.projectId, required this.item});
+  const AssignAgentButton({super.key, required this.projectId, required this.item, this.child});
   final String projectId;
   final BoardItem item;
+  final Widget? child;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final roles = ref.watch(agentRolesProvider);
     final current = roleFromLabels(item.labels);
     return PopupMenuButton<String>(
-      key: Key('card.assign.${item.id}'),
+      key: child == null ? Key('card.assign.${item.id}') : const Key('runDrawer.assign'),
       tooltip: 'Assign agent',
       color: AppColors.surface,
       padding: EdgeInsets.zero,
       iconSize: 15,
+      borderRadius: BorderRadius.circular(AppRadii.md),
       constraints: const BoxConstraints(minWidth: 220),
-      icon: const Icon(Icons.smart_toy_outlined, color: AppColors.textMuted),
+      icon: child == null ? const Icon(Icons.smart_toy_outlined, color: AppColors.textMuted) : null,
       onSelected: (roleId) async {
-        final failure = await ref.read(agentActionsProvider).assign(projectId, item, roleId);
-        if (!context.mounted) return;
+        // Held now: the drawer's button is gone once the run is queued.
+        final messenger = ScaffoldMessenger.of(context);
         final name = roleOrCustom(roleId, roles).name;
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(failure?.message ?? 'Assigned to the $name')));
+        final failure = await ref.read(agentActionsProvider).assign(projectId, item, roleId);
+        messenger.showSnackBar(SnackBar(content: Text(failure?.message ?? 'Assigned to the $name')));
       },
       itemBuilder: (_) => [
         const PopupMenuItem<String>(
@@ -102,6 +105,7 @@ class AssignAgentButton extends ConsumerWidget {
               ),
             ),
       ],
+      child: child,
     );
   }
 }

@@ -11,7 +11,9 @@ import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/agent_avatar.dart';
 import '../../../core/widgets/atoms.dart';
+import '../../board/presentation/board_controller.dart';
 import 'agents_controller.dart';
+import 'board_agent_widgets.dart';
 
 /// Opens [runId]'s drawer from the right edge.
 Future<void> showRunDrawer(BuildContext context, String runId) => showGeneralDialog<void>(
@@ -78,6 +80,15 @@ class RunDrawer extends ConsumerWidget {
     final plan = run.handoffs[HandoffKind.plan];
     final lessons = ref.watch(runLessonsProvider(run.id)).value ?? const <Lesson>[];
     final log = ref.watch(agentRunLogProvider(run.id)).value ?? const <RunLogLine>[];
+    final unassigned = run.status == AgentRunStatus.unassigned;
+    final card = unassigned
+        ? ref
+              .watch(boardProvider(run.projectId))
+              .value
+              ?.items
+              .where((i) => i.id == run.itemId || i.number == run.issueNumber)
+              .firstOrNull
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -128,6 +139,13 @@ class RunDrawer extends ConsumerWidget {
             children: [
               if (run.status == AgentRunStatus.blocked && run.blockedReason != null) ...[
                 _Notice(text: run.blockedReason!, failures: run.failures),
+                const SizedBox(height: 16),
+              ],
+              if (unassigned) ...[
+                const Text(
+                  'Nobody is working on this yet. Assign an agent to start planning.',
+                  style: TextStyle(fontSize: 13, color: AppColors.textBody),
+                ),
                 const SizedBox(height: 16),
               ],
               _BudgetMeter(run: run, budget: budget),
@@ -194,6 +212,8 @@ class RunDrawer extends ConsumerWidget {
                 icon: const Icon(Icons.forum_outlined, size: 16),
                 label: const Text('Open chat thread'),
               ),
+              if (card != null)
+                AssignAgentButton(projectId: run.projectId, item: card, child: const _AssignLabel()),
               if (run.status == AgentRunStatus.waiting && run.gate != null) ...[
                 OutlinedButton(
                   key: const Key('runDrawer.reject'),
@@ -255,6 +275,28 @@ Future<void> rejectWithReason(BuildContext context, WidgetRef ref, AgentRun run)
   controller.dispose();
   if (reason == null || reason.isEmpty) return;
   await ref.read(agentActionsProvider).reject(run, reason);
+}
+
+/// Looks like the drawer's filled buttons; the menu around it takes the tap.
+class _AssignLabel extends StatelessWidget {
+  const _AssignLabel();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+    decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(AppRadii.md)),
+    child: const Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.smart_toy_outlined, size: 16, color: Colors.white),
+        SizedBox(width: 8),
+        Text(
+          'Assign agent',
+          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white),
+        ),
+      ],
+    ),
+  );
 }
 
 /// The newest lines a run streamed: tool calls, text, errors.
@@ -427,7 +469,11 @@ class _Timeline extends StatelessWidget {
               final done = s.index < run.step.index || run.step == WorkflowStep.done;
               final current = s == run.step;
               final probe = run.copyWith(step: s);
-              final roleId = kEngine.planFor(probe).roleId ?? run.roleId;
+              // Until a coder is chosen, the coder's steps belong to nobody.
+              final noCoder =
+                  run.step.index <= WorkflowStep.triage.index &&
+                  (s == WorkflowStep.code || s == WorkflowStep.prOpen);
+              final roleId = noCoder ? 'Not assigned yet' : kEngine.planFor(probe).roleId ?? run.roleId;
               final role = roleOrCustom(roleId, roles);
               final state = done
                   ? AgentState.done
