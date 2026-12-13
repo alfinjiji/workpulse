@@ -11,30 +11,38 @@ import '../../../core/db/database.dart';
 /// A pinned project's hosts are rows of `project_host_pins` (they go with a
 /// removed host); the `pinned_host_ids` column mirrors them.
 class DbPipelineProjectStore implements PipelineProjectStore {
-  DbPipelineProjectStore(this._db, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+  DbPipelineProjectStore(this._db, {DateTime Function()? clock, this.changes})
+    : _clock = clock ?? DateTime.now;
   final AppDatabase _db;
   final DateTime Function() _clock;
 
+  /// Told about edits, for config sync.
+  final ConfigChanges? changes;
+
   @override
-  Stream<List<PipelineProject>> watch() {
-    final q = _db.select(_db.pipelineProjects).join([
-      leftOuterJoin(
-        _db.projectHostPins,
-        _db.projectHostPins.projectId.equalsExp(_db.pipelineProjects.projectId),
-      ),
-    ])..orderBy([OrderingTerm(expression: _db.pipelineProjects.createdAt)]);
-    return q.watch().map((rows) {
-      final projects = <String, PipelineProjectRow>{};
-      final pins = <String, List<String>>{};
-      for (final r in rows) {
-        final p = r.readTable(_db.pipelineProjects);
-        projects[p.projectId] = p;
-        if (r.readTableOrNull(_db.projectHostPins) case final pin?) {
-          (pins[p.projectId] ??= []).add(pin.hostId);
-        }
+  Stream<List<PipelineProject>> watch() => _query().watch().map(_toModels);
+
+  /// What [watch] shows, read once (safe inside a transaction).
+  Future<List<PipelineProject>> all() async => _toModels(await _query().get());
+
+  JoinedSelectStatement<HasResultSet, dynamic> _query() => _db.select(_db.pipelineProjects).join([
+    leftOuterJoin(
+      _db.projectHostPins,
+      _db.projectHostPins.projectId.equalsExp(_db.pipelineProjects.projectId),
+    ),
+  ])..orderBy([OrderingTerm(expression: _db.pipelineProjects.createdAt)]);
+
+  List<PipelineProject> _toModels(List<TypedResult> rows) {
+    final projects = <String, PipelineProjectRow>{};
+    final pins = <String, List<String>>{};
+    for (final r in rows) {
+      final p = r.readTable(_db.pipelineProjects);
+      projects[p.projectId] = p;
+      if (r.readTableOrNull(_db.projectHostPins) case final pin?) {
+        (pins[p.projectId] ??= []).add(pin.hostId);
       }
-      return [for (final p in projects.values) ?_toModel(p, pins[p.projectId] ?? const [])];
-    });
+    }
+    return [for (final p in projects.values) ?_toModel(p, pins[p.projectId] ?? const [])];
   }
 
   @override
@@ -55,6 +63,7 @@ class DbPipelineProjectStore implements PipelineProjectStore {
     final hosts = {for (final h in await _db.select(_db.runnerHosts).get()) h.id};
     final pinned = p.hostMode == HostMode.pinned ? p.pinnedHostIds.where(hosts.contains).toSet() : <String>{};
     await _db.transaction(() async {
+      final before = await _row(p.projectId);
       // Replacing keeps the row's original created_at.
       await _db
           .into(_db.pipelineProjects)
@@ -65,15 +74,25 @@ class DbPipelineProjectStore implements PipelineProjectStore {
             .into(_db.projectHostPins)
             .insert(ProjectHostPinsCompanion.insert(projectId: p.projectId, hostId: h));
       }
+      // Pinned hosts belong to this machine, so changing only them isn't synced.
+      final after = await _row(p.projectId);
+      if (before?.copyWith(pinnedHostIds: after!.pinnedHostIds) != after) {
+        await changes?.changed(ConfigKind.pipeline, p.projectId);
+      }
     });
     return Ok(p);
   }
+
+  Future<PipelineProjectRow?> _row(String projectId) =>
+      (_db.select(_db.pipelineProjects)..where((p) => p.projectId.equals(projectId))).getSingleOrNull();
 
   @override
   Future<AppResult<void>> delete(String projectId) async {
     final n = await _db.transaction(() async {
       await (_db.delete(_db.projectHostPins)..where((p) => p.projectId.equals(projectId))).go();
-      return (_db.delete(_db.pipelineProjects)..where((p) => p.projectId.equals(projectId))).go();
+      final n = await (_db.delete(_db.pipelineProjects)..where((p) => p.projectId.equals(projectId))).go();
+      if (n > 0) await changes?.deleted(ConfigKind.pipeline, projectId);
+      return n;
     });
     return n == 0 ? const Err(NotFoundFailure()) : const Ok(null);
   }

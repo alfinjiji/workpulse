@@ -69,8 +69,18 @@ class VaultSessionController extends Notifier<VaultSession> {
 
   /// Re-encrypts every row; returns the new recovery key.
   Future<AppResult<String>> changePassphrase(String next) async {
-    final r = await _repo.changePassphrase(next);
+    final sync = ref.read(configSyncSchedulerProvider).value;
+    final repo = _repo;
+    // Take in what other devices synced under the old key before it is gone,
+    // without holding the change up on a slow network. Restarting the idle
+    // timer keeps the vault from locking during the wait.
+    touch();
+    await sync?.syncNow().timeout(const Duration(seconds: 15), onTimeout: () {});
+    final r = await repo.changePassphrase(next);
+    if (!ref.mounted) return r;
     if (r.isOk) {
+      // Seal the synced settings with the new key at once.
+      unawaited(sync?.syncNow());
       _viaRecovery = false;
       await _remember(ref.read(appSettingsProvider).rememberVault);
       touch();

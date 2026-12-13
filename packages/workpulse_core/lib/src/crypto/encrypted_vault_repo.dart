@@ -240,6 +240,31 @@ class EncryptedVaultRepo implements VaultRepo {
   });
 
   @override
+  Future<AppResult<SealedBlob>> sealBlob(String plaintext, {required String context}) => _guard(() async {
+    final key = _requireKey();
+    return SealedBlob(await key.seal(plaintext, VaultKey.blobAad(context)), await key.fingerprint());
+  });
+
+  @override
+  Future<AppResult<String>> openBlob(SealedBlob blob, {required String context}) => _guard(() async {
+    final key = _requireKey();
+    try {
+      return await key.open(blob.sealed, VaultKey.blobAad(context));
+    } on DecryptFailure {
+      throw const VaultFailure('That file was changed or sealed with another key');
+    }
+  });
+
+  @override
+  Future<AppResult<String>> keyFingerprint() => _guard(() async => _requireKey().fingerprint());
+
+  @override
+  Future<AppResult<bool>> keyIsCurrent() => _guard(() async {
+    final key = _requireKey();
+    return key.verifies((await _requireMeta()).verifier);
+  });
+
+  @override
   void lock() {
     _key = null;
     _rows.clear();

@@ -48,6 +48,16 @@ class Sealed {
   final Uint8List nonce;
 }
 
+/// [Sealed] bytes and the fingerprint of the key that sealed them.
+@immutable
+class SealedBlob {
+  const SealedBlob(this.sealed, this.keyFingerprint);
+  final Sealed sealed;
+
+  /// [VaultKey.fingerprint]: says which key this is without revealing it.
+  final String keyFingerprint;
+}
+
 /// Thrown when a ciphertext, nonce or AAD was changed, or the key is wrong.
 class DecryptFailure implements Exception {
   const DecryptFailure();
@@ -104,6 +114,18 @@ class VaultKey {
   }
 
   static List<int> aad(String project, String env, String label) => utf8.encode('$project|$env|$label');
+
+  /// AAD for a whole file sealed with the vault key, e.g. synced settings.
+  static List<int> blobAad(String context) => utf8.encode('_blob|$context');
+
+  /// A labelled HMAC of the key, safe to write in clear beside a sealed file.
+  Future<String> fingerprint() async {
+    final mac = await Hmac.sha256().calculateMac(
+      utf8.encode('workpulse-key-fingerprint-v1'),
+      secretKey: SecretKey(_bytes),
+    );
+    return mac.bytes.take(8).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  }
 
   Future<Sealed> seal(String plaintext, List<int> aad, {List<int>? nonce}) async {
     final box = await _aes.encrypt(

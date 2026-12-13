@@ -25,6 +25,7 @@ import '../../projects/presentation/project_dialogs.dart';
 import '../../servers/presentation/add_server_dialog.dart';
 import '../../servers/presentation/server_menu.dart';
 import 'agents_settings_section.dart';
+import 'config_sync_row.dart';
 import 'deploy_secrets_section.dart';
 import 'project_pipeline_dialog.dart';
 import 'queue_policy_section.dart';
@@ -190,6 +191,7 @@ class _Accounts extends ConsumerWidget {
               ),
             ),
             const _GoogleRow(),
+            const ConfigSyncRow(),
             if (storage != null)
               SettingsRow(
                 key: const Key('settings.secretStorage'),

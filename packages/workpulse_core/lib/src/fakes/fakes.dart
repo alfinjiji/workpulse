@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../crypto/crypto_box.dart';
 import '../crypto/encrypted_vault_repo.dart';
 import '../failures.dart';
 import '../models/docker.dart';
@@ -768,6 +769,29 @@ class FakeVaultRepo implements VaultRepo {
 
   @override
   void lock() => _unlocked.value = false;
+
+  // No real encryption in the fake: the "fingerprint" is the passphrase.
+
+  @override
+  Future<AppResult<SealedBlob>> sealBlob(String plaintext, {required String context}) async => isUnlocked
+      ? Ok(SealedBlob(Sealed(utf8.encode('$context\n$plaintext'), Uint8List(12)), 'fake-$passphrase'))
+      : const Err(VaultFailure('Vault is locked'));
+
+  @override
+  Future<AppResult<String>> openBlob(SealedBlob blob, {required String context}) async {
+    if (!isUnlocked) return const Err(VaultFailure('Vault is locked'));
+    final text = utf8.decode(blob.sealed.cipherText);
+    return text.startsWith('$context\n')
+        ? Ok(text.substring(context.length + 1))
+        : const Err(VaultFailure('That file was sealed for something else'));
+  }
+
+  @override
+  Future<AppResult<String>> keyFingerprint() async =>
+      isUnlocked ? Ok('fake-$passphrase') : const Err(VaultFailure('Vault is locked'));
+
+  @override
+  Future<AppResult<bool>> keyIsCurrent() async => const Ok(true);
 
   /// The demo vault's recovery key.
   static const demoRecoveryKey = 'WPRK1-demo-recovery-key';

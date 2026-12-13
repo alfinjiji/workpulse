@@ -1,31 +1,27 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../../core/sync/drive_app_file.dart';
+
 final _log = Logger('notes-sync');
 
-/// The notes sync file in Drive's hidden `appDataFolder` (scope
-/// `drive.appdata`): one JSON file, invisible in the user's Drive.
+/// The notes sync file in Drive's hidden `appDataFolder`.
 class DriveNotesRemote implements NotesSyncRemote {
-  DriveNotesRemote(this._client);
+  DriveNotesRemote(Future<http.Client> Function() client)
+    : _file = DriveAppDataFile(client, name: fileName, label: 'notes sync');
 
   static const fileName = 'workpulse-notes.json';
-  final Future<http.Client> Function() _client;
-  String? _fileId;
+  final DriveAppDataFile _file;
 
   @override
   Future<NotesSyncFile?> read() async {
-    final id = await _find();
-    if (id == null) return null;
-    final res = await _send(
-      http.Request('GET', Uri.https('www.googleapis.com', '/drive/v3/files/$id', {'alt': 'media'})),
-    );
-    if (res.body.trim().isEmpty) return null;
+    final body = await _file.read();
+    if (body == null || body.trim().isEmpty) return null;
     try {
-      return NotesSyncFile.decode(res.body);
+      return NotesSyncFile.decode(body);
     } on FormatException catch (e) {
       _log.warning('unreadable sync file, starting over: $e');
       return null;
@@ -33,89 +29,7 @@ class DriveNotesRemote implements NotesSyncRemote {
   }
 
   @override
-  Future<void> write(NotesSyncFile file) async {
-    final id = await _find();
-    final body = file.encode();
-    if (id != null) {
-      final req =
-          http.Request(
-              'PATCH',
-              Uri.https('www.googleapis.com', '/upload/drive/v3/files/$id', {'uploadType': 'media'}),
-            )
-            ..headers['content-type'] = 'application/json'
-            ..body = body;
-      await _send(req);
-      return;
-    }
-    const boundary = 'workpulse-notes-boundary';
-    final req =
-        http.Request(
-            'POST',
-            Uri.https('www.googleapis.com', '/upload/drive/v3/files', {
-              'uploadType': 'multipart',
-              'fields': 'id',
-            }),
-          )
-          ..headers['content-type'] = 'multipart/related; boundary=$boundary'
-          ..body = [
-            '--$boundary',
-            'Content-Type: application/json; charset=UTF-8',
-            '',
-            jsonEncode({
-              'name': fileName,
-              'parents': ['appDataFolder'],
-            }),
-            '--$boundary',
-            'Content-Type: application/json',
-            '',
-            body,
-            '--$boundary--',
-            '',
-          ].join('\r\n');
-    final res = await _send(req);
-    _fileId = (jsonDecode(res.body) as Map)['id'] as String?;
-  }
-
-  Future<String?> _find() async {
-    if (_fileId != null) return _fileId;
-    final res = await _send(
-      http.Request(
-        'GET',
-        Uri.https('www.googleapis.com', '/drive/v3/files', {
-          'spaces': 'appDataFolder',
-          'q': "name = '$fileName' and trashed = false",
-          'fields': 'files(id)',
-          'orderBy': 'createdTime',
-        }),
-      ),
-    );
-    final files = ((jsonDecode(res.body) as Map)['files'] as List?) ?? const [];
-    return _fileId = files.isEmpty ? null : (files.first as Map)['id'] as String?;
-  }
-
-  Future<http.Response> _send(http.Request req) async {
-    final client = await _client();
-    final http.Response res;
-    try {
-      res = await http.Response.fromStream(await client.send(req));
-    } on AppFailure {
-      rethrow;
-    } on Object catch (e) {
-      throw NetworkFailure("Couldn't reach Google Drive: $e");
-    }
-    if (res.statusCode == 401) {
-      throw const AuthFailure('Google sign-in expired: reconnect in Settings → Accounts');
-    }
-    if (res.statusCode == 403) {
-      throw const AuthFailure('Reconnect Google in Settings → Accounts to allow notes sync (drive.appdata)');
-    }
-    if (res.statusCode == 404) {
-      _fileId = null;
-      throw const NotFoundFailure('The notes sync file disappeared; it will be recreated');
-    }
-    if (res.statusCode >= 400) throw NetworkFailure('Google Drive error ${res.statusCode}');
-    return res;
-  }
+  Future<void> write(NotesSyncFile file) => _file.write(file.encode());
 }
 
 /// Runs [NotesSync] at start, a few seconds after local edits, every few
