@@ -11,6 +11,7 @@ class LinkedRepo {
     this.alias,
     this.group,
     this.isPrivate,
+    this.position,
   });
   final String owner;
   final String name;
@@ -22,6 +23,10 @@ class LinkedRepo {
   /// GitHub visibility, recorded when linked; null for links made before
   /// WorkPulse kept it.
   final bool? isPrivate;
+
+  /// Where it sits in the list. Kept per repo, so config sync sees unlinking
+  /// one as no change to the others.
+  final int? position;
 
   String get fullName => '$owner/$name';
 
@@ -40,6 +45,7 @@ class LinkedRepo {
     String? boardTitle,
     String? Function()? alias,
     String? Function()? group,
+    int? position,
   }) => LinkedRepo(
     owner: owner,
     name: name,
@@ -48,6 +54,7 @@ class LinkedRepo {
     alias: alias == null ? this.alias : alias(),
     group: group == null ? this.group : group(),
     isPrivate: isPrivate,
+    position: position ?? this.position,
   );
 
   Map<String, Object?> toJson() => {
@@ -58,6 +65,7 @@ class LinkedRepo {
     if (alias != null) 'alias': alias,
     if (group != null) 'group': group,
     if (isPrivate != null) 'private': isPrivate,
+    if (position != null) 'pos': position,
   };
 
   static LinkedRepo? fromJson(Object? j) {
@@ -70,6 +78,7 @@ class LinkedRepo {
       alias: j['alias'] is String ? j['alias'] as String : null,
       group: j['group'] is String ? j['group'] as String : null,
       isPrivate: j['private'] is bool ? j['private'] as bool : null,
+      position: j['pos'] is int ? j['pos'] as int : null,
     );
   }
 }

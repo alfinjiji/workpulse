@@ -402,7 +402,7 @@ void main() {
     final repo = DriftNotesRepo(db);
     addTearDown(repo.dispose);
     final version = await db.customSelect('PRAGMA user_version').getSingle();
-    expect(version.data.values.single, 14);
+    expect(version.data.values.single, db.schemaVersion);
     expect(await db.getSetting('theme'), 'dark');
     expect((await repo.watchNotes().first).single.title, 'Kept');
     expect((await repo.watchStickies().first).single.text, 'Kept too');

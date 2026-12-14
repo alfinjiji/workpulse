@@ -3589,6 +3589,378 @@ class NotificationRowsCompanion extends UpdateCompanion<NotificationRow> {
   }
 }
 
+class $ConfigSyncStatesTable extends ConfigSyncStates with TableInfo<$ConfigSyncStatesTable, ConfigSyncRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ConfigSyncStatesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _typeMeta = const VerificationMeta('type');
+  @override
+  late final GeneratedColumn<String> type = GeneratedColumn<String>(
+    'type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _keyMeta = const VerificationMeta('key');
+  @override
+  late final GeneratedColumn<String> key = GeneratedColumn<String>(
+    'key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMsMeta = const VerificationMeta('updatedAtMs');
+  @override
+  late final GeneratedColumn<int> updatedAtMs = GeneratedColumn<int>(
+    'updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _syncedHashMeta = const VerificationMeta('syncedHash');
+  @override
+  late final GeneratedColumn<String> syncedHash = GeneratedColumn<String>(
+    'synced_hash',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _deletedMeta = const VerificationMeta('deleted');
+  @override
+  late final GeneratedColumn<bool> deleted = GeneratedColumn<bool>(
+    'deleted',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("deleted" IN (0, 1))'),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _localOnlyMeta = const VerificationMeta('localOnly');
+  @override
+  late final GeneratedColumn<bool> localOnly = GeneratedColumn<bool>(
+    'local_only',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("local_only" IN (0, 1))'),
+    defaultValue: const Constant(false),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [type, key, updatedAtMs, syncedHash, deleted, localOnly];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'config_sync_state';
+  @override
+  VerificationContext validateIntegrity(Insertable<ConfigSyncRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('type')) {
+      context.handle(_typeMeta, type.isAcceptableOrUnknown(data['type']!, _typeMeta));
+    } else if (isInserting) {
+      context.missing(_typeMeta);
+    }
+    if (data.containsKey('key')) {
+      context.handle(_keyMeta, key.isAcceptableOrUnknown(data['key']!, _keyMeta));
+    } else if (isInserting) {
+      context.missing(_keyMeta);
+    }
+    if (data.containsKey('updated_at_ms')) {
+      context.handle(
+        _updatedAtMsMeta,
+        updatedAtMs.isAcceptableOrUnknown(data['updated_at_ms']!, _updatedAtMsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMsMeta);
+    }
+    if (data.containsKey('synced_hash')) {
+      context.handle(
+        _syncedHashMeta,
+        syncedHash.isAcceptableOrUnknown(data['synced_hash']!, _syncedHashMeta),
+      );
+    }
+    if (data.containsKey('deleted')) {
+      context.handle(_deletedMeta, deleted.isAcceptableOrUnknown(data['deleted']!, _deletedMeta));
+    }
+    if (data.containsKey('local_only')) {
+      context.handle(_localOnlyMeta, localOnly.isAcceptableOrUnknown(data['local_only']!, _localOnlyMeta));
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {type, key};
+  @override
+  ConfigSyncRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ConfigSyncRow(
+      type: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}type'])!,
+      key: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}key'])!,
+      updatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at_ms'],
+      )!,
+      syncedHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}synced_hash'],
+      ),
+      deleted: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}deleted'])!,
+      localOnly: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}local_only'])!,
+    );
+  }
+
+  @override
+  $ConfigSyncStatesTable createAlias(String alias) {
+    return $ConfigSyncStatesTable(attachedDatabase, alias);
+  }
+}
+
+class ConfigSyncRow extends DataClass implements Insertable<ConfigSyncRow> {
+  /// A `ConfigKind.name`.
+  final String type;
+
+  /// Server id, repo `owner/name` or pipeline project id.
+  final String key;
+
+  /// Milliseconds since the epoch: the last edit, here or where it came from.
+  final int updatedAtMs;
+
+  /// Its content at the last sync.
+  final String? syncedHash;
+
+  /// A tombstone: kept after the item is gone so the delete syncs.
+  final bool deleted;
+
+  /// Deleted on another device but kept here (a runner host uses it).
+  final bool localOnly;
+  const ConfigSyncRow({
+    required this.type,
+    required this.key,
+    required this.updatedAtMs,
+    this.syncedHash,
+    required this.deleted,
+    required this.localOnly,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['type'] = Variable<String>(type);
+    map['key'] = Variable<String>(key);
+    map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    if (!nullToAbsent || syncedHash != null) {
+      map['synced_hash'] = Variable<String>(syncedHash);
+    }
+    map['deleted'] = Variable<bool>(deleted);
+    map['local_only'] = Variable<bool>(localOnly);
+    return map;
+  }
+
+  ConfigSyncStatesCompanion toCompanion(bool nullToAbsent) {
+    return ConfigSyncStatesCompanion(
+      type: Value(type),
+      key: Value(key),
+      updatedAtMs: Value(updatedAtMs),
+      syncedHash: syncedHash == null && nullToAbsent ? const Value.absent() : Value(syncedHash),
+      deleted: Value(deleted),
+      localOnly: Value(localOnly),
+    );
+  }
+
+  factory ConfigSyncRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ConfigSyncRow(
+      type: serializer.fromJson<String>(json['type']),
+      key: serializer.fromJson<String>(json['key']),
+      updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+      syncedHash: serializer.fromJson<String?>(json['syncedHash']),
+      deleted: serializer.fromJson<bool>(json['deleted']),
+      localOnly: serializer.fromJson<bool>(json['localOnly']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'type': serializer.toJson<String>(type),
+      'key': serializer.toJson<String>(key),
+      'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+      'syncedHash': serializer.toJson<String?>(syncedHash),
+      'deleted': serializer.toJson<bool>(deleted),
+      'localOnly': serializer.toJson<bool>(localOnly),
+    };
+  }
+
+  ConfigSyncRow copyWith({
+    String? type,
+    String? key,
+    int? updatedAtMs,
+    Value<String?> syncedHash = const Value.absent(),
+    bool? deleted,
+    bool? localOnly,
+  }) => ConfigSyncRow(
+    type: type ?? this.type,
+    key: key ?? this.key,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+    syncedHash: syncedHash.present ? syncedHash.value : this.syncedHash,
+    deleted: deleted ?? this.deleted,
+    localOnly: localOnly ?? this.localOnly,
+  );
+  ConfigSyncRow copyWithCompanion(ConfigSyncStatesCompanion data) {
+    return ConfigSyncRow(
+      type: data.type.present ? data.type.value : this.type,
+      key: data.key.present ? data.key.value : this.key,
+      updatedAtMs: data.updatedAtMs.present ? data.updatedAtMs.value : this.updatedAtMs,
+      syncedHash: data.syncedHash.present ? data.syncedHash.value : this.syncedHash,
+      deleted: data.deleted.present ? data.deleted.value : this.deleted,
+      localOnly: data.localOnly.present ? data.localOnly.value : this.localOnly,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ConfigSyncRow(')
+          ..write('type: $type, ')
+          ..write('key: $key, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('syncedHash: $syncedHash, ')
+          ..write('deleted: $deleted, ')
+          ..write('localOnly: $localOnly')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(type, key, updatedAtMs, syncedHash, deleted, localOnly);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ConfigSyncRow &&
+          other.type == this.type &&
+          other.key == this.key &&
+          other.updatedAtMs == this.updatedAtMs &&
+          other.syncedHash == this.syncedHash &&
+          other.deleted == this.deleted &&
+          other.localOnly == this.localOnly);
+}
+
+class ConfigSyncStatesCompanion extends UpdateCompanion<ConfigSyncRow> {
+  final Value<String> type;
+  final Value<String> key;
+  final Value<int> updatedAtMs;
+  final Value<String?> syncedHash;
+  final Value<bool> deleted;
+  final Value<bool> localOnly;
+  final Value<int> rowid;
+  const ConfigSyncStatesCompanion({
+    this.type = const Value.absent(),
+    this.key = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.syncedHash = const Value.absent(),
+    this.deleted = const Value.absent(),
+    this.localOnly = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ConfigSyncStatesCompanion.insert({
+    required String type,
+    required String key,
+    required int updatedAtMs,
+    this.syncedHash = const Value.absent(),
+    this.deleted = const Value.absent(),
+    this.localOnly = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : type = Value(type),
+       key = Value(key),
+       updatedAtMs = Value(updatedAtMs);
+  static Insertable<ConfigSyncRow> custom({
+    Expression<String>? type,
+    Expression<String>? key,
+    Expression<int>? updatedAtMs,
+    Expression<String>? syncedHash,
+    Expression<bool>? deleted,
+    Expression<bool>? localOnly,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (type != null) 'type': type,
+      if (key != null) 'key': key,
+      if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+      if (syncedHash != null) 'synced_hash': syncedHash,
+      if (deleted != null) 'deleted': deleted,
+      if (localOnly != null) 'local_only': localOnly,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ConfigSyncStatesCompanion copyWith({
+    Value<String>? type,
+    Value<String>? key,
+    Value<int>? updatedAtMs,
+    Value<String?>? syncedHash,
+    Value<bool>? deleted,
+    Value<bool>? localOnly,
+    Value<int>? rowid,
+  }) {
+    return ConfigSyncStatesCompanion(
+      type: type ?? this.type,
+      key: key ?? this.key,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      syncedHash: syncedHash ?? this.syncedHash,
+      deleted: deleted ?? this.deleted,
+      localOnly: localOnly ?? this.localOnly,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (type.present) {
+      map['type'] = Variable<String>(type.value);
+    }
+    if (key.present) {
+      map['key'] = Variable<String>(key.value);
+    }
+    if (updatedAtMs.present) {
+      map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
+    }
+    if (syncedHash.present) {
+      map['synced_hash'] = Variable<String>(syncedHash.value);
+    }
+    if (deleted.present) {
+      map['deleted'] = Variable<bool>(deleted.value);
+    }
+    if (localOnly.present) {
+      map['local_only'] = Variable<bool>(localOnly.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ConfigSyncStatesCompanion(')
+          ..write('type: $type, ')
+          ..write('key: $key, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('syncedHash: $syncedHash, ')
+          ..write('deleted: $deleted, ')
+          ..write('localOnly: $localOnly, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $PipelineProjectsTable extends PipelineProjects
     with TableInfo<$PipelineProjectsTable, PipelineProjectRow> {
   @override
@@ -7877,6 +8249,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $StickyRowsTable stickyRows = $StickyRowsTable(this);
   late final $TodoRowsTable todoRows = $TodoRowsTable(this);
   late final $NotificationRowsTable notificationRows = $NotificationRowsTable(this);
+  late final $ConfigSyncStatesTable configSyncStates = $ConfigSyncStatesTable(this);
   late final $PipelineProjectsTable pipelineProjects = $PipelineProjectsTable(this);
   late final $DeploySecretBindingsTable deploySecretBindings = $DeploySecretBindingsTable(this);
   late final $RunnerHostsTable runnerHosts = $RunnerHostsTable(this);
@@ -7922,6 +8295,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     stickyRows,
     todoRows,
     notificationRows,
+    configSyncStates,
     pipelineProjects,
     deploySecretBindings,
     runnerHosts,
@@ -9803,6 +10177,191 @@ typedef $$NotificationRowsTableProcessedTableManager =
       $$NotificationRowsTableUpdateCompanionBuilder,
       (NotificationRow, BaseReferences<_$AppDatabase, $NotificationRowsTable, NotificationRow>),
       NotificationRow,
+      PrefetchHooks Function()
+    >;
+typedef $$ConfigSyncStatesTableCreateCompanionBuilder = ConfigSyncStatesCompanion Function({
+  required String type,
+  required String key,
+  required int updatedAtMs,
+  Value<String?> syncedHash,
+  Value<bool> deleted,
+  Value<bool> localOnly,
+  Value<int> rowid,
+});
+typedef $$ConfigSyncStatesTableUpdateCompanionBuilder = ConfigSyncStatesCompanion Function({
+  Value<String> type,
+  Value<String> key,
+  Value<int> updatedAtMs,
+  Value<String?> syncedHash,
+  Value<bool> deleted,
+  Value<bool> localOnly,
+  Value<int> rowid,
+});
+
+class $$ConfigSyncStatesTableFilterComposer extends Composer<_$AppDatabase, $ConfigSyncStatesTable> {
+  $$ConfigSyncStatesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get type =>
+      $composableBuilder(column: $table.type, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get key =>
+      $composableBuilder(column: $table.key, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get updatedAtMs =>
+      $composableBuilder(column: $table.updatedAtMs, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get syncedHash =>
+      $composableBuilder(column: $table.syncedHash, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get localOnly =>
+      $composableBuilder(column: $table.localOnly, builder: (column) => ColumnFilters(column));
+}
+
+class $$ConfigSyncStatesTableOrderingComposer extends Composer<_$AppDatabase, $ConfigSyncStatesTable> {
+  $$ConfigSyncStatesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get type =>
+      $composableBuilder(column: $table.type, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get key =>
+      $composableBuilder(column: $table.key, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get updatedAtMs =>
+      $composableBuilder(column: $table.updatedAtMs, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get syncedHash =>
+      $composableBuilder(column: $table.syncedHash, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get localOnly =>
+      $composableBuilder(column: $table.localOnly, builder: (column) => ColumnOrderings(column));
+}
+
+class $$ConfigSyncStatesTableAnnotationComposer extends Composer<_$AppDatabase, $ConfigSyncStatesTable> {
+  $$ConfigSyncStatesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get type => $composableBuilder(column: $table.type, builder: (column) => column);
+
+  GeneratedColumn<String> get key => $composableBuilder(column: $table.key, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAtMs =>
+      $composableBuilder(column: $table.updatedAtMs, builder: (column) => column);
+
+  GeneratedColumn<String> get syncedHash =>
+      $composableBuilder(column: $table.syncedHash, builder: (column) => column);
+
+  GeneratedColumn<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => column);
+
+  GeneratedColumn<bool> get localOnly =>
+      $composableBuilder(column: $table.localOnly, builder: (column) => column);
+}
+
+class $$ConfigSyncStatesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ConfigSyncStatesTable,
+          ConfigSyncRow,
+          $$ConfigSyncStatesTableFilterComposer,
+          $$ConfigSyncStatesTableOrderingComposer,
+          $$ConfigSyncStatesTableAnnotationComposer,
+          $$ConfigSyncStatesTableCreateCompanionBuilder,
+          $$ConfigSyncStatesTableUpdateCompanionBuilder,
+          (ConfigSyncRow, BaseReferences<_$AppDatabase, $ConfigSyncStatesTable, ConfigSyncRow>),
+          ConfigSyncRow,
+          PrefetchHooks Function()
+        > {
+  $$ConfigSyncStatesTableTableManager(_$AppDatabase db, $ConfigSyncStatesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$ConfigSyncStatesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$ConfigSyncStatesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ConfigSyncStatesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> type = const Value.absent(),
+                Value<String> key = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<String?> syncedHash = const Value.absent(),
+                Value<bool> deleted = const Value.absent(),
+                Value<bool> localOnly = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ConfigSyncStatesCompanion(
+                type: type,
+                key: key,
+                updatedAtMs: updatedAtMs,
+                syncedHash: syncedHash,
+                deleted: deleted,
+                localOnly: localOnly,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String type,
+                required String key,
+                required int updatedAtMs,
+                Value<String?> syncedHash = const Value.absent(),
+                Value<bool> deleted = const Value.absent(),
+                Value<bool> localOnly = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ConfigSyncStatesCompanion.insert(
+                type: type,
+                key: key,
+                updatedAtMs: updatedAtMs,
+                syncedHash: syncedHash,
+                deleted: deleted,
+                localOnly: localOnly,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ConfigSyncStatesTable, ConfigSyncRow>(table),
+                  BaseReferences<_$AppDatabase, $ConfigSyncStatesTable, ConfigSyncRow>(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ConfigSyncStatesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ConfigSyncStatesTable,
+      ConfigSyncRow,
+      $$ConfigSyncStatesTableFilterComposer,
+      $$ConfigSyncStatesTableOrderingComposer,
+      $$ConfigSyncStatesTableAnnotationComposer,
+      $$ConfigSyncStatesTableCreateCompanionBuilder,
+      $$ConfigSyncStatesTableUpdateCompanionBuilder,
+      (ConfigSyncRow, BaseReferences<_$AppDatabase, $ConfigSyncStatesTable, ConfigSyncRow>),
+      ConfigSyncRow,
       PrefetchHooks Function()
     >;
 typedef $$PipelineProjectsTableCreateCompanionBuilder = PipelineProjectsCompanion Function({
@@ -12370,6 +12929,8 @@ class $AppDatabaseManager {
   $$TodoRowsTableTableManager get todoRows => $$TodoRowsTableTableManager(_db, _db.todoRows);
   $$NotificationRowsTableTableManager get notificationRows =>
       $$NotificationRowsTableTableManager(_db, _db.notificationRows);
+  $$ConfigSyncStatesTableTableManager get configSyncStates =>
+      $$ConfigSyncStatesTableTableManager(_db, _db.configSyncStates);
   $$PipelineProjectsTableTableManager get pipelineProjects =>
       $$PipelineProjectsTableTableManager(_db, _db.pipelineProjects);
   $$DeploySecretBindingsTableTableManager get deploySecretBindings =>

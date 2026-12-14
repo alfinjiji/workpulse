@@ -74,6 +74,36 @@ class Servers extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// When each synced setting (server profile, linked repo, pipeline project)
+/// last changed, for config sync. An item without a row hasn't been touched
+/// since before it was tracked.
+@DataClassName('ConfigSyncRow')
+class ConfigSyncStates extends Table {
+  @override
+  String get tableName => 'config_sync_state';
+
+  /// A `ConfigKind.name`.
+  TextColumn get type => text()();
+
+  /// Server id, repo `owner/name` or pipeline project id.
+  TextColumn get key => text()();
+
+  /// Milliseconds since the epoch: the last edit, here or where it came from.
+  IntColumn get updatedAtMs => integer()();
+
+  /// Its content at the last sync.
+  TextColumn get syncedHash => text().nullable()();
+
+  /// A tombstone: kept after the item is gone so the delete syncs.
+  BoolColumn get deleted => boolean().withDefault(const Constant(false))();
+
+  /// Deleted on another device but kept here (a runner host uses it).
+  BoolColumn get localOnly => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column<Object>> get primaryKey => {type, key};
+}
+
 /// Notes (plain Markdown, never encrypted). Deleted rows stay as tombstones
 /// until sync has carried the delete to Drive. [syncedHash] is the content
 /// hash at the last sync, to tell local edits from remote ones.
@@ -387,6 +417,7 @@ const kKeepNotifications = 200;
     StickyRows,
     TodoRows,
     NotificationRows,
+    ConfigSyncStates,
     PipelineProjects,
     DeploySecretBindings,
     RunnerHosts,
@@ -413,7 +444,7 @@ class AppDatabase extends _$AppDatabase {
   );
 
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -474,6 +505,7 @@ class AppDatabase extends _$AppDatabase {
         await customStatement(kCreateLessonsFts);
       }
       if (from < 14) await m.createTable(todoRows);
+      if (from < 15) await m.createTable(configSyncStates);
     },
   );
 

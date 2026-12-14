@@ -43,6 +43,8 @@ import '../features/pulls/data/github_pull_repo.dart';
 import '../features/update/data/github_updater.dart';
 import '../features/servers/data/dartssh2_connector.dart';
 import '../features/servers/data/db_server_repo.dart';
+import '../features/settings/data/config_sync_scheduler.dart';
+import '../features/settings/data/drift_config_sync.dart';
 import '../features/servers/data/ssh_key_scanner.dart';
 import '../features/terminal/data/pty_session.dart';
 import '../features/usage/data/system_monitor.dart';
@@ -55,6 +57,7 @@ import 'db/db_runtime_store.dart';
 import 'github/api_cache.dart';
 import 'github/github_client.dart';
 import 'sync/db_outbox_store.dart';
+import 'sync/drift_config_state.dart';
 import 'secure_storage.dart';
 import 'settings_store.dart';
 import 'platform/absent_docker.dart';
@@ -144,7 +147,11 @@ final Provider<GitHubAuth> githubAuthProvider = Provider<GitHubAuth>(
 final githubRegistryProvider = Provider<GitHubProjectRegistry?>(
   (ref) => ref.watch(githubDemoProvider)
       ? null
-      : GitHubProjectRegistry(ref.watch(settingsStoreProvider), ref.watch(githubClientProvider)),
+      : GitHubProjectRegistry(
+          ref.watch(settingsStoreProvider),
+          ref.watch(githubClientProvider),
+          changes: ref.watch(configStateProvider),
+        ),
 );
 
 /// Where local folders are found (a pretend machine in demo mode).
@@ -383,7 +390,7 @@ final vaultSheetUrlProvider = FutureProvider<Uri?>((ref) async {
 final serverRepoProvider = Provider<ServerRepo>(
   (ref) => ref.watch(githubDemoProvider)
       ? FakeServerRepo()
-      : DbServerRepo(ref.watch(databaseProvider), SshKeyScanner()),
+      : DbServerRepo(ref.watch(databaseProvider), SshKeyScanner(), changes: ref.watch(configStateProvider)),
 );
 
 /// Pipelines (Deployments screen, Settings → Pipelines): on unless Settings
@@ -397,7 +404,7 @@ final pipelinesEnabledProvider = Provider<bool>(
 final pipelineProjectStoreProvider = Provider<PipelineProjectStore>(
   (ref) => ref.watch(githubDemoProvider)
       ? FakePipelineProjectStore()
-      : DbPipelineProjectStore(ref.watch(databaseProvider)),
+      : DbPipelineProjectStore(ref.watch(databaseProvider), changes: ref.watch(configStateProvider)),
 );
 
 /// Each project's pipeline settings (only projects that have been toggled).
@@ -729,6 +736,57 @@ final notesSyncStatusProvider = StreamProvider<NotesSyncStatus>((ref) {
     ),
     AsyncError(:final error) => Stream.value(NotesSyncError('$error')),
     _ => Stream.value(const NotesSyncing()),
+  };
+});
+
+// ---------------------------------------------------------------------------
+// Config sync: server profiles, linked repos and pipeline settings, sealed
+// with the vault key, through Drive's appDataFolder.
+
+/// When each synced setting changed; null in demo mode (nothing syncs).
+final configStateProvider = Provider<DriftConfigState?>((ref) {
+  if (ref.watch(githubDemoProvider)) return null;
+  final state = DriftConfigState(ref.watch(databaseProvider));
+  ref.onDispose(state.dispose);
+  return state;
+});
+
+/// Runs config sync while Google is connected with the `drive.appdata`
+/// scope; null otherwise. It waits while the vault is locked.
+final configSyncSchedulerProvider = FutureProvider<ConfigSyncScheduler?>((ref) async {
+  final state = ref.watch(configStateProvider);
+  final google = ref.watch(googleAuthProvider);
+  final registry = ref.watch(githubRegistryProvider);
+  if (state == null || google == null || registry == null) return null;
+  if (ref.watch(googleConnectedProvider).value != true) return null;
+  final vault = ref.watch(vaultRepoProvider);
+  final local = DriftConfigSyncLocal(ref.watch(databaseProvider), state, registry);
+  if (!await google.hasScope(GoogleAuth.driveAppData) || !ref.mounted) return null;
+  final scheduler = ConfigSyncScheduler(
+    ConfigSync(local, DriveConfigRemote(google.client), vault),
+    localChanges: state.edits,
+    vaultUnlocked: vault.watchUnlocked(),
+  );
+  ref.onDispose(scheduler.dispose);
+  return scheduler;
+});
+
+/// What Settings says about config sync.
+final configSyncStatusProvider = StreamProvider<ConfigSyncStatus>((ref) {
+  if (ref.watch(githubDemoProvider)) {
+    return Stream.value(const ConfigSyncOff('Demo settings stay on this device'));
+  }
+  if (ref.watch(googleConnectedProvider).value != true) {
+    return Stream.value(const ConfigSyncOff('Connect Google to sync them between your devices'));
+  }
+  if (ref.watch(vaultExistsProvider).value == false) {
+    return Stream.value(const ConfigSyncOff('Set up the vault to sync them between your devices'));
+  }
+  return switch (ref.watch(configSyncSchedulerProvider)) {
+    AsyncData(value: final s?) => s.status.stream,
+    AsyncData() => Stream.value(const ConfigSyncOff('Reconnect Google to allow settings sync')),
+    AsyncError(:final error) => Stream.value(ConfigSyncFailed('$error')),
+    _ => Stream.value(const ConfigSyncing()),
   };
 });
 

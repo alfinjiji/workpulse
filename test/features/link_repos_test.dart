@@ -50,7 +50,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(store.values[GitHubProjectRegistry.key], [
-      {'owner': 'alfinjiji', 'name': 'nestofar', 'boardId': 'R1', 'boardTitle': 'Roadmap'},
+      {'owner': 'alfinjiji', 'name': 'nestofar', 'boardId': 'R1', 'boardTitle': 'Roadmap', 'pos': 0},
     ]);
     expect(find.byKey(const Key('project.nestofar')), findsOneWidget); // sidebar picks it up
   });

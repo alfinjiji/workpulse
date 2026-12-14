@@ -136,6 +136,15 @@ Settings → Docker & startup if you use it.
    sudo usermod -aG docker "$USER"
    ```
 
+## Sync between your machines
+
+Server profiles, linked repos and pipeline project settings sync between the
+machines signed in to the same Google account. They travel as one file in
+Drive's hidden app data folder, encrypted with your vault key, so sync runs
+while the vault is unlocked (Settings → Accounts & projects shows where it
+stands). Local folders, pinned runner hosts and secrets stay on each machine.
+Update every machine to get this: an older version neither sends nor receives.
+
 ## Updates
 
 - **Versions** are git tags `vX.Y.Z`. A tag with `-rc.N` is a release

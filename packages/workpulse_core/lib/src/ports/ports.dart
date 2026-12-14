@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../agents/workflow_engine.dart';
+import '../crypto/crypto_box.dart';
 import '../failures.dart';
 import '../models/agents.dart';
 import '../models/docker.dart';
@@ -224,6 +225,18 @@ abstract interface class VaultRepo {
   Future<AppResult<String>> reveal(String entryId);
   Future<AppResult<void>> delete(String entryId);
   void lock();
+
+  /// Encrypts [plaintext] with the vault key; it only opens with the same
+  /// [context]. Fails while locked.
+  Future<AppResult<SealedBlob>> sealBlob(String plaintext, {required String context});
+  Future<AppResult<String>> openBlob(SealedBlob blob, {required String context});
+
+  /// Which key the unlocked vault holds, without revealing it.
+  Future<AppResult<String>> keyFingerprint();
+
+  /// Whether that key still opens the stored vault: false once the passphrase
+  /// was changed on another device.
+  Future<AppResult<bool>> keyIsCurrent();
 }
 
 abstract interface class ServerRepo {
