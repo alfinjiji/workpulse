@@ -174,7 +174,13 @@ jobs:
         # needs its own OAuth client (#16 phase 3).
         run: |
           export WORKPULSE_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$WORKPULSE_KEYSTORE_FILE"
+          # Spaces, line breaks and CRs from pasting are ignored.
+          if ! printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$WORKPULSE_KEYSTORE_FILE"; then
+            echo "::error::WORKPULSE_ANDROID_KEYSTORE_BASE64 is not valid base64 (README → Android → Release signing)."
+            exit 1
+          fi
+          keytool -list -keystore "$WORKPULSE_KEYSTORE_FILE" -storepass "$WORKPULSE_KEYSTORE_PASSWORD" >/dev/null \
+            || { echo "::error::The keystore or WORKPULSE_ANDROID_KEYSTORE_PASSWORD is wrong."; exit 1; }
           flutter pub get
           # One universal APK (arm64, armv7, x86_64).
           flutter build apk --release \
