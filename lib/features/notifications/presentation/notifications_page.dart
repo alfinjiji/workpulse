@@ -16,7 +16,8 @@ enum NotificationFilter {
   containers('Containers', NotificationCategory.containers),
   board('Board', NotificationCategory.board),
   sync('Sync', NotificationCategory.syncVault),
-  pipelines('Pipelines', NotificationCategory.pipelines);
+  pipelines('Pipelines', NotificationCategory.pipelines),
+  system('System', NotificationCategory.system);
 
   const NotificationFilter(this.label, this.category);
   final String label;
@@ -30,6 +31,7 @@ enum NotificationFilter {
   NotificationCategory.syncVault => (Icons.sync_problem, AppColors.warning),
   NotificationCategory.updates => (Icons.system_update_alt, AppColors.accent),
   NotificationCategory.pipelines => (Icons.rocket_launch_outlined, AppColors.accent),
+  NotificationCategory.system => (Icons.monitor_heart_outlined, AppColors.warning),
 };
 
 /// The bell: everything WorkPulse told you about, with filters and actions.

@@ -89,7 +89,7 @@ Future<bool> confirmRemoveContainers(
             if (n > 1) const SizedBox(height: 14),
             const Text(
               'Volumes are kept, so no database or named data is deleted. '
-              'Unused anonymous volumes can be cleaned up later under RAM and storage.',
+              'Unused anonymous volumes can be cleaned up later on the System page.',
               style: TextStyle(fontSize: 13, height: 1.4, color: AppColors.textMuted),
             ),
           ],

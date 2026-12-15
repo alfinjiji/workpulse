@@ -12,6 +12,11 @@ const kMinFreeMemory = 1200 * 1024 * 1024;
 /// "pause on battery" setting is on).
 const kMinBattery = 30;
 
+/// With "pause when CPU busy" on, no new step starts while the CPU has been
+/// above [kBusyCpuPercent] for [kBusyCpuWindow].
+const kBusyCpuPercent = 90.0;
+const kBusyCpuWindow = Duration(minutes: 1);
+
 /// Runs agent commands at low priority: `nice -n 10`, `ionice -c3` (idle IO)
 /// and, with `setsid`, in their own process group so a cancel kills the
 /// tools they started too. Each part is used only when installed.
@@ -74,25 +79,44 @@ Future<BatteryState?> readBattery({String root = '/sys/class/power_supply'}) asy
 /// Keeps agents from making the laptop unusable:
 /// - at most `agentConcurrency` coding steps at once (others wait their turn);
 /// - one heavy job at a time: the repo's checks **or** the local model;
-/// - no new step while free memory is below [kMinFreeMemory] or the battery
-///   is below [kMinBattery] and discharging (each behind its setting).
+/// - no new step while free memory is below [kMinFreeMemory], the battery
+///   is below [kMinBattery] and discharging, or the CPU has been busy for a
+///   minute (each behind its setting).
 class ResourceGovernor {
   ResourceGovernor({
     required int Function() concurrency,
     required bool Function() pauseLowRam,
     required bool Function() pauseOnBattery,
+    bool Function()? pauseHighCpu,
     Stream<ResourceSnapshot>? resources,
     Future<BatteryState?> Function()? battery,
   }) : _concurrency = concurrency,
        _pauseLowRam = pauseLowRam,
        _pauseOnBattery = pauseOnBattery,
+       _pauseHighCpu = pauseHighCpu ?? _never,
        _battery = battery ?? readBattery {
-    _sub = resources?.listen((s) => _last = s, onError: (Object _) {});
+    _sub = resources?.listen(_onSnapshot, onError: (Object _) {});
   }
+
+  static bool _never() => false;
 
   final int Function() _concurrency;
   final bool Function() _pauseLowRam;
   final bool Function() _pauseOnBattery;
+  final bool Function() _pauseHighCpu;
+  final _cpu = <(DateTime, double)>[];
+
+  void _onSnapshot(ResourceSnapshot s) {
+    _last = s;
+    final cpu = s.cpuPercent;
+    if (cpu == null) return;
+    _cpu.add((s.at, cpu));
+    // Keep just over one window of samples.
+    while (_cpu.length > 2 && s.at.difference(_cpu[1].$1) >= kBusyCpuWindow) {
+      _cpu.removeAt(0);
+    }
+  }
+
   final Future<BatteryState?> Function() _battery;
   StreamSubscription<ResourceSnapshot>? _sub;
   ResourceSnapshot? _last;
@@ -116,10 +140,14 @@ class ResourceGovernor {
       return 'Paused: less than 1.2 GB of memory free';
     }
     if (_pauseOnBattery()) {
-      final b = await _battery();
+      final snap = s?.battery;
+      final b = snap != null ? (percent: snap.percent, discharging: snap.discharging) : await _battery();
       if (b != null && b.discharging && b.percent < kMinBattery) {
         return 'Paused: battery below $kMinBattery%';
       }
+    }
+    if (_pauseHighCpu() && sustainedAbove(_cpu, kBusyCpuPercent, kBusyCpuWindow)) {
+      return 'Paused: CPU above ${kBusyCpuPercent.round()}% for a minute';
     }
     return null;
   }

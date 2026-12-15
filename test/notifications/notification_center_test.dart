@@ -220,6 +220,42 @@ void main() {
       ]);
       await sources.dispose();
     });
+    test('low battery warns once while discharging; every mounted disk is watched unless ignored', () async {
+      final sources = NotificationSources(
+        center: center,
+        me: () => null,
+        diskWarnPercent: () => 15,
+        batteryAlertPercent: () => 15,
+        ignoredMounts: () => ['/media/usb'],
+        clock: () => t0,
+      );
+      ResourceSnapshot snap(int percent, BatteryStatus status) => ResourceSnapshot(
+        memTotal: 1,
+        memUsed: 0,
+        memDocker: 0,
+        diskTotal: 100,
+        diskUsed: 10,
+        diskDocker: 0,
+        at: t0,
+        battery: BatteryInfo([BatteryCell(name: 'BAT0', percent: percent, status: status)]),
+      );
+      MountUsage mount(String at, int used) =>
+          MountUsage(device: '/dev/x', mount: at, fstype: 'ext4', total: 100, used: used, free: 100 - used);
+      sources
+        ..onResources(snap(40, BatteryStatus.discharging))
+        ..onResources(snap(12, BatteryStatus.charging))
+        ..onResources(snap(12, BatteryStatus.discharging))
+        ..onResources(snap(11, BatteryStatus.discharging))
+        ..onMounts([mount('/', 50), mount('/media/backup', 94), mount('/media/usb', 99)]);
+      await pumpEventQueue();
+      final list = await center.watch().first;
+      expect(list.map((n) => n.title).toList()..sort(), [
+        'Battery at 12%',
+        'Low disk space on /media/backup',
+      ]);
+      expect(list.every((n) => n.category == NotificationCategory.system), isTrue);
+      await sources.dispose();
+    });
     group('PipelineNotifications', () {
       test('posts a failed default-branch run, a deploy, an offline host and a long queue', () async {
         var now = t0;

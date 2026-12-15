@@ -193,6 +193,16 @@ class AgentsSettings extends ConsumerWidget {
                 onChanged: (v) => controller.update((s) => s.copyWith(agentPauseOnBattery: v)),
               ),
             ),
+            SettingsRow(
+              title: 'Pause while the CPU is busy',
+              subtitle: 'No new step while the CPU stays above 90% for a minute',
+              trailing: SettingsSwitch(
+                label: 'Pause on busy CPU',
+                value: settings.system.pauseAgentsHighCpu,
+                onChanged: (v) =>
+                    controller.update((s) => s.copyWith(system: s.system.copyWith(pauseAgentsHighCpu: v))),
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 18),

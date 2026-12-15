@@ -247,15 +247,85 @@ class LowDiskAlarm {
     _low.add(mount);
     return AppNotification(
       id: _id('disk', mount, now),
-      category: NotificationCategory.containers,
+      category: NotificationCategory.system,
       title: 'Low disk space on $mount',
       body:
-          '${formatBytes(freeBytes)} free (${freePercent.toStringAsFixed(0)}%). Clean up Docker data in Usage.',
+          '${formatBytes(freeBytes)} free (${freePercent.toStringAsFixed(0)}%). Free some up on the System page.',
       at: now,
       subject: mount,
       actions: const [NotificationAction(id: 'usage', label: 'Clean up')],
     );
   }
+}
+
+/// Warns once when the battery drops below the threshold while unplugged,
+/// and again only after it charged or rose [hysteresis] points above it.
+class LowBatteryAlarm {
+  LowBatteryAlarm({this.hysteresis = 5});
+  final int hysteresis;
+  bool _warned = false;
+
+  /// A [threshold] of 0 turns the warning off.
+  AppNotification? check({
+    required int percent,
+    required bool discharging,
+    required int threshold,
+    required DateTime now,
+    Duration? timeLeft,
+  }) {
+    if (threshold <= 0 || !discharging) {
+      _warned = false;
+      return null;
+    }
+    if (percent >= threshold + hysteresis) _warned = false;
+    if (percent >= threshold || _warned) return null;
+    _warned = true;
+    final left = timeLeft == null ? '' : ' About ${_hm(timeLeft)} left.';
+    return AppNotification(
+      id: _id('battery', '$percent', now),
+      category: NotificationCategory.system,
+      title: 'Battery at $percent%',
+      body: 'Plug in soon.$left',
+      at: now,
+      actions: const [NotificationAction(id: 'usage', label: 'Details')],
+    );
+  }
+
+  static String _hm(Duration d) =>
+      d.inMinutes < 60 ? '${d.inMinutes} min' : '${d.inHours} h ${d.inMinutes % 60} min';
+}
+
+/// "Auto-clean freed 3.2 GB".
+AppNotification autoCleanNotification(int freed, DateTime now) => AppNotification(
+  id: _id('autoclean', '$freed', now),
+  category: NotificationCategory.system,
+  title: 'Auto-clean freed ${formatBytes(freed)}',
+  body: 'Caches, Trash and unused Docker data. Change the schedule in Settings › System.',
+  at: now,
+  actions: const [NotificationAction(id: 'usage', label: 'Details')],
+);
+
+/// The latest scheduled auto-clean time at or before [now] (weekly, on
+/// [weekday] 1–7 at [hour]).
+DateTime lastAutoCleanSlot(DateTime now, {required int weekday, required int hour}) {
+  var slot = DateTime(now.year, now.month, now.day, hour);
+  slot = slot.subtract(Duration(days: (now.weekday - weekday) % 7));
+  if (slot.isAfter(now)) slot = slot.subtract(const Duration(days: 7));
+  return slot;
+}
+
+/// Whether a run is due: the latest slot passed after [lastRun] (a missed
+/// run while the laptop slept or the app was closed is caught up). Never
+/// due before the first run is recorded, so a fresh install doesn't clean
+/// at once.
+bool autoCleanDue({
+  required DateTime? lastRun,
+  required DateTime now,
+  required int weekday,
+  required int hour,
+}) {
+  if (lastRun == null) return false;
+  return lastRun.isBefore(lastAutoCleanSlot(now, weekday: weekday, hour: hour));
 }
 
 /// Opens the Deployments screen (also what a click on a pipeline

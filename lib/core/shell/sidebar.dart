@@ -22,6 +22,7 @@ List<AppRoute> sidebarRoutes(Capabilities caps, {bool pipelines = false, bool ag
       (r) =>
           r.inSidebar &&
           (!r.needsDocker || caps.hasDocker) &&
+          (!r.needsSystem || caps.hasSystemMonitor) &&
           (!r.needsPipelines || pipelines) &&
           (!r.needsAgents || agents),
     )
@@ -110,7 +111,7 @@ class Sidebar extends ConsumerWidget {
                 const UpdateTile(),
                 if (release != null || ref.watch(updateControllerProvider).step != UpdateStep.idle)
                   const SizedBox(height: 10),
-                if (caps.hasDocker) ...[
+                if (caps.hasSystemMonitor) ...[
                   _ResourceMeter(selected: active == AppRoute.usage),
                   const SizedBox(height: 10),
                 ],

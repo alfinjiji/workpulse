@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:workpulse/features/usage/presentation/system_page.dart';
 import 'package:workpulse/core/app_settings.dart';
 import 'package:workpulse/core/link_opener.dart';
 import 'package:workpulse/core/note_images.dart';
@@ -124,16 +125,28 @@ void main() {
     });
   });
 
-  group('RAM and storage', () {
+  group('System page', () {
+    Future<void> openStorage(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('system.tab.storage')));
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('breakdowns, by-project table, and cleanup frees what it says', (tester) async {
       await pumpApp(tester);
       await tester.tap(find.byKey(const Key('sidebar.resources')));
       await tester.pumpAndSettle();
       expect(find.text('Docker (nestofar containers + engine)'), findsOneWidget);
+      await openStorage(tester);
+      await tester.dragUntilVisible(
+        find.text('Not linked to a project'),
+        find.byType(TabBody),
+        const Offset(0, -300),
+      );
       expect(find.text('Not linked to a project'), findsOneWidget);
       expect(find.text('Clean up safe items · 14.5 GB'), findsOneWidget);
 
       await tester.ensureVisible(find.byKey(const Key('usage.cleanSafe')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('usage.cleanSafe')));
       await tester.pumpAndSettle();
       expect(find.text('Freed 14.5 GB'), findsOneWidget);
@@ -151,7 +164,8 @@ void main() {
       await tester.tap(find.byKey(const Key('sidebar.resources')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text('RAM and storage'), findsOneWidget);
+      expect(find.text('System'), findsWidgets);
+      await openStorage(tester);
       expect(find.text('Docker'), findsWidgets);
       expect(find.text('Docker disk usage'), findsOneWidget);
     });
@@ -160,8 +174,10 @@ void main() {
       await pumpApp(tester);
       await tester.tap(find.byKey(const Key('sidebar.resources')));
       await tester.pumpAndSettle();
+      await openStorage(tester);
       expect(find.text('2.3 GB · 3 orphaned'), findsOneWidget);
       await tester.ensureVisible(find.byKey(const Key('usage.reviewVolumes')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('usage.reviewVolumes')));
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('In use'), findsNWidgets(2));
