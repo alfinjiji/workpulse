@@ -1,7 +1,7 @@
 name: Release
 
 # Push a tag vX.Y.Z (or vX.Y.Z-rc.N), or run "Tag release", to build the
-# .deb and draft a GitHub release with notes from Conventional
+# .deb and the Android .apk and draft a GitHub release with notes from Conventional
 # Commits. Run it by hand on a branch to build the artifacts without a
 # release; run it on a tag (as "Tag release" does) to release that tag.
 on:
@@ -29,15 +29,16 @@ env:
   APT_OPTS: -o Acquire::Retries=3 -o Acquire::http::Timeout=30
 
 jobs:
-  package:
-    # 22.04's older glibc keeps the .deb installable on Ubuntu 22.04 and newer.
-    # RUNS_ON_RELEASE (e.g. ["self-hosted","workpulse","wp-deploy"]) moves it to
-    # the runner host pool, whose image is also Ubuntu 22.04.
-    runs-on: ${{ fromJSON(vars.RUNS_ON_RELEASE || '"ubuntu-22.04"') }}
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+      build_number: ${{ steps.v.outputs.build_number }}
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # tags and history for the release notes
+          fetch-depth: 0 # history for the build number
 
       - name: Version
         id: v
@@ -47,7 +48,19 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then v="${GITHUB_REF_NAME#v}"; else v="$INPUT"; fi
           echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "Bad version: $v"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "build_number=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
           case "$v" in *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT";; *) echo "prerelease=false" >> "$GITHUB_OUTPUT";; esac
+
+  package:
+    needs: version
+    # 22.04's older glibc keeps the .deb installable on Ubuntu 22.04 and newer.
+    # RUNS_ON_RELEASE (e.g. ["self-hosted","workpulse","wp-deploy"]) moves it to
+    # the runner host pool, whose image is also Ubuntu 22.04.
+    runs-on: ${{ fromJSON(vars.RUNS_ON_RELEASE || '"ubuntu-22.04"') }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
 
       - uses: subosito/flutter-action@v2
         with:
@@ -82,15 +95,14 @@ jobs:
 
       - name: Build release bundle
         env:
-          VERSION: ${{ steps.v.outputs.version }}
+          BUILD_NUMBER: ${{ needs.version.outputs.build_number }}
           GITHUB_CLIENT_ID: ${{ vars.WORKPULSE_GITHUB_CLIENT_ID }}
           GOOGLE_CLIENT_ID: ${{ vars.WORKPULSE_GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.WORKPULSE_GOOGLE_CLIENT_SECRET }}
           SENTRY_DSN: ${{ secrets.WORKPULSE_SENTRY_DSN }}
         run: |
-          build_number="$(git rev-list --count HEAD)"
           flutter build linux --release \
-            --build-name="${VERSION%%-*}" --build-number="$build_number" \
+            --build-name="${VERSION%%-*}" --build-number="$BUILD_NUMBER" \
             --dart-define=WORKPULSE_VERSION="$VERSION" \
             --dart-define=GITHUB_CLIENT_ID="$GITHUB_CLIENT_ID" \
             --dart-define=GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" \
@@ -98,9 +110,7 @@ jobs:
             --dart-define=SENTRY_DSN="$SENTRY_DSN"
 
       - name: .deb package
-        run: |
-          packaging/build-deb.sh "${{ steps.v.outputs.version }}"
-          cd dist && sha256sum -- *.deb > SHA256SUMS && cat SHA256SUMS
+        run: packaging/build-deb.sh "$VERSION"
 
       - name: Check the package
         run: |
@@ -109,7 +119,115 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: workpulse-${{ steps.v.outputs.version }}
+          name: deb
+          path: dist/*.deb
+          if-no-files-found: error
+
+  # The Android preview APK (#16 phase 6), signed with the release key from
+  # the WORKPULSE_ANDROID_* secrets (README → Android → Release signing).
+  # Without them it is skipped and the release ships the .deb alone.
+  android:
+    needs: version
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-24.04"') }} # needs the Android SDK
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      KEYSTORE_BASE64: ${{ secrets.WORKPULSE_ANDROID_KEYSTORE_BASE64 }}
+    steps:
+      - name: Release key present?
+        id: key
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No WORKPULSE_ANDROID_KEYSTORE_BASE64 secret: skipping the APK."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.present == 'true'
+
+      - uses: actions/setup-java@v4
+        if: steps.key.outputs.present == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - uses: subosito/flutter-action@v2
+        if: steps.key.outputs.present == 'true'
+        with:
+          flutter-version: 3.50.1 # keep in sync with .fvmrc
+          channel: stable
+          cache: true
+
+      - name: Build the APK
+        if: steps.key.outputs.present == 'true'
+        env:
+          BUILD_NUMBER: ${{ needs.version.outputs.build_number }}
+          WORKPULSE_KEYSTORE_PASSWORD: ${{ secrets.WORKPULSE_ANDROID_KEYSTORE_PASSWORD }}
+          WORKPULSE_KEY_ALIAS: ${{ secrets.WORKPULSE_ANDROID_KEY_ALIAS }}
+          WORKPULSE_KEY_PASSWORD: ${{ secrets.WORKPULSE_ANDROID_KEY_PASSWORD }}
+          GITHUB_CLIENT_ID: ${{ vars.WORKPULSE_GITHUB_CLIENT_ID }}
+          SENTRY_DSN: ${{ secrets.WORKPULSE_SENTRY_DSN }}
+        # No Google client: the desktop one does not work on Android, which
+        # needs its own OAuth client (#16 phase 3).
+        run: |
+          export WORKPULSE_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$WORKPULSE_KEYSTORE_FILE"
+          flutter pub get
+          # One universal APK (arm64, armv7, x86_64).
+          flutter build apk --release \
+            --build-name="${VERSION%%-*}" --build-number="$BUILD_NUMBER" \
+            --dart-define=WORKPULSE_VERSION="$VERSION" \
+            --dart-define=GITHUB_CLIENT_ID="$GITHUB_CLIENT_ID" \
+            --dart-define=SENTRY_DSN="$SENTRY_DSN"
+          rm -f "$WORKPULSE_KEYSTORE_FILE"
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/workpulse_${VERSION}.apk"
+
+      - name: Check the signature
+        if: steps.key.outputs.present == 'true'
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          "$apksigner" verify --print-certs "dist/workpulse_${VERSION}.apk" | tee certs.txt
+          if grep -q 'CN=Android Debug' certs.txt; then echo "Signed with the debug key." >&2; exit 1; fi
+
+      - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.present == 'true'
+        with:
+          name: apk
+          path: dist/*.apk
+          if-no-files-found: error
+
+  # Collects the .deb and the .apk. A failed or skipped APK does not hold back
+  # the desktop release; the run shows a warning instead.
+  release:
+    needs: [version, package, android]
+    if: always() && needs.package.result == 'success'
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags and history for the release notes
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        env:
+          ANDROID_RESULT: ${{ needs.android.result }}
+        run: |
+          ls dist/*.apk >/dev/null 2>&1 || echo "::warning::No APK in this release (android job: $ANDROID_RESULT)."
+          cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workpulse-${{ env.VERSION }}
           path: dist/*
           if-no-files-found: error
 
@@ -117,12 +235,19 @@ jobs:
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-          PRERELEASE: ${{ steps.v.outputs.prerelease }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
           PUBLISH: ${{ inputs.publish }}
         run: |
           packaging/release-notes.sh "$GITHUB_REF_NAME" > notes.md
+          if ls dist/*.apk >/dev/null 2>&1; then
+            cat >> notes.md <<'NOTES'
+
+          ### Android (preview)
+          `workpulse_<version>.apk` is an early preview of the phone app: it uses the desktop layout and has no Google sign-in (vault, notes) or notifications yet. See README → Android.
+          NOTES
+          fi
           cat notes.md
           flags=(--title "WorkPulse ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag)
           [ "$PUBLISH" = true ] || flags+=(--draft)
           [ "$PRERELEASE" = true ] && flags+=(--prerelease)
-          gh release create "$GITHUB_REF_NAME" "${flags[@]}" dist/*.deb dist/SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" dist/*
