@@ -72,6 +72,8 @@ Future<void> runNotificationAction(
         case NotificationCategory.pipelines:
           selectProject();
           router.go(AppRoute.deployments.path);
+        case NotificationCategory.system:
+          router.go(AppRoute.usage.path);
       }
   }
 }

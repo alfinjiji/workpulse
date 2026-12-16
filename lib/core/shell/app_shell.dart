@@ -50,6 +50,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
     ref.read(autostartSyncProvider);
     ref.read(notificationSourcesProvider);
+    ref.read(autoCleanProvider);
+    // Sparklines and energy start counting when the app starts.
+    if (ref.read(capabilitiesProvider).hasSystemMonitor) ref.listenManual(resourceHistoryProvider, (_, _) {});
     ref.read(pipelineNotificationsProvider);
     ref.read(crashReportingSyncProvider);
     // Stickies and todos can be edited from any screen, so sync starts here.

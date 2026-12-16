@@ -242,6 +242,16 @@ class DockerEngineClient implements DockerEngine {
     return sizes.fold<int>(0, (a, b) => a + b);
   }
 
+  /// Running containers' full ids and their compose project ('' outside
+  /// compose), to tell which project a process on this machine belongs to.
+  Future<Map<String, String>> runningProjects() async {
+    final list = await _json('GET', '/containers/json') as List;
+    return {
+      for (final raw in list.cast<Map<String, Object?>>())
+        raw['Id'] as String: ((raw['Labels'] as Map?)?[_projectLabel] as String?) ?? '',
+    };
+  }
+
   /// Where Docker keeps images and volumes (`/var/lib/docker` by default).
   Future<String?> dataRoot() async {
     try {

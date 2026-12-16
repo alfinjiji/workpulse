@@ -14,7 +14,7 @@ import '../../features/terminal/presentation/terminal_page.dart';
 import '../../features/vault/presentation/vault_page.dart';
 import '../../features/notes/presentation/notes_page.dart';
 import '../../features/settings/presentation/settings_page.dart';
-import '../../features/usage/presentation/usage_page.dart';
+import '../../features/usage/presentation/system_page.dart';
 import '../../features/notifications/presentation/notifications_page.dart';
 import '../../features/update/presentation/update_page.dart';
 import '../providers.dart';
@@ -49,6 +49,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (route != null && route.needsDocker && !ref.read(capabilitiesProvider).hasDocker) {
         return AppRoute.board.path;
       }
+      if (route != null && route.needsSystem && !ref.read(capabilitiesProvider).hasSystemMonitor) {
+        return AppRoute.board.path;
+      }
       if (route != null && route.needsPipelines && !ref.read(pipelinesEnabledProvider)) {
         return AppRoute.board.path;
       }
@@ -73,7 +76,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           _route(AppRoute.vault, VaultPage.new),
           _route(AppRoute.notes, NotesPage.new),
           _route(AppRoute.settings, SettingsPage.new),
-          _route(AppRoute.usage, UsagePage.new),
+          _route(AppRoute.usage, SystemPage.new),
           _route(AppRoute.notifications, NotificationsPage.new),
           _route(AppRoute.update, UpdatePage.new),
         ],

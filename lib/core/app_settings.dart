@@ -25,6 +25,7 @@ class AppSettings {
       NotificationCategory.board: true,
       NotificationCategory.syncVault: true,
       NotificationCategory.pipelines: true,
+      NotificationCategory.system: true,
     },
     this.queueWaitMinutes = 15,
     this.dnd = false,
@@ -44,6 +45,7 @@ class AppSettings {
     this.agentPauseLowRam = true,
     this.agentPauseOnBattery = true,
     this.agentCustomRoles = const [],
+    this.system = const SystemSettings(),
   });
 
   final bool confirmProd;
@@ -103,6 +105,9 @@ class AppSettings {
   /// Roles the user added in Settings → Agents.
   final List<AgentRole> agentCustomRoles;
 
+  /// The System page: alerts, cleanup and the title-bar glance.
+  final SystemSettings system;
+
   /// The built-in roles, then the custom ones.
   List<AgentRole> get agentRoles => [...builtInRoles, ...agentCustomRoles];
 
@@ -153,6 +158,7 @@ class AppSettings {
     bool? agentPauseLowRam,
     bool? agentPauseOnBattery,
     List<AgentRole>? agentCustomRoles,
+    SystemSettings? system,
   }) => AppSettings(
     confirmProd: confirmProd ?? this.confirmProd,
     prodReadOnlyReminder: prodReadOnlyReminder ?? this.prodReadOnlyReminder,
@@ -181,6 +187,7 @@ class AppSettings {
     agentPauseLowRam: agentPauseLowRam ?? this.agentPauseLowRam,
     agentPauseOnBattery: agentPauseOnBattery ?? this.agentPauseOnBattery,
     agentCustomRoles: agentCustomRoles ?? this.agentCustomRoles,
+    system: system ?? this.system,
   );
 
   /// Changes [projectId]'s agent settings.
@@ -222,6 +229,7 @@ class AppSettings {
     'agentPauseLowRam': agentPauseLowRam,
     'agentPauseOnBattery': agentPauseOnBattery,
     'agentCustomRoles': [for (final r in agentCustomRoles) r.toJson()],
+    'system': system.toJson(),
   };
 
   static AppSettings fromJson(Object? json) {
@@ -281,6 +289,114 @@ class AppSettings {
           for (final r in json['agentCustomRoles'] as List)
             if (r is Map) ?_role(r.cast<String, Object?>()),
       ],
+      system: SystemSettings.fromJson(json['system']),
+    );
+  }
+}
+
+/// Settings › System: alerts, the agents' CPU pause, cleanup and the
+/// title-bar glance.
+@immutable
+class SystemSettings {
+  const SystemSettings({
+    this.showTitleGlance = true,
+    this.batteryAlertPercent = 15,
+    this.pauseAgentsHighCpu = false,
+    this.autoClean = true,
+    this.autoCleanWeekday = DateTime.sunday,
+    this.autoCleanHour = 3,
+    this.journalCapMb = 200,
+    this.staleBuildDays = 30,
+    this.largeFileMinMb = 500,
+    this.largeFileDays = 90,
+    this.ignoredMounts = const [],
+  });
+
+  /// CPU, battery and watts next to the bell.
+  final bool showTitleGlance;
+
+  /// Warn when unplugged below this charge; 0 turns it off.
+  final int batteryAlertPercent;
+
+  /// Hold new agent steps while the CPU stays above 90% for a minute.
+  final bool pauseAgentsHighCpu;
+
+  /// Run the Safe cleanup group weekly (no password, nothing picked by hand).
+  final bool autoClean;
+
+  /// 1 (Monday) to 7 (Sunday), as [DateTime.weekday].
+  final int autoCleanWeekday;
+  final int autoCleanHour;
+
+  /// System logs are trimmed to this size.
+  final int journalCapMb;
+
+  /// A repo counts as idle after this many days without a commit.
+  final int staleBuildDays;
+  final int largeFileMinMb;
+  final int largeFileDays;
+
+  /// Mount points without low-space warnings.
+  final List<String> ignoredMounts;
+
+  SystemSettings copyWith({
+    bool? showTitleGlance,
+    int? batteryAlertPercent,
+    bool? pauseAgentsHighCpu,
+    bool? autoClean,
+    int? autoCleanWeekday,
+    int? autoCleanHour,
+    int? journalCapMb,
+    int? staleBuildDays,
+    int? largeFileMinMb,
+    int? largeFileDays,
+    List<String>? ignoredMounts,
+  }) => SystemSettings(
+    showTitleGlance: showTitleGlance ?? this.showTitleGlance,
+    batteryAlertPercent: batteryAlertPercent ?? this.batteryAlertPercent,
+    pauseAgentsHighCpu: pauseAgentsHighCpu ?? this.pauseAgentsHighCpu,
+    autoClean: autoClean ?? this.autoClean,
+    autoCleanWeekday: autoCleanWeekday ?? this.autoCleanWeekday,
+    autoCleanHour: autoCleanHour ?? this.autoCleanHour,
+    journalCapMb: journalCapMb ?? this.journalCapMb,
+    staleBuildDays: staleBuildDays ?? this.staleBuildDays,
+    largeFileMinMb: largeFileMinMb ?? this.largeFileMinMb,
+    largeFileDays: largeFileDays ?? this.largeFileDays,
+    ignoredMounts: ignoredMounts ?? this.ignoredMounts,
+  );
+
+  Map<String, Object?> toJson() => {
+    'showTitleGlance': showTitleGlance,
+    'batteryAlertPercent': batteryAlertPercent,
+    'pauseAgentsHighCpu': pauseAgentsHighCpu,
+    'autoClean': autoClean,
+    'autoCleanWeekday': autoCleanWeekday,
+    'autoCleanHour': autoCleanHour,
+    'journalCapMb': journalCapMb,
+    'staleBuildDays': staleBuildDays,
+    'largeFileMinMb': largeFileMinMb,
+    'largeFileDays': largeFileDays,
+    'ignoredMounts': ignoredMounts,
+  };
+
+  static SystemSettings fromJson(Object? json) {
+    const d = SystemSettings();
+    if (json is! Map) return d;
+    T pick<T>(String k, T fallback) => json[k] is T ? json[k] as T : fallback;
+    return SystemSettings(
+      showTitleGlance: pick('showTitleGlance', d.showTitleGlance),
+      batteryAlertPercent: pick('batteryAlertPercent', d.batteryAlertPercent).clamp(0, 50),
+      pauseAgentsHighCpu: pick('pauseAgentsHighCpu', d.pauseAgentsHighCpu),
+      autoClean: pick('autoClean', d.autoClean),
+      autoCleanWeekday: pick('autoCleanWeekday', d.autoCleanWeekday).clamp(1, 7),
+      autoCleanHour: pick('autoCleanHour', d.autoCleanHour).clamp(0, 23),
+      journalCapMb: pick('journalCapMb', d.journalCapMb).clamp(50, 10000),
+      staleBuildDays: pick('staleBuildDays', d.staleBuildDays).clamp(1, 3650),
+      largeFileMinMb: pick('largeFileMinMb', d.largeFileMinMb).clamp(1, 1 << 20),
+      largeFileDays: pick('largeFileDays', d.largeFileDays).clamp(0, 3650),
+      ignoredMounts: json['ignoredMounts'] is List
+          ? (json['ignoredMounts'] as List).whereType<String>().toList()
+          : d.ignoredMounts,
     );
   }
 }

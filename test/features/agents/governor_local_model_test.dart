@@ -105,6 +105,48 @@ void main() {
       await ctrl.close();
     });
 
+    test('pauses while the CPU stays above 90% for a minute, only when asked to', () async {
+      ResourceSnapshot cpu(double pct, int sec) => ResourceSnapshot(
+        memTotal: 8 * gb,
+        memUsed: 2 * gb,
+        memDocker: 0,
+        diskTotal: 1,
+        diskUsed: 0,
+        diskDocker: 0,
+        at: DateTime(2026).add(Duration(seconds: sec)),
+        cpu: CpuLoad(total: pct / 100),
+      );
+      final busy = [for (var s = 0; s <= 60; s += 15) cpu(97, s)];
+      final on = ResourceGovernor(
+        concurrency: () => 1,
+        pauseLowRam: () => false,
+        pauseOnBattery: () => false,
+        pauseHighCpu: () => true,
+        resources: Stream.fromIterable(busy),
+      );
+      await pumpEventQueue();
+      expect(await on.pauseReason(), contains('CPU above 90%'));
+
+      final spike = ResourceGovernor(
+        concurrency: () => 1,
+        pauseLowRam: () => false,
+        pauseOnBattery: () => false,
+        pauseHighCpu: () => true,
+        resources: Stream.fromIterable([cpu(97, 0), cpu(40, 30), cpu(97, 60)]),
+      );
+      await pumpEventQueue();
+      expect(await spike.pauseReason(), isNull);
+
+      final off = ResourceGovernor(
+        concurrency: () => 1,
+        pauseLowRam: () => false,
+        pauseOnBattery: () => false,
+        resources: Stream.fromIterable(busy),
+      );
+      await pumpEventQueue();
+      expect(await off.pauseReason(), isNull);
+    });
+
     test('pauses on battery below 30% while discharging', () async {
       expect(await governor(batteryState: (percent: 20, discharging: true)).pauseReason(), contains('30%'));
       expect(await governor(batteryState: (percent: 20, discharging: false)).pauseReason(), isNull);

@@ -14,7 +14,7 @@ enum AppRoute {
   vault('/vault', 'Vault', Icons.lock_outline),
   notes('/notes', 'Notes', Icons.sticky_note_2_outlined),
   settings('/settings', 'Settings', Icons.settings_outlined),
-  usage('/usage', 'RAM and storage', Icons.memory, inSidebar: false, needsDocker: true),
+  usage('/usage', 'System', Icons.monitor_heart_outlined, inSidebar: false, needsSystem: true),
   notifications('/notifications', 'Notifications', Icons.notifications_none, inSidebar: false),
   update('/update', 'App update', Icons.system_update_alt, inSidebar: false),
   login('/login', 'Sign in', Icons.login, inSidebar: false);
@@ -25,6 +25,7 @@ enum AppRoute {
     this.icon, {
     this.inSidebar = true,
     this.needsDocker = false,
+    this.needsSystem = false,
     this.needsPipelines = false,
     this.needsAgents = false,
   });
@@ -34,6 +35,9 @@ enum AppRoute {
   final IconData icon;
   final bool inSidebar;
   final bool needsDocker;
+
+  /// Only on machines that can read their own CPU, battery and disks.
+  final bool needsSystem;
 
   /// Only shown (and routable) while the pipelines preview is on.
   final bool needsPipelines;
