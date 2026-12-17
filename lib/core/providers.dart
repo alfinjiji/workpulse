@@ -27,6 +27,9 @@ import '../features/deployments/data/db_pipeline_project_store.dart';
 import '../features/deployments/data/db_pipeline_queue_store.dart';
 import '../features/deployments/data/file_deploy_recipe_source.dart';
 import '../features/deployments/data/github_actions_provider.dart';
+import '../features/deployments/data/github_release_board_source.dart';
+import '../features/deployments/data/github_repo_preparer.dart';
+import '../features/deployments/data/http_publish_status_source.dart';
 import '../features/deployments/data/local_deployer.dart';
 import '../features/deployments/data/ssh_runner_host_repo.dart';
 import '../features/docker/data/autostart_file.dart';
@@ -496,6 +499,8 @@ final localDeployerProvider = Provider<LocalDeployer>((ref) {
     bindings: ref.watch(deploySecretBindingStoreProvider),
     terminals: ref.watch(terminalLauncherProvider),
     project: (id) async => (await registry.watchProjects().first).where((p) => p.id == id).firstOrNull,
+    ssh: ref.watch(sshConnectorProvider),
+    servers: ref.watch(serverRepoProvider),
     onRecorded: (id) {
       if (ref.mounted) unawaited(ref.read(ciProviderProvider).refresh(id));
     },
@@ -503,6 +508,29 @@ final localDeployerProvider = Provider<LocalDeployer>((ref) {
   unawaited(deployer.recover());
   return deployer;
 });
+
+/// The Release board's data for every linked repo (GitHub REST; sample
+/// data in demo mode).
+final releaseBoardSourceProvider = Provider<ReleaseBoardSource>((ref) {
+  if (ref.watch(githubDemoProvider)) return FakeReleaseBoardSource(latency: ref.watch(demoLatencyProvider));
+  return GitHubReleaseBoardSource(
+    client: ref.watch(githubClientProvider),
+    cache: ref.watch(apiCacheProvider),
+    publish: HttpPublishStatusSource(
+      http: ref.watch(httpClientProvider),
+      github: ref.watch(githubClientProvider),
+      vault: ref.watch(vaultRepoProvider),
+      bindings: ref.watch(deploySecretBindingStoreProvider),
+    ),
+  );
+});
+
+/// Prepare repo: proposes a recipe and opens a pull request with it.
+final repoPreparerProvider = Provider<RepoPreparer>(
+  (ref) => ref.watch(githubDemoProvider)
+      ? FakeRepoPreparer(latency: ref.watch(demoLatencyProvider))
+      : GitHubRepoPreparer(client: ref.watch(githubClientProvider)),
+);
 
 /// The runner hosts (added in Settings → Pipelines) and their `status.json`,
 /// read over SSH while shown; sample hosts in demo mode.

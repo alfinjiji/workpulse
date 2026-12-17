@@ -7,8 +7,22 @@
   "required": ["version", "command", "environments"],
   "properties": {
     "version": {
-      "description": "Recipe schema version.",
-      "const": 1
+      "description": "Recipe schema version. 2 adds checks and publish.",
+      "enum": [1, 2]
+    },
+    "checks": {
+      "description": "Version 2: commands run in order before a deploy from WorkPulse, without secrets (CI=true). The deploy only starts when all pass; the result is posted as the workpulse/checks commit status.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "run"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "run": { "type": "string", "minLength": 1, "pattern": "\\S" }
+        }
+      }
     },
     "command": {
       "description": "Deploy command, run from the repo root with DEPLOY_ENV set. Must match the Deploy step in .github/workflows/deploy.yml.",
@@ -32,6 +46,36 @@
         "type": "string",
         "pattern": "^[A-Z_][A-Z0-9_]*$"
       }
+    },
+    "publish": {
+      "description": "Version 2: where the Release board reads the published version. Read only; WorkPulse never publishes.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind"],
+        "properties": {
+          "kind": { "enum": ["github-release", "docker", "npm", "pub", "pypi", "play", "appstore"] },
+          "image": { "description": "docker: ghcr.io/owner/name or a Docker Hub name.", "type": "string" },
+          "package": { "description": "npm, pub, pypi: the package name; play: the applicationId.", "type": "string" },
+          "track": { "description": "play: the track (default production).", "type": "string" },
+          "bundleId": { "description": "appstore: the bundle id.", "type": "string" },
+          "secret": {
+            "description": "play, appstore: the name of a prod deploy-secret binding holding the store credential.",
+            "type": "string",
+            "pattern": "^[A-Z_][A-Z0-9_]*$"
+          }
+        },
+        "allOf": [
+          { "if": { "properties": { "kind": { "const": "docker" } } }, "then": { "required": ["image"] } },
+          { "if": { "properties": { "kind": { "enum": ["npm", "pub", "pypi", "play"] } } }, "then": { "required": ["package"] } },
+          { "if": { "properties": { "kind": { "const": "appstore" } } }, "then": { "required": ["bundleId"] } },
+          { "if": { "properties": { "kind": { "enum": ["play", "appstore"] } } }, "then": { "required": ["secret"] } }
+        ]
+      }
     }
-  }
+  },
+  "if": { "properties": { "version": { "const": 1 } } },
+  "then": { "properties": { "checks": false, "publish": false } }
 }

@@ -548,7 +548,7 @@ class FakeLocalDeployRun implements LocalDeployRun {
   final LocalDeployPlan plan;
 
   @override
-  final int deploymentId;
+  final int? deploymentId;
 
   final _output = StreamController<String>();
   final _exit = Completer<int>();
@@ -632,19 +632,49 @@ class FakeLocalDeployer implements LocalDeployer {
     }
   }
 
+  /// A check of this name fails (the deploy then doesn't start).
+  String? failingCheck;
+
+  /// How the last run was started.
+  ({bool runChecks, String? hostId})? lastRun;
+
   @override
-  Future<AppResult<LocalDeployRun>> run(LocalDeployPlan plan) async {
+  Future<AppResult<LocalDeployRun>> run(
+    LocalDeployPlan plan, {
+    bool runChecks = true,
+    RunnerHost? host,
+  }) async {
     if (plan.blocker case final b?) return Err(VaultFailure(b));
+    if (host != null && host.serverId == null) {
+      return const Err(NotFoundFailure('This host has no server profile'));
+    }
     if (!_running.add(plan.projectId)) return const Err(ConflictFailure('A deploy is already running'));
+    lastRun = (runChecks: runChecks, hostId: host?.id);
     final run = FakeLocalDeployRun._(plan, _nextDeployment++);
-    run._output
-      ..add('Deploying ${plan.repo.fullName} ${plan.ref} (${plan.shortSha}) to ${plan.environment.name}')
-      ..add('\$ ${plan.recipe.command}')
-      ..add('Deploying with ${plan.recipe.env.length} secret(s)…');
-    unawaited(run.exitCode.whenComplete(() => _running.remove(plan.projectId)));
-    unawaited(
-      Future<void>.delayed(latency).then((_) => run._finish(exitCode, exitCode == 0 ? 'Done.' : 'Failed.')),
+    final where = host == null ? 'this machine' : host.name;
+    run._output.add(
+      'Deploying ${plan.repo.fullName} ${plan.ref} (${plan.shortSha}) to ${plan.environment.name} on $where',
     );
+    var failed = false;
+    if (runChecks) {
+      for (final c in plan.recipe.checks) {
+        run._output.add('▸ Check ${c.name}: \$ ${c.run}');
+        if (c.name == failingCheck) {
+          failed = true;
+          run._output.add('✗ ${c.name} failed');
+          break;
+        }
+        run._output.add('✓ ${c.name} passed');
+      }
+    }
+    if (!failed) {
+      run._output
+        ..add('\$ ${plan.recipe.command}')
+        ..add('Deploying with ${plan.recipe.env.length} secret(s)…');
+    }
+    unawaited(run.exitCode.whenComplete(() => _running.remove(plan.projectId)));
+    final code = failed ? 1 : exitCode;
+    unawaited(Future<void>.delayed(latency).then((_) => run._finish(code, code == 0 ? 'Done.' : 'Failed.')));
     return Ok(run);
   }
 

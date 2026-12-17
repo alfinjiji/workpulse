@@ -356,6 +356,21 @@ in a Terminal tab. Bind each recipe variable to a vault entry first: Settings
 environment; the vault must be unlocked). See
 [Deploy contract](docs/pipelines/deploy-contract.md#deploying-from-this-machine).
 
+### Release board and deploys without Actions
+
+Deployments → **Release board** (the first tab) lists every linked repo with
+its checks, staging and prod deployments, latest release, published image or
+package and store status, plus the Actions minutes left this month. Repos
+without a recipe get **Prepare**, which opens a PR adding
+`.workpulse/deploy.yml` (version 2, with `checks:` and `publish:`) and
+`.github/workflows/deploy.yml`.
+
+When the minutes run out, deploy with **This machine** or **Runner host
+(direct)**: WorkPulse runs the recipe's checks, posts `workpulse/checks` on
+the commit, and only then deploys and records the GitHub deployment, all
+through the REST API (0 Actions minutes). See
+[Deploy contract](docs/pipelines/deploy-contract.md#checks-before-a-deploy-recipe-version-2).
+
 ### Roll back
 
 From least to most:

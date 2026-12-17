@@ -336,9 +336,19 @@ enum DeploySource {
   hosted,
 
   /// From this machine (the recipe run by `LocalDeployer`).
-  local;
+  local,
 
-  static DeploySource? parse(Object? v) => values.where((s) => s.name == v).firstOrNull;
+  /// On a runner host over SSH, outside GitHub Actions (`LocalDeployer`
+  /// with a host).
+  host;
+
+  /// [v] is a name, or the `payload.source` WorkPulse records
+  /// (`workpulse-local`, `workpulse-host`).
+  static DeploySource? parse(Object? v) => switch (v) {
+    kLocalDeploySource => local,
+    kHostDeploySource => host,
+    _ => values.where((s) => s.name == v).firstOrNull,
+  };
 }
 
 /// A GitHub deployment with its latest status.
@@ -427,6 +437,12 @@ class Deployment {
   }
 }
 
+/// The `payload.source` of a deploy run from this machine.
+const kLocalDeploySource = 'workpulse-local';
+
+/// The `payload.source` of a deploy run on a runner host over SSH.
+const kHostDeploySource = 'workpulse-host';
+
 /// Where a deploy started from WorkPulse runs (the Deploy dialog's Run on).
 enum DeployTarget {
   /// A `wp-deploy` runner on a runner host (`RUNS_ON_DEPLOY` as configured).
@@ -437,6 +453,10 @@ enum DeployTarget {
 
   /// This machine, with the repo's `.workpulse/deploy.yml` (#53).
   laptop,
+
+  /// A runner host over SSH, in a throwaway container, with the repo's
+  /// `.workpulse/deploy.yml`: no GitHub Actions involved.
+  host,
 }
 
 /// What CI says about a commit (its workflow runs other than deploys).
@@ -727,20 +747,40 @@ class PipelineProject {
   );
 }
 
-/// A repo's `.workpulse/deploy.yml`: how to deploy it from this machine.
+/// A repo's `.workpulse/deploy.yml`: how to check and deploy it without
+/// GitHub Actions (docs/pipelines/deploy-contract.md).
 ///
 /// ```yaml
-/// version: 1
+/// version: 2
+/// checks:
+///   - name: Test
+///     run: make test
 /// command: ./scripts/deploy.sh
 /// environments: [staging, prod]
 /// env: [DATABASE_URL, API_KEY]
+/// publish:
+///   - kind: github-release
 /// ```
+///
+/// Version 1 files (no `checks`, no `publish`) still load.
 @immutable
 class DeployRecipe {
-  const DeployRecipe({required this.command, required this.environments, this.env = const []});
+  const DeployRecipe({
+    required this.command,
+    required this.environments,
+    this.env = const [],
+    this.checks = const [],
+    this.publish = const [],
+    this.schemaVersion = latestVersion,
+  });
 
-  static const version = 1;
+  /// The newest schema version this app writes.
+  static const latestVersion = 2;
+  static const versions = {1, 2};
   static final envNamePattern = RegExp(r'^[A-Z_][A-Z0-9_]*$');
+
+  /// The file's `version` (1 or 2).
+  final int schemaVersion;
 
   /// Run with `bash -c` from the repo root, with `DEPLOY_ENV` and
   /// `DEPLOY_REF` set (docs/pipelines/deploy-contract.md).
@@ -753,20 +793,35 @@ class DeployRecipe {
   /// vault, never from the file.
   final List<String> env;
 
+  /// Run in order before a deploy that doesn't go through GitHub Actions;
+  /// every one must exit 0 (version 2).
+  final List<RecipeCheck> checks;
+
+  /// What the repo publishes, for the Release board (version 2).
+  final List<PublishTarget> publish;
+
   bool allows(VaultEnv environment) => environments.contains(environment);
 
   Map<String, Object?> toJson() => {
-    'version': version,
+    'version': schemaVersion,
+    if (checks.isNotEmpty) 'checks': [for (final c in checks) c.toJson()],
     'command': command,
     'environments': [for (final e in environments) e.name],
     'env': env,
+    if (publish.isNotEmpty) 'publish': [for (final p in publish) p.toJson()],
   };
 
   /// Throws a [FormatException] saying what's wrong with the file; its
   /// message starts with [file].
   factory DeployRecipe.fromJson(Map<String, Object?> j, {String file = 'deploy.yml'}) {
-    if (j['version'] != version) {
-      throw FormatException('$file: "version" must be $version, got ${j['version']}');
+    final version = j['version'];
+    if (version is! int || !versions.contains(version)) {
+      throw FormatException('$file: "version" must be 1 or 2, got $version');
+    }
+    if (version == 1) {
+      for (final k in ['checks', 'publish']) {
+        if (j.containsKey(k)) throw FormatException('$file: "$k" needs "version: 2"');
+      }
     }
     final command = j['command'];
     if (command is! String || command.trim().isEmpty) {
@@ -795,8 +850,190 @@ class DeployRecipe {
       if (env.contains(n)) throw FormatException('$file: "$n" is listed twice');
       env.add(n);
     }
-    return DeployRecipe(command: command.trim(), environments: environments, env: env);
+    final rawChecks = j['checks'] ?? const <Object?>[];
+    if (rawChecks is! List) throw FormatException('$file: "checks" must be a list of {name, run}');
+    final checks = <RecipeCheck>[];
+    for (final (i, c) in rawChecks.indexed) {
+      final check = RecipeCheck.fromJson(c, file: file, index: i);
+      if (checks.any((x) => x.name == check.name)) {
+        throw FormatException('$file: check "${check.name}" is listed twice');
+      }
+      checks.add(check);
+    }
+    final rawPublish = j['publish'] ?? const <Object?>[];
+    if (rawPublish is! List) throw FormatException('$file: "publish" must be a list of {kind, …}');
+    final publish = [
+      for (final (i, p) in rawPublish.indexed) PublishTarget.fromJson(p, file: file, index: i),
+    ];
+    for (final p in publish) {
+      if (p.secret case final s? when !env.contains(s) && !envNamePattern.hasMatch(s)) {
+        throw FormatException('$file: publish secret "$s" is not a valid variable name');
+      }
+    }
+    return DeployRecipe(
+      command: command.trim(),
+      environments: environments,
+      env: env,
+      checks: checks,
+      publish: publish,
+      schemaVersion: version,
+    );
   }
+}
+
+/// One step of a recipe's `checks:` (lint, test, build …).
+@immutable
+class RecipeCheck {
+  const RecipeCheck({required this.name, required this.run});
+
+  /// Shown in the app and in the `workpulse/checks` commit status.
+  final String name;
+
+  /// Run with `bash -c` from the repo root.
+  final String run;
+
+  Map<String, Object?> toJson() => {'name': name, 'run': run};
+
+  factory RecipeCheck.fromJson(Object? j, {required String file, required int index}) {
+    final at = '$file: checks[${index + 1}]';
+    if (j is! Map) throw FormatException('$at must have "name" and "run"');
+    for (final k in j.keys) {
+      if (k != 'name' && k != 'run') throw FormatException('$at: unknown key "$k" (use name, run)');
+    }
+    final name = j['name'];
+    final run = j['run'];
+    if (name is! String || name.trim().isEmpty) {
+      throw FormatException('$at: "name" must be a non-empty string');
+    }
+    if (run is! String || run.trim().isEmpty) throw FormatException('$at: "run" must be a non-empty string');
+    return RecipeCheck(name: name.trim(), run: run.trim());
+  }
+
+  @override
+  bool operator ==(Object other) => other is RecipeCheck && other.name == name && other.run == run;
+
+  @override
+  int get hashCode => Object.hash(name, run);
+}
+
+/// Where a repo publishes its versions (a recipe's `publish:`).
+enum PublishKind {
+  githubRelease('github-release', 'GitHub release'),
+  docker('docker', 'Docker image'),
+  npm('npm', 'npm'),
+  pub('pub', 'pub.dev'),
+  pypi('pypi', 'PyPI'),
+  play('play', 'Google Play'),
+  appstore('appstore', 'App Store');
+
+  const PublishKind(this.key, this.label);
+
+  /// The value of `kind:` in the recipe.
+  final String key;
+  final String label;
+
+  static PublishKind? parse(Object? v) => values.where((k) => k.key == v).firstOrNull;
+
+  /// Kinds that need a [PublishTarget.package] (npm, pub, PyPI, Play).
+  bool get needsPackage => this == npm || this == pub || this == pypi || this == play;
+
+  /// Store kinds, shown in the Store column.
+  bool get isStore => this == play || this == appstore;
+}
+
+/// One entry of a recipe's `publish:`.
+@immutable
+class PublishTarget {
+  const PublishTarget({required this.kind, this.image, this.package, this.track, this.bundleId, this.secret});
+
+  final PublishKind kind;
+
+  /// `docker`: `ghcr.io/owner/name`, `docker.io/owner/name` or `owner/name`.
+  final String? image;
+
+  /// `npm` / `pub` / `pypi`: the package name; `play`: the application id.
+  final String? package;
+
+  /// `play`: the track to show (default `production`).
+  final String? track;
+
+  /// `appstore`: the app's bundle id.
+  final String? bundleId;
+
+  /// The name of a deploy secret (bound to a vault entry for prod) holding
+  /// the credential: a Play service account JSON, an App Store Connect key
+  /// (`issuerId:keyId:` then the .p8 PEM), or a registry token.
+  final String? secret;
+
+  /// What the board shows as the target's name.
+  String get label => switch (kind) {
+    PublishKind.githubRelease => 'GitHub release',
+    PublishKind.docker => image ?? 'image',
+    PublishKind.appstore => bundleId ?? 'App Store',
+    _ => package ?? kind.label,
+  };
+
+  static const _keys = {'kind', 'image', 'package', 'track', 'bundleId', 'secret'};
+
+  Map<String, Object?> toJson() => {
+    'kind': kind.key,
+    'image': ?image,
+    'package': ?package,
+    'track': ?track,
+    'bundleId': ?bundleId,
+    'secret': ?secret,
+  };
+
+  factory PublishTarget.fromJson(Object? j, {required String file, required int index}) {
+    final at = '$file: publish[${index + 1}]';
+    if (j is! Map) throw FormatException('$at must have a "kind"');
+    for (final k in j.keys) {
+      if (!_keys.contains(k)) throw FormatException('$at: unknown key "$k" (use ${_keys.join(', ')})');
+    }
+    final kind = PublishKind.parse(j['kind']);
+    if (kind == null) {
+      throw FormatException(
+        '$at: unknown kind "${j['kind']}" (use ${PublishKind.values.map((k) => k.key).join(', ')})',
+      );
+    }
+    String? text(String key) {
+      final v = j[key];
+      if (v == null) return null;
+      if (v is! String || v.trim().isEmpty) throw FormatException('$at: "$key" must be a non-empty string');
+      return v.trim();
+    }
+
+    final t = PublishTarget(
+      kind: kind,
+      image: text('image'),
+      package: text('package'),
+      track: text('track'),
+      bundleId: text('bundleId'),
+      secret: text('secret'),
+    );
+    if (kind == PublishKind.docker && t.image == null) throw FormatException('$at: docker needs "image"');
+    if (kind.needsPackage && t.package == null) throw FormatException('$at: ${kind.key} needs "package"');
+    if (kind == PublishKind.appstore && t.bundleId == null) {
+      throw FormatException('$at: appstore needs "bundleId"');
+    }
+    if (kind.isStore && t.secret == null) {
+      throw FormatException('$at: ${kind.key} needs "secret" (the deploy secret holding its API key)');
+    }
+    return t;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is PublishTarget &&
+      other.kind == kind &&
+      other.image == image &&
+      other.package == package &&
+      other.track == track &&
+      other.bundleId == bundleId &&
+      other.secret == secret;
+
+  @override
+  int get hashCode => Object.hash(kind, image, package, track, bundleId, secret);
 }
 
 /// Which vault entry supplies [envVar] when [projectId] deploys to

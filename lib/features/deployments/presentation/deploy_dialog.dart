@@ -21,6 +21,25 @@ const kNoLocalRecipe = "No .workpulse/deploy.yml in this project's local clone";
 /// Why GitHub-hosted is off for a project whose overflow policy is Never.
 const kHostedNotAllowed = "This project's overflow policy is Never (Settings → Pipelines)";
 
+/// Why Runner host (direct) is off for a public repo.
+const kHostPublicRepo = 'Runner hosts only run private repos';
+
+/// Why Runner host (direct) is off without a reachable host.
+const kNoDirectHost = 'No online runner host with a server profile to connect to';
+
+/// The runner host a direct deploy of [project] runs on: an online host
+/// with a server profile, a pinned one when the project is pinned.
+RunnerHost? directDeployHost(PipelineProject project, List<RunnerHost> hosts, DateTime now) {
+  final ok = [
+    for (final h in hosts)
+      if (h.serverId != null && h.health(now) == HostHealth.online) h,
+  ];
+  if (project.hostMode == HostMode.pinned) {
+    return ok.where((h) => project.pinnedHostIds.contains(h.id)).firstOrNull;
+  }
+  return ok.firstOrNull;
+}
+
 /// Opens the Deploy dialog for [project]. Completes with where the deploy
 /// runs once one was started (null: cancelled). A deploy from this machine
 /// is already showing in a Terminal tab then.
@@ -158,6 +177,25 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
     return _recipe == null ? (_recipeError ?? kNoLocalRecipe) : null;
   }
 
+  RunnerHost? get _directHost {
+    final hosts = ref.read(runnerHostsProvider).value ?? const <RunnerHost>[];
+    return directDeployHost(widget.project, hosts, DateTime.now());
+  }
+
+  bool get _publicRepo =>
+      (ref.read(projectsProvider).value ?? const <Project>[])
+          .where((p) => p.id == _id)
+          .firstOrNull
+          ?.isPublic ??
+      false;
+
+  /// Why Runner host (direct) can't be picked; null when it can.
+  String? get _hostReason {
+    if (_laptopReason case final r?) return r;
+    if (_publicRepo) return kHostPublicRepo;
+    return _directHost == null ? kNoDirectHost : null;
+  }
+
   bool get _hostOnline {
     final hosts = ref.read(runnerHostsProvider).value;
     // Unknown yet: don't move the default.
@@ -168,10 +206,23 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
       _runOnPicked ??
       switch (widget.initialTarget) {
         DeployTarget.laptop when _laptopReason == null => DeployTarget.laptop,
+        DeployTarget.host when _hostReason == null => DeployTarget.host,
         DeployTarget.hosted when _hostedAllowed => DeployTarget.hosted,
-        _ => !_hostOnline && _laptopReason == null ? DeployTarget.laptop : DeployTarget.pool,
+        _ =>
+          defaultTargetWithoutMinutes(
+                minutes: ref.read(actionsMinutesValueProvider),
+                laptopAvailable: _laptopReason == null,
+                hostAvailable: _hostReason == null,
+              ) ??
+              (!_hostOnline && _laptopReason == null ? DeployTarget.laptop : DeployTarget.pool),
       };
   bool get _laptop => _runOn == DeployTarget.laptop;
+
+  /// Runs the recipe without GitHub Actions (this machine or a host).
+  bool get _direct => _runOn == DeployTarget.laptop || _runOn == DeployTarget.host;
+
+  /// The recipe's checks are skipped when GitHub already passed this commit.
+  bool get _checksPassed => _head?.valueOrNull?.ci == CiState.passed;
   bool get _hostedAllowed => widget.project.overflow is! NeverOverflow;
   bool get _needsTypedProd => _env == VaultEnv.prod && _confirmProd;
   String get _id => widget.project.projectId;
@@ -240,7 +291,7 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
       !_looking &&
       _ref.text.trim().isNotEmpty &&
       !_refUnknown &&
-      (!_laptop || (!_planning && _planKeyDone == _plannedKey && (_plan?.valueOrNull?.canStart ?? false))) &&
+      (!_direct || (!_planning && _planKeyDone == _plannedKey && (_plan?.valueOrNull?.canStart ?? false))) &&
       (!_needsTypedProd || _confirm.text.trim() == 'prod');
 
   /// What a check of This machine depends on; a new key checks again.
@@ -274,8 +325,18 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
     });
     final target = _runOn;
     final AppResult<Object?> r;
-    if (target == DeployTarget.laptop) {
-      final run = await ref.read(localDeployerProvider).run(_plan!.valueOrNull!);
+    if (target == DeployTarget.laptop || target == DeployTarget.host) {
+      final host = target == DeployTarget.host ? _directHost : null;
+      if (target == DeployTarget.host && host == null) {
+        setState(() {
+          _busy = false;
+          _error = kNoDirectHost;
+        });
+        return;
+      }
+      final run = await ref
+          .read(localDeployerProvider)
+          .run(_plan!.valueOrNull!, runChecks: !_checksPassed, host: host);
       if (run case Ok(:final value)) unawaited(ref.read(terminalTabsProvider.notifier).openDeploy(value));
       r = run;
     } else {
@@ -318,10 +379,18 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
     // Rebuilds once the recipe and hosts are read; the getters read them.
     ref.watch(deployRecipeProvider(_id));
     ref.watch(runnerHostsProvider);
+    ref.watch(projectsProvider);
+    final minutes = ref.watch(actionsMinutesValueProvider);
     final unlocked = ref.watch(vaultSessionProvider.select((s) => s.unlocked));
     final bindings = ref.watch(deploySecretBindingsProvider(_id)).value ?? const <DeploySecretBinding>[];
     final laptopReason = _laptopReason;
-    if (_laptop && !_looking && !_refUnknown && _ref.text.trim().isNotEmpty) {
+    final hostReason = _hostReason;
+    final minutesNote = switch (minutes) {
+      null => '',
+      final m when m.exhausted => ' · Actions minutes used up',
+      final m => ' · ${m.left} Actions min left',
+    };
+    if (_direct && !_looking && !_refUnknown && _ref.text.trim().isNotEmpty) {
       final key = _planKey(unlocked, bindings);
       if (key != _plannedKey) {
         _plannedKey = key;
@@ -407,8 +476,8 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
               text: widget.project.hostMode == HostMode.hostedOnly
                   ? 'Where RUNS_ON_DEPLOY points (this project uses GitHub-hosted runners only)'
                   : _hostOnline
-                  ? 'A wp-deploy runner on your runner hosts'
-                  : 'No allowed runner host is online: the deploy waits for one',
+                  ? 'A wp-deploy runner on your runner hosts$minutesNote'
+                  : 'No allowed runner host is online: the deploy waits for one$minutesNote',
               icon: Icons.dns_outlined,
               selected: _runOn == DeployTarget.pool,
               onTap: _busy ? null : () => _pickRunOn(DeployTarget.pool),
@@ -416,7 +485,8 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
             _RunOnOption(
               key: const Key('deploy.dialog.runOn.hosted'),
               title: 'GitHub-hosted',
-              text: 'ubuntu-24.04 for this deploy only: RUNS_ON_DEPLOY is switched, then put back',
+              text:
+                  'ubuntu-24.04 for this deploy only: RUNS_ON_DEPLOY is switched, then put back$minutesNote',
               icon: Icons.cloud_outlined,
               selected: _runOn == DeployTarget.hosted,
               disabledReason: _hostedAllowed ? null : kHostedNotAllowed,
@@ -433,9 +503,21 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
               disabledReason: laptopReason,
               onTap: _busy ? null : () => _pickRunOn(DeployTarget.laptop),
             ),
-            if (_laptop)
+            _RunOnOption(
+              key: const Key('deploy.dialog.runOn.host'),
+              title: 'Runner host (direct)',
+              text:
+                  'Runs .workpulse/deploy.yml on ${_directHost?.name ?? 'a runner host'} over SSH, '
+                  'no Actions minutes; recorded on GitHub',
+              icon: Icons.terminal,
+              selected: _runOn == DeployTarget.host,
+              disabledReason: hostReason,
+              onTap: _busy ? null : () => _pickRunOn(DeployTarget.host),
+            ),
+            if (_direct)
               _LaptopCheck(
                 plan: _plan,
+                checksPassed: _checksPassed,
                 checking: _planning || _looking,
                 onBind: _busy ? null : _openBindings,
                 onUnlock: _busy ? null : _openVault,
@@ -489,6 +571,7 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
                               DeployTarget.hosted =>
                                 'Switching to GitHub-hosted, dispatching, switching back…',
                               DeployTarget.laptop => 'Checking out, recording on GitHub, starting…',
+                              DeployTarget.host => 'Packing the commit, connecting to the host…',
                               DeployTarget.pool => 'Dispatching…',
                             },
                             maxLines: 2,
@@ -726,9 +809,18 @@ class _ProdConfirm extends StatelessWidget {
 /// This machine's check: the commit and command, or what blocks it (missing
 /// bindings with a way to bind them, a locked vault, a recipe problem).
 class _LaptopCheck extends StatelessWidget {
-  const _LaptopCheck({required this.plan, required this.checking, this.onBind, this.onUnlock});
+  const _LaptopCheck({
+    required this.plan,
+    required this.checking,
+    this.checksPassed = false,
+    this.onBind,
+    this.onUnlock,
+  });
 
   final AppResult<LocalDeployPlan>? plan;
+
+  /// GitHub already passed the commit: the recipe's checks are skipped.
+  final bool checksPassed;
   final bool checking;
   final VoidCallback? onBind;
   final VoidCallback? onUnlock;
@@ -761,6 +853,18 @@ class _LaptopCheck extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 12),
         ),
+        if (p.recipe.checks.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            checksPassed
+                ? 'Checks skipped: GitHub CI already passed this commit'
+                : 'Runs first, deploys only if all pass: ${p.recipe.checks.map((c) => c.name).join(', ')}',
+            key: const Key('deploy.dialog.laptop.checks'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: muted,
+          ),
+        ],
         if (p.missingBindings case final missing when missing.isNotEmpty) ...[
           const SizedBox(height: 6),
           Text(

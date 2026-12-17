@@ -11,6 +11,7 @@ String sourceLabel(DeploySource s) => switch (s) {
   DeploySource.runner => 'WorkPulse runner',
   DeploySource.hosted => 'GitHub-hosted',
   DeploySource.local => 'This machine',
+  DeploySource.host => 'Runner host (direct)',
 };
 
 /// An environment name as a chip; production stands out in red.
