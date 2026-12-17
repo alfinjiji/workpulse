@@ -31,21 +31,67 @@ flutter test
 ## Android (in progress)
 
 A phone app is being built from the same code ([plan](docs/plans/android-companion.md), #16).
-So far the debug APK builds and leaves out everything that needs this machine
-(Docker, local shells, agents, deploys, runner hosts). Phone layouts, sign-in to
-Google and a signed release APK are still to come.
+So far it leaves out everything that needs this machine (Docker, local shells,
+agents, deploys, runner hosts). Phone layouts, sign-in to Google and
+notifications are still to come.
+
+### Install the preview APK
+
+Each release also has `workpulse_<version>.apk` (one APK for arm64, armv7 and
+x86_64; Android 10 or newer) and its line in `SHA256SUMS`. It is a **preview**:
+it uses the desktop layout, and has no Google sign-in (so no vault or notes)
+and no notifications yet.
+
+```bash
+gh release download v1.0.0 -R alfinjiji/workpulse -p '*.apk' -p SHA256SUMS --clobber
+sha256sum --check --ignore-missing SHA256SUMS
+adb install -r workpulse_1.0.0.apk
+```
+
+Or copy the APK to the phone and open it (allow *Install unknown apps* for the
+app you open it with). Installing a newer APK over it keeps your data. An APK
+signed with a different key (for example a debug build) cannot update it:
+uninstall first.
+
+### Build
 
 ```
 flutter build apk --debug --target-platform android-arm64
 ```
 
 Needs the Android SDK with its licences accepted; Gradle fetches the NDK and CMake on the first build.
+`flutter build apk --release` signs with the release key when `android/key.properties`
+(git-ignored: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`) or the
+`WORKPULSE_KEYSTORE_*` variables are set, and with the debug key otherwise.
+
+### Release signing
+
+The Release workflow signs the APK with the key in these Actions secrets. Without
+`WORKPULSE_ANDROID_KEYSTORE_BASE64` it skips the APK and releases the `.deb` alone.
+Create the key once and **keep an offline backup**: losing it means every
+phone has to uninstall and reinstall.
+
+```bash
+keytool -genkeypair -v -keystore workpulse-release.jks -alias workpulse \
+  -keyalg RSA -keysize 4096 -validity 10000 -dname 'CN=WorkPulse'
+```
+
+| Secret | Value |
+|---|---|
+| `WORKPULSE_ANDROID_KEYSTORE_BASE64` | `base64 -w0 workpulse-release.jks` |
+| `WORKPULSE_ANDROID_KEYSTORE_PASSWORD` | the keystore password |
+| `WORKPULSE_ANDROID_KEY_ALIAS` | `workpulse` |
+| `WORKPULSE_ANDROID_KEY_PASSWORD` | the key password (the same as the keystore password unless you set one) |
+
+The Android Google sign-in (#16 phase 3) will need this key's SHA-1:
+`keytool -list -v -keystore workpulse-release.jks -alias workpulse`.
 
 ## Install on Ubuntu
 
 WorkPulse is a `.deb` package installed with apt (x86_64, Ubuntu 22.04 or
 newer). Each [release](https://github.com/alfinjiji/workpulse/releases) has
-`workpulse_<version>_amd64.deb` and a `SHA256SUMS` file. Replace `1.0.0` below
+`workpulse_<version>_amd64.deb` and a `SHA256SUMS` file (and the Android
+preview APK, see [Android](#install-the-preview-apk)). Replace `1.0.0` below
 with the version you install.
 
 The repository is private, so downloads need your GitHub login: the GitHub CLI
