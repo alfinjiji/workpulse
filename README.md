@@ -191,6 +191,27 @@ while the vault is unlocked (Settings → Accounts & projects shows where it
 stands). Local folders, pinned runner hosts and secrets stay on each machine.
 Update every machine to get this: an older version neither sends nor receives.
 
+## System page
+
+The System page (sidebar → Resources → Details, or the CPU · battery · power
+pill in the title bar) shows this machine: CPU per core and per process or
+Docker project, memory, every mounted disk, battery health and the power draw,
+with about 30 minutes of history kept in memory.
+
+- **Power** comes from the battery while it is discharging, or from the CPU's
+  RAPL counter otherwise; the page always says which. Linux makes RAPL
+  root-only, so on a desktop it can be opened up from the Power tab (it
+  explains the trade-off and asks for your password).
+- **Cleanup** lists what can go, grouped as Safe (caches, Trash, unused Docker
+  data), Review (build folders of idle workspace repos) and Password (apt
+  cache, journal, old snaps, unused packages). Caches are deleted for good;
+  files picked in the large-file finder go to the Trash. Safe items can be
+  cleaned automatically once a week (Settings → System).
+- System items run through `/usr/lib/workpulse/wp-system-helper` with
+  `pkexec`; both come with the `.deb`. Without them those rows are hidden.
+
+Design and safety rules: `docs/plans/system-resources.md`.
+
 ## Updates
 
 - **Versions** are git tags `vX.Y.Z`. A tag with `-rc.N` is a release

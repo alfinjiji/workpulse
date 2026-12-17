@@ -23,6 +23,11 @@ for size in 48 128 256 512; do
   install -Dm644 "$icons/$id-$size.png" "$pkg/usr/share/icons/hicolor/${size}x${size}/apps/$id.png"
 done
 install -Dm644 "$icons/$id.svg" "$pkg/usr/share/icons/hicolor/scalable/apps/$id.svg"
+# The root helper for system cleanup and the CPU power opt-in, and the
+# polkit action that names it in the password prompt.
+install -Dm755 "$root/packaging/wp-system-helper" "$pkg/usr/lib/workpulse/wp-system-helper"
+install -Dm644 "$root/packaging/dev.workpulse.system-helper.policy" \
+  "$pkg/usr/share/polkit-1/actions/dev.workpulse.system-helper.policy"
 
 # Debian versions sort "~" below the release, so 1.0.0-rc.1 → 1.0.0~rc.1.
 cat > "$pkg/DEBIAN/control" <<CTL

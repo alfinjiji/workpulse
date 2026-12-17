@@ -30,12 +30,14 @@ import 'deploy_secrets_section.dart';
 import 'project_pipeline_dialog.dart';
 import 'queue_policy_section.dart';
 import 'runner_hosts_section.dart';
+import 'system_settings_section.dart';
 
 enum SettingsTab {
   accounts('Accounts & projects'),
   servers('Servers'),
   vault('Vault'),
   docker('Docker & startup'),
+  system('System'),
   pipelines('Pipelines'),
   agents('Agents'),
   notifications('Notifications'),
@@ -69,6 +71,7 @@ class SettingsPage extends ConsumerWidget {
     final tabs = SettingsTab.values.where(
       (t) => switch (t) {
         SettingsTab.docker => caps.hasDocker,
+        SettingsTab.system => caps.hasSystemMonitor,
         SettingsTab.pipelines => pipelines,
         SettingsTab.agents => agents,
         _ => true,
@@ -151,6 +154,7 @@ class SettingsPage extends ConsumerWidget {
                         SettingsTab.servers => const _Servers(),
                         SettingsTab.vault => const _Vault(),
                         SettingsTab.docker => const _Docker(),
+                        SettingsTab.system => const SystemSettingsSection(),
                         SettingsTab.pipelines => const _Pipelines(),
                         SettingsTab.agents => const AgentsSettings(),
                         SettingsTab.notifications => const _Notifications(),
@@ -642,16 +646,6 @@ class _Docker extends ConsumerWidget {
             onChanged: (v) => controller.update((s) => s.copyWith(startTimeoutSeconds: v)),
           ),
         ),
-        SettingsRow(
-          title: 'Warn when disk is low',
-          subtitle: 'Notify when free space drops below this',
-          trailing: SettingsSelect<int>(
-            label: 'Disk warning',
-            value: settings.diskWarnPercent,
-            options: const {10: '10%', 15: '15%', 25: '25%'},
-            onChanged: (v) => controller.update((s) => s.copyWith(diskWarnPercent: v)),
-          ),
-        ),
       ],
     );
   }
@@ -743,6 +737,7 @@ String notificationCategoryLabel(NotificationCategory c) => switch (c) {
   NotificationCategory.syncVault => 'Sync and vault issues',
   NotificationCategory.updates => 'WorkPulse updates',
   NotificationCategory.pipelines => 'Pipelines',
+  NotificationCategory.system => 'Disk, battery and cleanup',
 };
 
 class _Notifications extends ConsumerWidget {
@@ -757,6 +752,7 @@ class _Notifications extends ConsumerWidget {
     NotificationCategory.pipelines:
         'A run fails on the default branch, a deploy finishes, a runner host is offline for 5 min, '
         'a job waits too long',
+    NotificationCategory.system: 'A disk is nearly full, the battery is low, auto-clean freed space',
   };
 
   @override

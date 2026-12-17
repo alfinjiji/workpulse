@@ -14,6 +14,7 @@ import '../models/project.dart';
 import '../models/release.dart';
 import '../models/servers.dart';
 import '../models/system.dart';
+import '../system/power.dart';
 import '../models/vault.dart';
 import '../sync/board_sync.dart';
 import '../sync/outbox.dart';
@@ -1007,12 +1008,31 @@ class FakeSshConnector implements SshConnector {
 }
 
 class FakeSystemMonitor implements SystemMonitor {
+  /// [battery] false: a desktop without a battery (power from RAPL).
+  FakeSystemMonitor({this.battery = true});
+  final bool battery;
+
   @override
   Stream<ResourceSnapshot> watch(Duration every) async* {
     const gb = 1024 * 1024 * 1024;
     var tick = 0;
     while (true) {
       final wobble = (tick % 5) * 40 * 1024 * 1024;
+      final cpu = 0.18 + (tick % 7) * 0.02;
+      final cell = BatteryCell(
+        name: 'BAT0',
+        percent: 78,
+        status: BatteryStatus.discharging,
+        energyNowWh: 40.6,
+        energyFullWh: 52.1,
+        energyDesignWh: 57.0,
+        powerW: 14.2 + (tick % 3) * 0.4,
+        cycles: 312,
+        model: '5B10W13930',
+        manufacturer: 'SMP',
+        technology: 'Li-ion',
+      );
+      final bat = battery ? BatteryInfo([cell]) : null;
       yield ResourceSnapshot(
         memTotal: 16 * gb,
         memUsed: (9.8 * gb).round() + wobble,
@@ -1021,6 +1041,9 @@ class FakeSystemMonitor implements SystemMonitor {
         diskUsed: 182 * gb,
         diskDocker: 39 * gb,
         at: DateTime.now(),
+        cpu: CpuLoad(total: cpu, user: cpu * 0.7, system: cpu * 0.25, iowait: cpu * 0.05),
+        battery: bat,
+        power: pickPower(battery: bat, raplW: 6.8 + (tick % 4) * 0.3, raplExists: true),
       );
       tick++;
       if (every == Duration.zero) return;

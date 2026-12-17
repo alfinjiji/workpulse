@@ -11,6 +11,7 @@ class Capabilities {
     required this.hasLocalAgents,
     required this.hasLocalDeploy,
     required this.hasWindowControls,
+    this.hasSystemMonitor = false,
   });
 
   factory Capabilities.current() => Platform.isLinux || Platform.isMacOS ? linux : android;
@@ -21,6 +22,7 @@ class Capabilities {
     hasLocalAgents: true,
     hasLocalDeploy: true,
     hasWindowControls: true,
+    hasSystemMonitor: true,
   );
   static const android = Capabilities(
     hasDocker: false,
@@ -44,4 +46,8 @@ class Capabilities {
 
   /// A window of our own to minimise, maximise, close and drag.
   final bool hasWindowControls;
+
+  /// The System page: this machine's CPU, battery, power, disks and cleanup
+  /// (from `/proc` and `/sys`), the sidebar meter and the title-bar glance.
+  final bool hasSystemMonitor;
 }

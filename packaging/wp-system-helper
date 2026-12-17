@@ -1,0 +1,105 @@
+#!/bin/sh
+# WorkPulse system helper: the only thing the app runs as root (through
+# pkexec, see dev.workpulse.system-helper.policy). It takes subcommand names
+# only, several separated by "--"; it never takes paths or shell from the app.
+#
+#   wp-system-helper supported                  (no root needed)
+#   wp-system-helper apt-clean -- journal-vacuum 200 -- snap-prune -- autoremove
+#   wp-system-helper rapl-readable on|off
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH LC_ALL=C
+
+has() { command -v "$1" >/dev/null 2>&1; }
+die() { echo "wp-system-helper: $*" >&2; exit 2; }
+
+RAPL_RULE=/etc/tmpfiles.d/workpulse-rapl.conf
+
+supported() {
+  out=""
+  has apt-get && out="$out apt-clean autoremove"
+  has journalctl && out="$out journal-vacuum"
+  has snap && out="$out snap-prune"
+  [ -d /sys/class/powercap/intel-rapl:0 ] && out="$out rapl-readable"
+  echo $out
+}
+
+need_root() { [ "$(id -u)" = 0 ] || die "must run as root (pkexec)"; }
+
+run_one() {
+  cmd="$1"; shift
+  case "$cmd" in
+    apt-clean)
+      [ $# -eq 0 ] || die "apt-clean takes no arguments"
+      need_root; apt-get clean ;;
+    autoremove)
+      [ $# -eq 0 ] || die "autoremove takes no arguments"
+      need_root; DEBIAN_FRONTEND=noninteractive apt-get autoremove --purge -y ;;
+    journal-vacuum)
+      [ $# -eq 1 ] || die "journal-vacuum takes a size in MB"
+      case "$1" in ''|*[!0-9]*) die "size must be a number of MB" ;; esac
+      [ "$1" -ge 50 ] || die "size must be at least 50 MB"
+      need_root; journalctl --vacuum-size="${1}M" ;;
+    snap-prune)
+      [ $# -eq 0 ] || die "snap-prune takes no arguments"
+      need_root
+      snap list --all | awk '/disabled/ {print $1, $3}' | while read -r name rev; do
+        case "$name$rev" in *[!A-Za-z0-9._-]*) continue ;; esac
+        snap remove "$name" --revision="$rev" || true
+      done ;;
+    rapl-readable)
+      [ $# -eq 1 ] || die "rapl-readable takes on or off"
+      need_root
+      case "$1" in
+        on)
+          echo 'z /sys/class/powercap/intel-rapl:*/energy_uj 0444 root root -' > "$RAPL_RULE"
+          echo 'z /sys/class/powercap/intel-rapl:*/intel-rapl:*/energy_uj 0444 root root -' >> "$RAPL_RULE"
+          systemd-tmpfiles --create "$RAPL_RULE" 2>/dev/null || chmod 0444 /sys/class/powercap/intel-rapl:*/energy_uj ;;
+        off)
+          rm -f "$RAPL_RULE"
+          chmod 0400 /sys/class/powercap/intel-rapl:*/energy_uj /sys/class/powercap/intel-rapl:*/intel-rapl:*/energy_uj 2>/dev/null || true ;;
+        *) die "rapl-readable takes on or off" ;;
+      esac ;;
+    *) die "unknown subcommand: $cmd" ;;
+  esac
+}
+
+[ $# -ge 1 ] || die "no subcommand"
+if [ "$1" = supported ]; then
+  [ $# -eq 1 ] || die "supported takes no arguments"
+  supported; exit 0
+fi
+
+# Split "a -- b x -- c" into one step per line, check every step, then run.
+steps=""
+step=""
+for arg in "$@"; do
+  if [ "$arg" = -- ]; then
+    [ -n "$step" ] && steps="$steps$step
+"
+    step=""
+  else
+    case "$arg" in *[!A-Za-z0-9-]*) die "bad argument: $arg" ;; esac
+    step="${step:+$step }$arg"
+  fi
+done
+[ -n "$step" ] && steps="$steps$step
+"
+[ -n "$steps" ] || die "no subcommand"
+
+for name in $(printf '%s' "$steps" | cut -d' ' -f1); do
+  case "$name" in
+    apt-clean|autoremove|journal-vacuum|snap-prune|rapl-readable) ;;
+    *) die "unknown subcommand: $name" ;;
+  esac
+done
+
+status=0
+printf '%s' "$steps" | {
+  while IFS= read -r line; do
+    # Word splitting is wanted here: a step is "name [arg]", checked above.
+    # shellcheck disable=SC2086
+    run_one $line || status=$?
+  done
+  exit $status
+}

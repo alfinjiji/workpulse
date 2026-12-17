@@ -4,6 +4,7 @@ import '../agents/workflow_engine.dart';
 import '../crypto/crypto_box.dart';
 import '../failures.dart';
 import '../models/agents.dart';
+import '../models/cleanup.dart';
 import '../models/docker.dart';
 import '../models/github.dart';
 import '../models/local.dart';
@@ -280,6 +281,64 @@ abstract interface class SshConnector {
 
 abstract interface class SystemMonitor {
   Stream<ResourceSnapshot> watch(Duration every);
+}
+
+/// Per-core load, frequency, temperature, processes and mounted disks.
+/// Costlier than [SystemMonitor]: only watched while the System page is open.
+abstract interface class SystemDetailsSource {
+  Stream<SystemDetails> watch(Duration every);
+}
+
+/// Folder sizes under a root. Cancelling the subscription stops the scan.
+abstract interface class DiskScanner {
+  Stream<DiskScanProgress> scan(String root);
+}
+
+/// Frees disk space. [estimate] and [clean] share one code path, so what the
+/// preview shows is what gets removed.
+abstract interface class DiskCleaner {
+  /// What each category of [cleanupCatalog] would free now. Categories this
+  /// machine has nothing for are left out.
+  Future<List<CleanupEstimate>> estimate({required CleanupOptions options});
+
+  /// Cleans [selected] (estimates from [estimate]), reporting each category.
+  Future<CleanupResult> clean(
+    List<CleanupEstimate> selected, {
+    required CleanupOptions options,
+    void Function(CleanupProgress progress)? onProgress,
+  });
+
+  /// Files of at least [minBytes] under [root] not opened for [olderThan].
+  Future<List<LargeFile>> findLargeFiles({
+    required String root,
+    required int minBytes,
+    required Duration olderThan,
+  });
+
+  /// Moves [paths] to the Trash; the bytes moved.
+  Future<AppResult<int>> trash(List<String> paths);
+}
+
+/// Settings a cleanup run needs.
+class CleanupOptions {
+  const CleanupOptions({this.workspaceRoots = const [], this.staleBuildDays = 30, this.journalCapMb = 200});
+  final List<String> workspaceRoots;
+  final int staleBuildDays;
+  final int journalCapMb;
+}
+
+/// The root helper shipped with the `.deb` (`/usr/lib/workpulse/wp-system-helper`),
+/// run through `pkexec`. It only knows a fixed list of subcommands.
+abstract interface class PrivilegedHelper {
+  /// The subcommands this machine supports (no password needed); empty when
+  /// the helper isn't installed.
+  Future<Set<String>> supported();
+
+  /// Runs [steps] (subcommand + arguments each) after one password prompt.
+  Future<AppResult<String>> run(List<List<String>> steps);
+
+  /// Whether the CPU power counter can be read without root.
+  Future<bool> raplReadable();
 }
 
 /// Notifications: desktop (libnotify) plus the in-app bell.

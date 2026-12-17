@@ -9,7 +9,7 @@ final _log = Logger('notifications');
 /// - PR polls (checks, reviews) and board poll diffs,
 /// - board changes that ran out of retries, and notes sync errors,
 /// - Docker's event stream (crashes, kills, OOM, restart loops),
-/// - the resource meter (low disk),
+/// - the resource meter (low disk on any mounted disk, low battery),
 /// - a newer WorkPulse release (once per version).
 ///
 /// Streams that the app already watches (PRs, resources, notes sync) come
@@ -19,6 +19,8 @@ class NotificationSources {
     required this.center,
     required this.me,
     required this.diskWarnPercent,
+    this.batteryAlertPercent = _noBatteryAlert,
+    this.ignoredMounts = _noMounts,
     Stream<BoardChange>? boardChanges,
     Stream<OutboxOp>? syncFailures,
     Stream<DockerEvent>? dockerEvents,
@@ -39,12 +41,18 @@ class NotificationSources {
   /// The signed-in GitHub login, if known.
   final String? Function() me;
   final int Function() diskWarnPercent;
+  final int Function() batteryAlertPercent;
+  final List<String> Function() ignoredMounts;
   final DateTime Function() _clock;
+
+  static int _noBatteryAlert() => 0;
+  static List<String> _noMounts() => const [];
 
   final _subs = <StreamSubscription<Object?>>[];
   final _pulls = PullNotifier();
   final _containers = ContainerAlerts();
   final _disk = LowDiskAlarm();
+  final _battery = LowBatteryAlarm();
   bool _notesFailing = false;
 
   /// Every PR poll.
@@ -96,12 +104,36 @@ class NotificationSources {
   String? _notifiedRelease;
 
   void onResources(ResourceSnapshot s) {
+    final b = s.battery;
+    if (b != null) {
+      final n = _battery.check(
+        percent: b.percent,
+        discharging: b.discharging,
+        threshold: batteryAlertPercent(),
+        now: _clock(),
+        timeLeft: b.timeLeft,
+      );
+      if (n != null) _postAll([n]);
+    }
     if (s.diskTotal == 0) return;
+    _checkDisk(s.diskMount, s.diskFreeFraction * 100, s.diskTotal - s.diskUsed);
+  }
+
+  /// Every mounted disk, read every few minutes.
+  void onMounts(List<MountUsage> mounts) {
+    for (final m in mounts) {
+      if (m.total <= 0) continue;
+      _checkDisk(m.mount, m.freeFraction * 100, m.free);
+    }
+  }
+
+  void _checkDisk(String mount, double freePercent, int freeBytes) {
+    if (ignoredMounts().contains(mount)) return;
     final n = _disk.check(
-      mount: s.diskMount,
-      freePercent: s.diskFreeFraction * 100,
+      mount: mount,
+      freePercent: freePercent,
       warnPercent: diskWarnPercent(),
-      freeBytes: s.diskTotal - s.diskUsed,
+      freeBytes: freeBytes,
       now: _clock(),
     );
     if (n != null) _postAll([n]);

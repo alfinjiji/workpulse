@@ -47,6 +47,9 @@ import '../features/settings/data/config_sync_scheduler.dart';
 import '../features/settings/data/drift_config_sync.dart';
 import '../features/servers/data/ssh_key_scanner.dart';
 import '../features/terminal/data/pty_session.dart';
+import '../features/usage/data/auto_clean_scheduler.dart';
+import '../features/usage/data/disk_tools.dart';
+import '../features/usage/data/system_details.dart';
 import '../features/usage/data/system_monitor.dart';
 import '../features/vault/data/google_auth.dart';
 import '../features/vault/data/sheets_vault_repo.dart';
@@ -554,6 +557,136 @@ final systemMonitorProvider = Provider<SystemMonitor>((ref) {
   );
 });
 
+DockerEngineClient? _localDocker(Ref ref) {
+  final engine = ref.watch(dockerEngineProvider);
+  return engine is DockerEngineClient && ref.watch(capabilitiesProvider).hasDocker ? engine : null;
+}
+
+/// The home folder ('/home/dev' in demo mode).
+final homeDirProvider = Provider<String>(
+  (ref) => ref.watch(githubDemoProvider) ? '/home/dev' : Platform.environment['HOME'] ?? '/',
+);
+
+/// Per-core load, processes, temperature and mounts; costlier than the
+/// snapshot, so only read while [systemDetailsProvider] is watched.
+final systemDetailsSourceProvider = Provider<SystemDetailsSource>((ref) {
+  if (ref.watch(githubDemoProvider)) return FakeSystemDetailsSource();
+  return ProcDetailsSource(dockerProjects: _localDocker(ref)?.runningProjects);
+});
+
+final systemDetailsProvider = StreamProvider.autoDispose<SystemDetails>(
+  (ref) => ref.watch(systemDetailsSourceProvider).watch(ref.watch(resourceIntervalProvider)),
+);
+
+/// The root helper (`pkexec` + `/usr/lib/workpulse/wp-system-helper`).
+final privilegedHelperProvider = Provider<PrivilegedHelper>(
+  (ref) => ref.watch(githubDemoProvider) ? FakePrivilegedHelper() : PkexecHelper(),
+);
+
+final diskScannerProvider = Provider<DiskScanner>(
+  (ref) => ref.watch(githubDemoProvider) ? FakeDiskScanner() : DuDiskScanner(),
+);
+
+final diskCleanerProvider = Provider<DiskCleaner>((ref) {
+  if (ref.watch(githubDemoProvider)) return FakeDiskCleaner();
+  final docker = _localDocker(ref);
+  final data = Platform.environment['XDG_DATA_HOME'] ?? p.join(ref.watch(homeDirProvider), '.local', 'share');
+  return FsDiskCleaner(
+    home: ref.watch(homeDirProvider),
+    protectedExtra: [p.join(data, 'workpulse'), p.join(data, 'dev.workpulse.workpulse')],
+    dockerReclaimable: docker == null ? null : () async => (await docker.systemDf()).safeReclaimable,
+    dockerPrune: docker?.pruneSafe,
+    helper: ref.watch(privilegedHelperProvider),
+    runningApps: runningProcessNames,
+    mountsText: () => File('/proc/self/mounts').readAsString(),
+    uid: currentUid,
+  );
+});
+
+final cleanupOptionsProvider = Provider<CleanupOptions>((ref) {
+  final s = ref.watch(appSettingsProvider);
+  return CleanupOptions(
+    workspaceRoots: s.workspaceRoots,
+    staleBuildDays: s.system.staleBuildDays,
+    journalCapMb: s.system.journalCapMb,
+  );
+});
+
+/// Weekly safe cleanup (Settings › System); started by the shell.
+final autoCleanProvider = Provider<void>((ref) {
+  if (ref.watch(githubDemoProvider) || !ref.watch(capabilitiesProvider).hasSystemMonitor) return;
+  const key = 'system.autoCleanLastRun';
+  final store = ref.watch(settingsStoreProvider);
+  final center = ref.watch(notificationCenterProvider);
+  final scheduler = AutoCleanScheduler(
+    cleaner: ref.watch(diskCleanerProvider),
+    enabled: () => ref.read(appSettingsProvider).system.autoClean,
+    weekday: () => ref.read(appSettingsProvider).system.autoCleanWeekday,
+    hour: () => ref.read(appSettingsProvider).system.autoCleanHour,
+    options: () => ref.read(cleanupOptionsProvider),
+    readLastRun: () async => DateTime.tryParse('${await store.read(key) ?? ''}'),
+    writeLastRun: (at) => store.write(key, at.toIso8601String()),
+    post: center.post,
+    lowBattery: () {
+      final b = ref.read(resourcesProvider).value?.battery;
+      return b != null &&
+          b.discharging &&
+          b.percent < ref.read(appSettingsProvider).system.batteryAlertPercent;
+    },
+  )..start();
+  ref.onDispose(scheduler.dispose);
+});
+
+/// The last 30 minutes of snapshots (for sparklines and charts) and the
+/// energy used since the app started.
+class ResourceHistory {
+  const ResourceHistory({this.samples = const [], this.systemWh = 0, this.cpuWh = 0, this.since});
+  final List<ResourceSnapshot> samples;
+
+  /// Whole-machine energy, counted while on battery.
+  final double systemWh;
+
+  /// CPU package energy (RAPL).
+  final double cpuWh;
+  final DateTime? since;
+}
+
+class ResourceHistoryController extends Notifier<ResourceHistory> {
+  static const window = Duration(minutes: 30);
+  late MetricHistory<ResourceSnapshot> _history;
+  final _system = EnergyMeter();
+  final _cpu = EnergyMeter();
+  DateTime? _since;
+
+  @override
+  ResourceHistory build() {
+    final every = ref.watch(resourceIntervalProvider);
+    _history = every == Duration.zero ? MetricHistory(capacity: 360) : MetricHistory.window(window, every);
+    ref.listen(resourcesProvider, (_, next) {
+      if (next case AsyncData(:final value)) add(value);
+    }, fireImmediately: true);
+    return const ResourceHistory();
+  }
+
+  void add(ResourceSnapshot s) {
+    _history.add(s);
+    _since ??= s.at;
+    final power = s.power;
+    _system.add(power?.source == PowerSource.battery ? power?.watts : null, s.at);
+    _cpu.add(power?.cpuWatts, s.at);
+    state = ResourceHistory(
+      samples: _history.values,
+      systemWh: _system.wattHours,
+      cpuWh: _cpu.wattHours,
+      since: _since,
+    );
+  }
+}
+
+final resourceHistoryProvider = NotifierProvider<ResourceHistoryController, ResourceHistory>(
+  ResourceHistoryController.new,
+);
+
 /// Desktop pop-ups; null in demo mode and on Android (the bell only, until
 /// Android notifications arrive with #16 phase 5).
 final desktopNotifierProvider = Provider<DesktopNotifier?>(
@@ -580,6 +713,8 @@ final notificationSourcesProvider = Provider<void>((ref) {
     center: ref.watch(notificationCenterProvider),
     me: () => ref.read(accountProvider).value?.login,
     diskWarnPercent: () => ref.read(appSettingsProvider).diskWarnPercent,
+    batteryAlertPercent: () => ref.read(appSettingsProvider).system.batteryAlertPercent,
+    ignoredMounts: () => ref.read(appSettingsProvider).system.ignoredMounts,
     boardChanges: board.changes(),
     syncFailures: board.syncFailures(),
     dockerEvents: ref.watch(capabilitiesProvider).hasDocker ? ref.watch(dockerEngineProvider).events() : null,
@@ -588,11 +723,17 @@ final notificationSourcesProvider = Provider<void>((ref) {
   ref.listen(pullsProvider, (_, next) {
     if (next case AsyncData(:final value)) sources.onPulls(value);
   });
-  // The resource meter reads this machine's /proc and Docker.
-  if (ref.watch(capabilitiesProvider).hasDocker) {
+  // The resource meter reads this machine's /proc, /sys and Docker; every
+  // mounted disk is checked every five minutes.
+  if (ref.watch(capabilitiesProvider).hasSystemMonitor) {
     ref.listen(resourcesProvider, (_, next) {
       if (next case AsyncData(:final value)) sources.onResources(value);
     });
+    final mounts = ProcDetailsSource();
+    Future<void> checkMounts() async => sources.onMounts(await mounts.mounts());
+    unawaited(checkMounts());
+    final timer = Timer.periodic(const Duration(minutes: 5), (_) => unawaited(checkMounts()));
+    ref.onDispose(timer.cancel);
   }
   ref.listen(notesSyncStatusProvider, (_, next) {
     if (next case AsyncData(:final value)) sources.onNotes(value);
@@ -975,6 +1116,7 @@ final resourceGovernorProvider = Provider<ResourceGovernor>((ref) {
     concurrency: () => ref.read(appSettingsProvider).agentConcurrency,
     pauseLowRam: () => ref.read(appSettingsProvider).agentPauseLowRam,
     pauseOnBattery: () => ref.read(appSettingsProvider).agentPauseOnBattery,
+    pauseHighCpu: () => ref.read(appSettingsProvider).system.pauseAgentsHighCpu,
     resources: ref.watch(githubDemoProvider)
         ? null
         : ref.watch(systemMonitorProvider).watch(const Duration(seconds: 15)),

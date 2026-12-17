@@ -12,6 +12,7 @@ import '../router/routes.dart';
 import '../theme/app_theme.dart';
 import '../widgets/status_dot.dart';
 import 'sync_now_button.dart';
+import 'system_glance.dart';
 import 'window_controls.dart';
 
 /// The app's own title bar: drag area, running-project pill, bell and
@@ -66,6 +67,7 @@ class TitleBar extends ConsumerWidget {
           const SizedBox(width: 6),
           const ProjectSwitcher(),
           if (caps.hasDocker) ...[const SizedBox(width: 6), const RunningProjectPill()],
+          if (caps.hasSystemMonitor) ...[const SizedBox(width: 6), const SystemGlance()],
           const SizedBox(width: 6),
           Tooltip(
             message: unread == 1 ? '1 unread notification' : '$unread unread notifications',
