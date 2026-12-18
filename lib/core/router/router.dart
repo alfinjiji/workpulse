@@ -34,6 +34,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.listen(accountProvider, (_, _) => authChanged.value++);
   // …and when the pipelines preview is turned off on a pipelines screen.
   ref.listen(pipelinesEnabledProvider, (_, _) => authChanged.value++);
+  ref.listen(phoneDeploymentsProvider, (_, _) => authChanged.value++);
   // …and when Agents (beta) is turned off on an agents screen.
   ref.listen(agentsEnabledProvider, (_, _) => authChanged.value++);
 
@@ -54,7 +55,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (route != null && route.needsSystem && !ref.read(capabilitiesProvider).hasSystemMonitor) {
         return AppRoute.board.path;
       }
-      if (route != null && route.needsPipelines && !ref.read(pipelinesEnabledProvider)) {
+      if (route != null &&
+          route.needsPipelines &&
+          !ref.read(pipelinesEnabledProvider) &&
+          !(route == AppRoute.deployments && ref.read(phoneDeploymentsProvider))) {
         return AppRoute.board.path;
       }
       if (route != null && route.needsAgents && !ref.read(agentsEnabledProvider)) {

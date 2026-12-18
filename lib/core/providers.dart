@@ -1328,7 +1328,11 @@ final localModelAvailableProvider = FutureProvider<bool>((ref) => ref.watch(loca
 
 /// The phone's Deployments screen (runs of synced pipeline projects): on a
 /// device without local deploys, once any pipeline project has synced.
-final phoneDeploymentsProvider = Provider<bool>((ref) => false);
+final phoneDeploymentsProvider = Provider<bool>(
+  (ref) =>
+      !ref.watch(capabilitiesProvider).hasLocalDeploy &&
+      (ref.watch(pipelineProjectsProvider).value ?? const <PipelineProject>[]).any((p) => p.enabled),
+);
 
 /// The phone's Chats screen (desktop agents through the relay).
 final phoneChatsProvider = Provider<bool>((ref) => false);
