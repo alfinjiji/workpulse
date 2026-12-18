@@ -1335,7 +1335,7 @@ final phoneDeploymentsProvider = Provider<bool>(
 );
 
 /// The phone's Chats screen (desktop agents through the relay).
-final phoneChatsProvider = Provider<bool>((ref) => false);
+final phoneChatsProvider = Provider<bool>((ref) => !ref.watch(capabilitiesProvider).hasLocalAgents);
 
 /// Fingerprint, face or screen lock; null where the device has none to offer
 /// (desktop), so callers skip the check there.

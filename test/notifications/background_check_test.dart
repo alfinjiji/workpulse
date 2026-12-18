@@ -2,8 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:workpulse/core/app_settings.dart';
 import 'package:workpulse/core/background/background_check.dart';
+import 'package:workpulse/core/platform/capabilities.dart';
 import 'package:workpulse/core/providers.dart';
 import 'package:workpulse/core/settings_store.dart';
+import 'package:workpulse/features/agents/relay_providers.dart';
 import 'package:workpulse/features/notifications/data/notification_sources.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
@@ -11,9 +13,13 @@ void main() {
   late MemorySettingsStore store;
   late FakeNotificationCenter center;
 
-  ProviderContainer container({bool signedIn = true}) {
+  ProviderContainer container({bool signedIn = true, RelayDrive? relay}) {
     final c = ProviderContainer(
       overrides: [
+        if (relay != null) ...[
+          capabilitiesProvider.overrideWithValue(Capabilities.android),
+          relayDriveProvider.overrideWithValue(relay),
+        ],
         githubDemoProvider.overrideWithValue(true),
         demoLatencyProvider.overrideWithValue(Duration.zero),
         settingsStoreProvider.overrideWithValue(store),
@@ -63,5 +69,28 @@ void main() {
     store.values.remove(AppSettingsController.key);
     await runBackgroundCheck(container(signedIn: false), boardWait: Duration.zero);
     expect(store.values[kPrBaselineKey], isNull);
+  });
+
+  test('on the phone: posts when more desktop agents wait than last time', () async {
+    final drive = MemoryRelayDrive();
+    void publish(int needsYou) => drive.files[AgentsFile.fileName('d1')] = AgentsFile(
+      desktopId: 'd1',
+      desktopName: 'laptop',
+      heartbeat: DateTime.now(),
+      needsYou: needsYou,
+      control: false,
+      keyId: 'k',
+      wrapped: const {},
+      sealed: const {'nonce': 'n', 'body': 'b'},
+    ).encode();
+
+    publish(1);
+    await runBackgroundCheck(container(relay: drive), boardWait: Duration.zero);
+    expect((await posted()).map((n) => n.title), contains('An agent needs you'));
+    expect(store.values[kAgentsNeedYouKey], 1);
+
+    final count = (await posted()).length;
+    await runBackgroundCheck(container(relay: drive), boardWait: Duration.zero);
+    expect(await posted(), hasLength(count), reason: 'same count: nothing new');
   });
 }

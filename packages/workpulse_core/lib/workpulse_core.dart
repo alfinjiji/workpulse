@@ -50,6 +50,7 @@ export 'src/pipelines/repo_prepare.dart';
 export 'src/ports/ports.dart';
 export 'src/result.dart';
 export 'src/switching/project_switch_service.dart';
+export 'src/sync/agent_relay.dart';
 export 'src/sync/board_sync.dart';
 export 'src/sync/config_sync.dart';
 export 'src/sync/notes_sync.dart';

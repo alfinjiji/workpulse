@@ -7,6 +7,8 @@ import 'package:logging/logging.dart';
 import 'package:workmanager/workmanager.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../features/agents/data/agent_relay.dart';
+import '../../features/agents/relay_providers.dart';
 import '../../features/notifications/data/notification_sources.dart';
 import '../app_settings.dart';
 import '../providers.dart';
@@ -19,6 +21,9 @@ const kBackgroundTask = 'workpulse.check';
 
 /// How often Android may run it (15 minutes is the shortest it allows).
 const kBackgroundEvery = Duration(minutes: 15);
+
+/// How many desktop agents waited at the last check.
+const kAgentsNeedYouKey = 'notify.agentsNeedYou';
 
 /// Android's WorkManager runs this in a fresh isolate, with the app closed or open.
 @pragma('vm:entry-point')
@@ -128,6 +133,24 @@ Future<bool> runBackgroundCheck(
   await sub.cancel();
   for (final ch in changes) {
     if (boardNotification(ch, now, me: account.login) case final n?) await post(n);
+  }
+  // Desktop agents waiting at a gate (the relay's plain header; no key).
+  if (c.read(phoneChatsProvider)) {
+    try {
+      final connected = c.listen(googleConnectedProvider.future, (_, _) {});
+      await connected.read().timeout(const Duration(seconds: 20), onTimeout: () => false);
+      connected.close();
+      if (c.read(relayDriveProvider) case final drive?) {
+        final store = c.read(settingsStoreProvider);
+        final last = await store.read(kAgentsNeedYouKey);
+        final header = await AgentRelayClient.newestHeader(drive).timeout(const Duration(seconds: 20));
+        final (n, count) = agentsNeedYouNotification(header, last is int ? last : 0, now);
+        if (n != null) await post(n);
+        await store.write(kAgentsNeedYouKey, count);
+      }
+    } on Object catch (e) {
+      _log.fine('agents: $e');
+    }
   }
   _log.info('background check: $posted to post');
   return true;

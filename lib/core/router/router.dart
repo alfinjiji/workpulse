@@ -61,7 +61,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           !(route == AppRoute.deployments && ref.read(phoneDeploymentsProvider))) {
         return AppRoute.board.path;
       }
-      if (route != null && route.needsAgents && !ref.read(agentsEnabledProvider)) {
+      if (route != null &&
+          route.needsAgents &&
+          !ref.read(agentsEnabledProvider) &&
+          !(route == AppRoute.chats && ref.read(phoneChatsProvider))) {
         return AppRoute.board.path;
       }
       return null;
