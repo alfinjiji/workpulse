@@ -807,8 +807,21 @@ class _Notifications extends ConsumerWidget {
       title: 'Notifications',
       subtitle: caps.hasWindowControls
           ? 'Shown as Linux desktop notifications and in the bell'
-          : 'Shown in the bell',
+          : "Shown in Android's notifications and in the bell",
       children: [
+        if (!caps.hasWindowControls)
+          SettingsRow(
+            title: 'Background checks',
+            subtitle:
+                'Checks pull requests and the board about every 15 minutes, even with the app closed. '
+                'If nothing arrives, set WorkPulse to "Unrestricted" in Android\'s battery settings.',
+            trailing: SettingsSwitch(
+              key: const Key('settings.backgroundChecks'),
+              label: 'Background checks',
+              value: settings.backgroundChecks,
+              onChanged: (v) => controller.update((s) => s.copyWith(backgroundChecks: v)),
+            ),
+          ),
         for (final c in NotificationCategory.values)
           if ((c != NotificationCategory.containers || caps.hasDocker) &&
               (c != NotificationCategory.pipelines || pipelines))

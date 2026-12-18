@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import '../background/background_check.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -63,6 +65,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     // Stickies and todos can be edited from any screen, so sync starts here.
     ref.listenManual(notesSyncSchedulerProvider, (_, _) {});
     ref.listenManual(configSyncSchedulerProvider, (_, _) {});
+    // Phone: PR and board checks every 15 minutes with the app closed.
+    ref.read(backgroundScheduleProvider);
     // Marks deploys from this machine that a previous session left running as failed.
     if (ref.read(pipelinesEnabledProvider)) ref.read(localDeployerProvider);
     // The agent run loop starts once Agents (beta) is on (it idles while off).

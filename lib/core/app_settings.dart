@@ -17,6 +17,7 @@ class AppSettings {
     this.autoLockMinutes = 15,
     this.rememberVault = false,
     this.biometricVault = true,
+    this.backgroundChecks = true,
     this.startOnLogin = true,
     this.startTimeoutSeconds = 90,
     this.diskWarnPercent = 15,
@@ -62,6 +63,9 @@ class AppSettings {
   /// Phone: unlock the vault with fingerprint or face after the first
   /// passphrase unlock (the key waits in Keystore-backed storage).
   final bool biometricVault;
+
+  /// Phone: checks PRs and the board every 15 minutes with the app closed.
+  final bool backgroundChecks;
   final bool startOnLogin;
   final int startTimeoutSeconds;
   final int diskWarnPercent;
@@ -142,6 +146,7 @@ class AppSettings {
     int? autoLockMinutes,
     bool? rememberVault,
     bool? biometricVault,
+    bool? backgroundChecks,
     bool? startOnLogin,
     int? startTimeoutSeconds,
     int? diskWarnPercent,
@@ -172,6 +177,7 @@ class AppSettings {
     autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
     rememberVault: rememberVault ?? this.rememberVault,
     biometricVault: biometricVault ?? this.biometricVault,
+    backgroundChecks: backgroundChecks ?? this.backgroundChecks,
     startOnLogin: startOnLogin ?? this.startOnLogin,
     startTimeoutSeconds: startTimeoutSeconds ?? this.startTimeoutSeconds,
     diskWarnPercent: diskWarnPercent ?? this.diskWarnPercent,
@@ -215,6 +221,7 @@ class AppSettings {
     'autoLockMinutes': autoLockMinutes,
     'rememberVault': rememberVault,
     'biometricVault': biometricVault,
+    'backgroundChecks': backgroundChecks,
     'startOnLogin': startOnLogin,
     'startTimeoutSeconds': startTimeoutSeconds,
     'diskWarnPercent': diskWarnPercent,
@@ -252,6 +259,7 @@ class AppSettings {
       autoLockMinutes: pick('autoLockMinutes', d.autoLockMinutes),
       rememberVault: pick('rememberVault', d.rememberVault),
       biometricVault: pick('biometricVault', d.biometricVault),
+      backgroundChecks: pick('backgroundChecks', d.backgroundChecks),
       startOnLogin: pick('startOnLogin', d.startOnLogin),
       startTimeoutSeconds: pick('startTimeoutSeconds', d.startTimeoutSeconds),
       diskWarnPercent: pick('diskWarnPercent', d.diskWarnPercent),

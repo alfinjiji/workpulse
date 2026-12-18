@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:test/test.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
@@ -146,6 +148,28 @@ Filesystem     1-blocks         Used    Available Capacity Mounted on
     test('merged and closed PRs are ignored', () {
       final n = PullNotifier(me: 'alfin')..update([pr()], t0);
       expect(n.update([pr(state: PrState.merged, checks: ChecksState.failure)], t0), isEmpty);
+    });
+
+    test('a saved baseline survives a restart: changes since then notify, nothing repeats', () {
+      final before = PullNotifier(me: 'alfin')..update([pr()], t0);
+      final saved = jsonDecode(jsonEncode(before.baseline)) as Map<String, Object?>;
+      final after = PullNotifier(me: 'alfin', baseline: saved);
+      expect(after.update([pr(checks: ChecksState.failure)], t0).single.title, 'Checks failed on PR #70');
+      final again = PullNotifier(me: 'alfin', baseline: after.baseline);
+      expect(again.update([pr(checks: ChecksState.failure)], t0), isEmpty);
+    });
+
+    test('a baseline from another version is ignored (first poll stays quiet)', () {
+      final n = PullNotifier(me: 'alfin', baseline: {'v': 99});
+      expect(n.update([pr(checks: ChecksState.failure)], t0), isEmpty);
+    });
+
+    test('two pollers (app and background) give the same event the same id', () {
+      final a = PullNotifier(me: 'alfin')..update([pr()], t0);
+      final b = PullNotifier(me: 'alfin')..update([pr()], t0);
+      final x = a.update([pr(checks: ChecksState.failure)], t0);
+      final y = b.update([pr(checks: ChecksState.failure)], t0.add(const Duration(minutes: 3)));
+      expect(x.single.id, y.single.id);
     });
   });
 

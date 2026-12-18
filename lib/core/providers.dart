@@ -722,13 +722,22 @@ final resourceHistoryProvider = NotifierProvider<ResourceHistoryController, Reso
   ResourceHistoryController.new,
 );
 
-/// Desktop pop-ups; null in demo mode and on Android (the bell only, until
-/// Android notifications arrive with #16 phase 5).
+/// Pop-ups: the desktop's notification service, or Android's tray. Null in
+/// demo mode.
 final desktopNotifierProvider = Provider<DesktopNotifier?>(
-  (ref) => ref.watch(githubDemoProvider) || !ref.watch(capabilitiesProvider).hasWindowControls
+  (ref) =>
+      ref.watch(githubDemoProvider) ||
+          (!ref.watch(capabilitiesProvider).hasWindowControls && !Platform.isAndroid)
       ? null
       : LocalDesktopNotifier(),
 );
+
+/// Asks Android 13+ for the notification permission; true when granted (or
+/// not needed). Always true off Android.
+final notificationPermissionProvider = Provider<Future<bool> Function()>((ref) {
+  final n = ref.watch(desktopNotifierProvider);
+  return () async => !Platform.isAndroid || n is! LocalDesktopNotifier || await n.requestPermission();
+});
 
 final notificationCenterProvider = Provider<NotificationCenter>((ref) {
   if (ref.watch(githubDemoProvider)) return FakeNotificationCenter();
@@ -753,10 +762,11 @@ final notificationSourcesProvider = Provider<void>((ref) {
     boardChanges: board.changes(),
     syncFailures: board.syncFailures(),
     dockerEvents: ref.watch(capabilitiesProvider).hasDocker ? ref.watch(dockerEngineProvider).events() : null,
+    baselines: ref.watch(settingsStoreProvider),
   );
   ref.onDispose(sources.dispose);
   ref.listen(pullsProvider, (_, next) {
-    if (next case AsyncData(:final value)) sources.onPulls(value);
+    if (next case AsyncData(:final value)) unawaited(sources.onPulls(value));
   });
   // The resource meter reads this machine's /proc, /sys and Docker; every
   // mounted disk is checked every five minutes.

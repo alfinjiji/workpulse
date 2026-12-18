@@ -36,7 +36,19 @@ class DbNotificationCenter implements NotificationCenter {
   Future<void> post(AppNotification n) async {
     final delivery = policy().decide(n.category, n.at);
     if (delivery == Delivery.none) return;
+    var fresh = true;
     await _db.transaction(() async {
+      // Stable ids: an event the background check (or a restart) already
+      // posted is not posted, or popped up, again.
+      final seen =
+          await (_db.selectOnly(_db.notificationRows)
+                ..addColumns([_db.notificationRows.id])
+                ..where(_db.notificationRows.id.equals(n.id)))
+              .getSingleOrNull();
+      if (seen != null) {
+        fresh = false;
+        return;
+      }
       await _db
           .into(_db.notificationRows)
           .insertOnConflictUpdate(
@@ -58,7 +70,7 @@ class DbNotificationCenter implements NotificationCenter {
           );
       await _trim();
     });
-    if (delivery == Delivery.desktop && desktop != null) {
+    if (fresh && delivery == Delivery.desktop && desktop != null) {
       try {
         await desktop!.show(n);
       } on Object catch (e) {
