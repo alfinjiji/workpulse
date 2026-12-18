@@ -36,17 +36,17 @@ void main() {
       expect(find.byKey(Key('nav.${route.name}')), findsNothing, reason: route.name);
     }
     final router = c.read(routerProvider);
-    for (final route in [
-      AppRoute.local,
-      AppRoute.usage,
-      AppRoute.agents,
-      AppRoute.chats,
-      AppRoute.requirement,
-      AppRoute.deployments,
-    ]) {
+    for (final route in [AppRoute.local, AppRoute.usage, AppRoute.agents, AppRoute.requirement]) {
       router.go(route.path);
       await tester.pumpAndSettle();
       expect(router.state.uri.path, AppRoute.board.path, reason: route.name);
+    }
+    // The phone's own views: Chats relays the desktop's agents, Deployments
+    // shows the synced pipeline projects' runs (both under More).
+    for (final route in [AppRoute.chats, AppRoute.deployments]) {
+      router.go(route.path);
+      await tester.pumpAndSettle();
+      expect(router.state.uri.path, route.path, reason: route.name);
     }
     expect(c.read(agentsEnabledProvider), isFalse);
     expect(c.read(pipelinesEnabledProvider), isFalse);
