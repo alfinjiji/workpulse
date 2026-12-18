@@ -43,12 +43,14 @@ Future<ProviderContainer> openDeployments(
   RecordingLinkOpener? links,
   RunnerHostRepo? hosts,
   bool settle = true,
+  DeploymentsTab tab = DeploymentsTab.runs,
 }) async {
   final c = await pumpApp(
     tester,
     links: links,
     overrides: [
       pipelinesEnabledProvider.overrideWithValue(true),
+      deploymentsTabProvider.overrideWith(() => _StartOn(tab)),
       runnerHostRepoProvider.overrideWithValue(hosts ?? FakeRunnerHostRepo(hosts: freshHosts())),
       ...overrides,
     ],
@@ -61,6 +63,15 @@ Future<ProviderContainer> openDeployments(
     await tester.pump();
   }
   return c;
+}
+
+/// Opens the Deployments page on [tab] (the app opens on the Release board).
+class _StartOn extends DeploymentsTabController {
+  _StartOn(this.tab);
+  final DeploymentsTab tab;
+
+  @override
+  DeploymentsTab build() => tab;
 }
 
 Future<void> openTab(WidgetTester tester, DeploymentsTab tab) async {
@@ -704,7 +715,10 @@ void main() {
         findsOneWidget,
         reason: 'This machine preselected',
       );
-      expect(find.text('No allowed runner host is online: the deploy waits for one'), findsOneWidget);
+      expect(
+        find.textContaining('No allowed runner host is online: the deploy waits for one'),
+        findsOneWidget,
+      );
       // nestofar binds nothing for staging.
       expect(find.byKey(const Key('deploy.dialog.laptop.missing')), findsOneWidget);
       for (final n in ['DATABASE_URL', 'STRIPE_SECRET_KEY', 'SSH_DEPLOY_KEY']) {

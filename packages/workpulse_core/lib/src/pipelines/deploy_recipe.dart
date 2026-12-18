@@ -7,7 +7,7 @@ import '../models/pipelines.dart';
 const kDeployRecipePath = '.workpulse/deploy.yml';
 
 /// The keys a recipe may have (docs/pipelines/deploy-recipe.schema.json).
-const _knownKeys = {'version', 'command', 'environments', 'env'};
+const _knownKeys = {'version', 'checks', 'command', 'environments', 'env', 'publish'};
 
 /// Parses the text of a `.workpulse/deploy.yml` into a [DeployRecipe].
 ///

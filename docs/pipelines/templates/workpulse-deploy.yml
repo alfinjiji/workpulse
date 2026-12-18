@@ -1,10 +1,21 @@
 # WorkPulse deploy recipe: .workpulse/deploy.yml
 #
-# Copy this file to .workpulse/deploy.yml in a selected repo. It describes the
-# one deploy entry point that deploy.yml (runner hosts / GitHub-hosted) and the
-# WorkPulse laptop fallback both call. Validated by
-# docs/pipelines/deploy-recipe.schema.json in alfinjiji/workpulse.
-version: 1
+# Copy this file to .workpulse/deploy.yml in a selected repo (or use
+# Deployments → Release board → Prepare, which guesses one and opens a PR).
+# It describes the one deploy entry point that deploy.yml (runner hosts /
+# GitHub-hosted) and WorkPulse (this machine / a runner host over SSH) all
+# call. Validated by docs/pipelines/deploy-recipe.schema.json in
+# alfinjiji/workpulse.
+version: 2
+
+# Run before a deploy from WorkPulse, in order, without secrets (CI=true).
+# The deploy starts only when all pass; the result is posted to the commit as
+# the workpulse/checks status. Skipped when GitHub CI already passed the commit.
+checks:
+  - name: Lint
+    run: make lint
+  - name: Test
+    run: make test
 
 # The deploy command, run by bash from the repo root with DEPLOY_ENV set to
 # the environment name and DEPLOY_REF to the deployed ref. Keep it identical
@@ -16,7 +27,22 @@ command: make deploy ENV="$DEPLOY_ENV"
 environments: [staging, prod]
 
 # Names (never values) of the variables the command needs. On GitHub they come
-# from the Environment's secrets; on the laptop from WorkPulse vault bindings.
+# from the Environment's secrets; from WorkPulse, from vault bindings.
 env:
   - DATABASE_URL
   - SSH_PRIVATE_KEY
+
+# Where the Release board reads what was published (read only). Store kinds
+# name a prod deploy-secret binding holding the credential:
+#   play:     the service-account JSON
+#   appstore: "issuerId:keyId:" followed by the .p8 key
+publish:
+  - kind: github-release
+  - kind: docker
+    image: ghcr.io/OWNER/REPO
+#  - kind: npm
+#    package: my-package
+#  - kind: play
+#    package: com.example.app
+#    track: production
+#    secret: PLAY_SERVICE_ACCOUNT_JSON

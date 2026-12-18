@@ -282,6 +282,68 @@ env: [API_KEY]
     expect(Directory(row.worktreePath!).existsSync(), isFalse);
   });
 
+  test('checks run first without secrets; a failing one stops the deploy', () async {
+    Future<void> recipeWith(String branch, String test) async {
+      await File('$clone/.workpulse/deploy.yml').writeAsString('''
+version: 2
+checks:
+  - name: Lint
+    run: echo "lint key=[\$API_KEY] ci=\$CI"
+  - name: Test
+    run: $test
+command: echo deployed
+environments: [staging]
+env: [API_KEY]
+''');
+      await git(['-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-qam', branch], clone);
+      await git(['push', '-q', 'origin', 'HEAD:$branch'], clone);
+    }
+
+    addTearDown(() => git(['reset', '-q', '--hard', 'origin/main'], clone));
+    await recipeWith('wp-checks-fail', 'exit 3');
+    final d = deployer();
+    final plan = (await d.plan(project, VaultEnv.staging, ref: 'wp-checks-fail')).valueOrNull!;
+    final run = (await d.run(plan)).valueOrNull!;
+    expect(run.deploymentId, isNull, reason: 'created only after the checks pass');
+    final lines = await run.output.toList();
+    expect(await run.exitCode, isNot(0));
+    final out = lines.join('\n');
+    expect(out, contains('lint key=[] ci=true'), reason: 'checks never see the secrets');
+    expect(out, contains('✓ Lint passed'));
+    expect(out, contains('✗ Test failed (exit code 3)'));
+    expect(out, isNot(contains('deployed')));
+    final commitStatuses = [
+      for (final (m, path, body) in gh.requests)
+        if (m == 'POST' && path == '/repos/o/sandbox/statuses/${plan.sha}') body,
+    ];
+    expect(commitStatuses.map((b) => b['state']), ['pending', 'failure']);
+    expect(commitStatuses.map((b) => b['context']), everyElement(kChecksStatusContext));
+    expect(gh.requests.where((r) => r.$2 == '/repos/o/sandbox/deployments'), isEmpty);
+
+    gh.requests.clear();
+    await recipeWith('wp-checks-ok', 'exit 0');
+    final okR = await d.plan(project, VaultEnv.staging, ref: 'wp-checks-ok');
+    expect(okR.errorOrNull, isNull);
+    final ok = okR.valueOrNull!;
+    final okRun = (await d.run(ok)).valueOrNull!;
+    final okLines = await okRun.output.toList();
+    expect(await okRun.exitCode, 0);
+    expect(okLines, contains('deployed'));
+    final states = [
+      for (final (_, path, body) in gh.requests)
+        if (path == '/repos/o/sandbox/statuses/${ok.sha}') body['state'],
+    ];
+    expect(states, ['pending', 'success']);
+    expect(gh.states, ['in_progress', 'success'], reason: 'the deployment, after the checks');
+
+    // Skipped when GitHub CI already passed the commit.
+    gh.requests.clear();
+    final skipped = (await d.run(ok, runChecks: false)).valueOrNull!;
+    final skippedOut = (await skipped.output.toList()).join('\n');
+    expect(await skipped.exitCode, 0);
+    expect(skippedOut, isNot(contains('Lint')));
+  });
+
   test('cancel stops the command and records a failure', () async {
     await File('$clone/step.sh').writeAsString('#!/bin/bash\necho started\nexec sleep 30\n');
     await git(['-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-qam', 'slow'], clone);

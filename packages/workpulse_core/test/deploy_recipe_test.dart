@@ -57,11 +57,11 @@ env: [DATABASE_URL, API_KEY, _X1]
     });
 
     test('unknown version', () {
-      rejects('version: 2\ncommand: x\nenvironments: [prod]\n', [
+      rejects('version: 3\ncommand: x\nenvironments: [prod]\n', [
         '.workpulse/deploy.yml:',
-        '"version" must be 1, got 2',
+        '"version" must be 1 or 2, got 3',
       ]);
-      rejects('command: x\nenvironments: [prod]\n', ['"version" must be 1, got null']);
+      rejects('command: x\nenvironments: [prod]\n', ['"version" must be 1 or 2, got null']);
     });
 
     test('unknown environment', () {

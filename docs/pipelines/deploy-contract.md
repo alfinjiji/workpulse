@@ -118,6 +118,62 @@ online). WorkPulse:
 A deploy that was still running when WorkPulse quit is marked failed (on
 GitHub too) the next time it starts.
 
+## Checks before a deploy (recipe version 2)
+
+With `checks:` in the recipe, a deploy from WorkPulse (this machine or a
+runner host) first runs each check's `run` with `bash -c` from the commit's
+root, in order, **without** the deploy secrets (`CI=true` is set). WorkPulse
+posts the result to the commit as the `workpulse/checks` status (`pending`,
+then `success` or `failure`) through the REST API, so it costs no Actions
+minutes and shows next to GitHub CI. The GitHub deployment is created only
+once every check passed; a failing check stops there.
+
+Checks are skipped when GitHub CI already passed the commit (the Deploy
+dialog says so).
+
+## Deploying on a runner host (direct)
+
+The Deploy dialog's **Runner host (direct)** runs the same recipe on a
+runner host over SSH, without GitHub Actions. It needs a private repo, an
+online host with a server profile (a pinned host when the project is pinned)
+and the project's local clone. WorkPulse:
+
+1. packs the commit with `git archive` from the local clone;
+2. creates the GitHub deployment (`payload.source: workpulse-host`) and sets
+   it `in_progress`;
+3. streams the bound secrets and the archive over the SSH session's **stdin**
+   (never on a command line), unpacks them under
+   `~/.cache/workpulse-deploy/<id>` and runs the checks and the command in a
+   throwaway `workpulse-runner:22.04` container (`--user` the SSH user,
+   label `workpulse.deploy=1`); the secrets file is deleted once read and the
+   directory is removed on exit;
+4. replays the output in a Terminal tab (secrets masked) and sets the
+   deployment and the `workpulse/checks` status from the result.
+
+## Release board
+
+Deployments → **Release board** shows every linked repo, whether or not
+Pipelines is on for it: checks on the default branch (GitHub CI or
+`workpulse/checks`), the latest staging and prod deployment (behind the latest
+release?), the latest GitHub release, and each `publish:` target's version
+(GHCR / Docker Hub, npm, pub.dev, PyPI, Google Play, App Store Connect). It
+reads with REST only and refreshes every 5 minutes. With the Actions minutes
+for the month used up (Settings → Pipelines → *Queue policy* budget), it
+shows a banner and the Deploy dialog defaults to this machine, then to a
+runner host.
+
+Store credentials are deploy-secret bindings of the **prod** environment, named
+by the target's `secret`: the Play service-account JSON, or
+`issuerId:keyId:` followed by the App Store Connect `.p8` key. They are only
+used to read the release status.
+
+A repo without `.workpulse/deploy.yml` shows **Prepare**: WorkPulse reads its
+Makefile, package.json, pubspec.yaml, pyproject.toml, go.mod, Cargo.toml,
+Dockerfile and .env.example, proposes a version 2 recipe (editable) and the
+`deploy.yml` workflow, and opens one PR from `workpulse/prepare-deploy`. When
+the sign-in can't change workflows, the workflow's text is in the PR
+description to add by hand.
+
 ## Validating a recipe
 
 ```bash

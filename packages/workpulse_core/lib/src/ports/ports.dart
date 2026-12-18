@@ -5,6 +5,7 @@ import '../crypto/crypto_box.dart';
 import '../failures.dart';
 import '../models/agents.dart';
 import '../models/cleanup.dart';
+import '../models/deploy_board.dart';
 import '../models/docker.dart';
 import '../models/github.dart';
 import '../models/local.dart';
@@ -17,6 +18,7 @@ import '../models/servers.dart';
 import '../models/system.dart';
 import '../models/vault.dart';
 import '../pipelines/pipeline_settings.dart';
+import '../pipelines/repo_prepare.dart';
 import '../sync/board_sync.dart';
 import '../sync/outbox.dart';
 import '../update/release_assets.dart';
@@ -554,8 +556,9 @@ abstract interface class DeployRecipeSource {
 abstract interface class LocalDeployRun {
   LocalDeployPlan get plan;
 
-  /// The GitHub deployment it is recorded as.
-  int get deploymentId;
+  /// The GitHub deployment it is recorded as; null until it is (while the
+  /// recipe's checks run, or when they failed).
+  int? get deploymentId;
 
   /// Output lines (stdout and stderr, without line ends), with every
   /// injected secret value masked.
@@ -569,8 +572,9 @@ abstract interface class LocalDeployRun {
   Future<void> cancel();
 }
 
-/// Runs a repo's `.workpulse/deploy.yml` recipe from this machine and
-/// records it as a GitHub Deployment (`payload.source: workpulse-local`).
+/// Runs a repo's `.workpulse/deploy.yml` recipe without GitHub Actions, on
+/// this machine or on a runner host over SSH, and records it as a GitHub
+/// Deployment (`payload.source: workpulse-local` / `workpulse-host`).
 abstract interface class LocalDeployer {
   /// Checks a deploy of [project] to [environment] at [ref] could start:
   /// the local clone exists, [ref] resolves to a commit, the recipe at that
@@ -582,25 +586,56 @@ abstract interface class LocalDeployer {
     required String ref,
   });
 
-  /// Checks out [plan]'s commit in a temporary worktree, creates the GitHub
-  /// deployment (status `in_progress`), and runs the recipe's command with
-  /// bash from the worktree root on a terminal, with the bound vault
+  /// Checks out [plan]'s commit (a temporary worktree here, or a tar of it
+  /// unpacked in a throwaway container on [host]), runs the recipe's
+  /// `checks` first when [runChecks] (stopping at the first failure, which
+  /// sets the `workpulse/checks` commit status to failure and creates no
+  /// deployment), then creates the GitHub deployment (status
+  /// `in_progress`) and runs the recipe's command with the bound vault
   /// secrets plus `DEPLOY_ENV` and `DEPLOY_REF` in its environment
   /// (docs/pipelines/deploy-contract.md). The exit code sets the final
-  /// status; the worktree is removed in every case.
+  /// status; the checkout is removed in every case.
   ///
   /// Fails without starting when the plan is blocked, a secret can't be
-  /// read, or a deploy of the project is already running.
-  Future<AppResult<LocalDeployRun>> run(LocalDeployPlan plan);
+  /// read, a deploy of the project is already running, or [host] can't run
+  /// it (no server, a public repo).
+  Future<AppResult<LocalDeployRun>> run(LocalDeployPlan plan, {bool runChecks = true, RunnerHost? host});
 
   /// Startup: deploys the last session left running are marked failed
   /// (locally and, best effort, on GitHub) and their worktrees removed.
   Future<void> recover();
 }
 
-// --- Agents (#92) -------------------------------------------------------------
+/// The Release board's data: what each linked repo has deployed and
+/// published, read from GitHub (no Actions minutes used).
+abstract interface class ReleaseBoardSource {
+  /// The default branch's checks, the deployments, the newest release and
+  /// tags, the recipe on the default branch and its publish targets' status.
+  Future<AppResult<RepoBoardSnapshot>> load(Project project);
 
-/// The AI that does the work: Claude Code's CLI, run headless.
+  /// Actions minutes [account] used this month against [included]; needs
+  /// the sign-in to read the account's billing usage.
+  Future<AppResult<ActionsMinutes>> actionsMinutes({required String account, required int included});
+}
+
+/// Reads the newest published version of each publish target (registries,
+/// stores). Never fails as a whole: a target that can't be read gets a
+/// [PublishState.error] or [PublishState.needsCredential] status.
+abstract interface class PublishStatusSource {
+  Future<List<PublishStatus>> statuses(Project project, List<PublishTarget> targets, {ReleaseInfo? release});
+}
+
+/// Prepare repo: proposes a recipe for a repo and opens a pull request with
+/// it (never pushes to the default branch).
+abstract interface class RepoPreparer {
+  Future<AppResult<RepoProposal>> propose(Project project);
+
+  /// Opens a PR adding `.workpulse/deploy.yml` and, when the sign-in may
+  /// change workflows, `.github/workflows/deploy.yml` (else its text goes in
+  /// the PR description). Returns the PR's URL.
+  Future<AppResult<Uri>> openPullRequest(Project project, RepoProposal proposal);
+}
+
 abstract interface class AgentRuntime {
   /// Where `claude` is, its version and whether it is signed in; NotFound when missing.
   Future<AppResult<CliInfo>> detect();

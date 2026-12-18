@@ -16,6 +16,7 @@ import 'deploy_widgets.dart';
 import 'deployments_providers.dart';
 import 'deployments_table.dart';
 import 'hosts_tab.dart';
+import 'release_board.dart';
 import 'runs_table.dart';
 
 /// CI runs and deployments of the projects with pipelines on, and the
@@ -44,7 +45,7 @@ class DeploymentsPage extends ConsumerWidget {
                 onChanged: ref.read(deploymentsTabProvider.notifier).select,
               ),
               const Spacer(),
-              if (tab != DeploymentsTab.hosts)
+              if (tab != DeploymentsTab.hosts && tab != DeploymentsTab.board)
                 if (ref.watch(selectedPipelineProvider) case final p?)
                   Text(p.repo.fullName, style: AppText.mono.copyWith(color: AppColors.textMuted)),
             ],
@@ -53,6 +54,8 @@ class DeploymentsPage extends ConsumerWidget {
         Expanded(
           child: switch (tab) {
             DeploymentsTab.hosts => const HostsTab(),
+            // Every linked repo, pipelines on or not.
+            DeploymentsTab.board => const ReleaseBoard(),
             _ => asyncBody(
               pipelines,
               what: 'pipeline projects',
@@ -119,6 +122,7 @@ class _Header extends ConsumerWidget {
               OutlinedButton.icon(
                 key: const Key('deploy.refresh'),
                 onPressed: () {
+                  if (ref.read(deploymentsTabProvider) == DeploymentsTab.board) refreshBoard(ref);
                   final p = ref.read(selectedPipelineProvider);
                   if (p != null) unawaited(ref.read(ciProviderProvider).refresh(p.projectId));
                   unawaited(ref.read(runnerHostRepoProvider).refresh());
@@ -178,7 +182,7 @@ Future<void> openDeploy(
     case null:
       break;
     // Shown in a Terminal tab; recorded on the Deployments tab.
-    case DeployTarget.laptop:
+    case DeployTarget.laptop || DeployTarget.host:
       tab.select(DeploymentsTab.deployments);
       router?.go(AppRoute.terminal.path);
     case DeployTarget.pool || DeployTarget.hosted:

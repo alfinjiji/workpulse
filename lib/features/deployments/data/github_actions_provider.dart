@@ -892,7 +892,8 @@ DeploySource deploySourceOf(
 ) {
   final payload = deployment['payload'];
   final source = payload is Map<String, Object?> ? payload['source'] : null;
-  if (source == 'workpulse-local') return DeploySource.local;
+  if (source == kLocalDeploySource) return DeploySource.local;
+  if (source == kHostDeploySource) return DeploySource.host;
   final named = DeploySource.parse(source);
   if (named != null) return named;
   final url = latestStatus?.str('log_url') ?? latestStatus?.str('target_url') ?? '';

@@ -1,0 +1,660 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:workpulse_core/workpulse_core.dart';
+
+import '../../../core/project_colors.dart';
+import '../../../core/providers.dart';
+import '../../../core/link_opener.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/atoms.dart';
+import 'deploy_widgets.dart';
+import 'deployments_page.dart';
+import 'deployments_providers.dart';
+import 'prepare_repo_dialog.dart';
+
+/// How often the board reads GitHub again while it is shown.
+const kBoardRefreshEvery = Duration(minutes: 5);
+
+/// Every linked repo on one screen: checks on the default branch, what
+/// staging and prod run, the newest release, images, packages and store
+/// builds, and the Actions minutes left. Read from GitHub's REST API, so it
+/// works with no Actions minutes at all.
+class ReleaseBoard extends ConsumerStatefulWidget {
+  const ReleaseBoard({super.key});
+
+  @override
+  ConsumerState<ReleaseBoard> createState() => _ReleaseBoardState();
+}
+
+class _ReleaseBoardState extends ConsumerState<ReleaseBoard> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(kBoardRefreshEvery, (_) {
+      if (mounted) refreshBoard(ref);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => asyncBody(
+    ref.watch(boardProjectsProvider),
+    what: 'linked repos',
+    retry: () => ref.invalidate(projectsProvider),
+    data: (projects, banner) => projects.isEmpty
+        ? const StateMessage(
+            key: Key('board.empty'),
+            icon: Icons.link_off,
+            title: 'No linked repos',
+            text:
+                'Link a GitHub repo in Settings → Accounts & projects to see its deploys and versions here.',
+          )
+        : _Board(projects: projects, banner: banner),
+  );
+}
+
+/// Reads every row and the minutes again.
+void refreshBoard(WidgetRef ref) {
+  ref
+    ..invalidate(boardRowProvider)
+    ..invalidate(actionsMinutesProvider);
+}
+
+class _Board extends ConsumerWidget {
+  const _Board({required this.projects, this.banner});
+
+  final List<Project> projects;
+  final Widget? banner;
+
+  // Repository · Checks · Staging · Production · Release · Image / package · Store · actions
+  static const flex = [5, 4, 4, 4, 3, 4, 4, 3];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final rows = [for (final p in projects) ref.watch(boardRowProvider(p.id)).value?.valueOrNull].nonNulls
+        .toList();
+    final minutes = ref.watch(actionsMinutesValueProvider);
+    return Padding(
+      padding: const EdgeInsets.only(left: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ?banner,
+          _Kpis(projects: projects.length, rows: rows),
+          if (minutes != null && minutes.exhausted)
+            Container(
+              key: const Key('board.minutesOut'),
+              margin: const EdgeInsets.fromLTRB(0, 0, 24, 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF2A2212),
+                borderRadius: BorderRadius.circular(AppRadii.lg),
+                border: Border.all(color: const Color(0xFF574516)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.warning_amber_rounded, size: 16, color: AppColors.warning),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'GitHub Actions minutes are used up until ${_date(minutes.resetsOn)}. '
+                      'Deploys run their checks on this machine or a runner host instead; nothing else to do.',
+                      style: const TextStyle(fontSize: 13, color: Color(0xFFF2C86B)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: TablePanel(
+              key: const Key('board.table'),
+              header: [
+                headerCell('Repository', flex[0]),
+                headerCell('Checks on main', flex[1]),
+                headerCell('Staging', flex[2]),
+                headerCell('Production', flex[3]),
+                headerCell('Release', flex[4]),
+                headerCell('Image / package', flex[5]),
+                headerCell('Store', flex[6]),
+                Expanded(flex: flex[7], child: const SizedBox.shrink()),
+              ],
+              body: ListView.separated(
+                itemCount: projects.length,
+                separatorBuilder: (_, _) => const Divider(),
+                itemBuilder: (context, i) => BoardRow(project: projects[i]),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _date(DateTime d) {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return '${months[d.month - 1]} ${d.day}';
+}
+
+/// The four headline numbers.
+class _Kpis extends ConsumerWidget {
+  const _Kpis({required this.projects, required this.rows});
+
+  final int projects;
+  final List<RepoBoardSnapshot> rows;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final summary = BoardSummary.of(rows);
+    final minutes = ref.watch(actionsMinutesProvider);
+    final hosts = ref.watch(runnerHostsProvider).value ?? const <RunnerHost>[];
+    final now = DateTime.now();
+    final online = hosts.where((h) => h.isOnline(now)).length;
+    final m = minutes.value?.valueOrNull;
+    final behind = [
+      for (final r in rows)
+        if (r.prodBehind) r.repo.name,
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 0, 24, 12),
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final cards = [
+            _Kpi(
+              key: const Key('board.kpi.minutes'),
+              label: 'Actions minutes left',
+              value: m == null ? '—' : _thousands(m.left),
+              suffix: m == null ? null : '/ ${_thousands(m.included)}',
+              valueColor: m != null && m.exhausted ? AppColors.danger : null,
+              meter: m?.usedFraction,
+              note: switch (minutes) {
+                AsyncData(value: Ok(value: final v)) => 'Resets ${_date(v.resetsOn)}',
+                AsyncData(value: Err(:final error)) => "Couldn't read usage: ${error.message}",
+                AsyncData(value: null) => 'Sign in to read billing usage',
+                _ => 'Reading usage…',
+              },
+            ),
+            _Kpi(
+              key: const Key('board.kpi.hosts'),
+              label: 'Runner hosts',
+              value: '$online',
+              suffix: hosts.isEmpty ? 'none added' : '/ ${hosts.length} online',
+              note: hosts.isEmpty ? 'Add one in Settings → Pipelines' : 'Checks and deploys can run there',
+            ),
+            _Kpi(
+              key: const Key('board.kpi.behind'),
+              label: 'Prod behind staging',
+              value: '${summary.prodBehind}',
+              valueColor: summary.prodBehind > 0 ? AppColors.warning : null,
+              note: behind.isEmpty ? 'Prod runs what staging runs' : behind.join(', '),
+            ),
+            _Kpi(
+              key: const Key('board.kpi.ready'),
+              label: 'Repos ready',
+              value: '${summary.ready}',
+              suffix: '/ $projects',
+              note: summary.ready == projects ? 'Every repo has a recipe' : 'Prepare the rest from their row',
+            ),
+          ];
+          final perRow = c.maxWidth >= 900 ? 4 : 2;
+          final w = (c.maxWidth - 12 * (perRow - 1)) / perRow;
+          return Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [for (final k in cards) SizedBox(width: w, child: k)],
+          );
+        },
+      ),
+    );
+  }
+}
+
+String _thousands(int n) => n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ',');
+
+class _Kpi extends StatelessWidget {
+  const _Kpi({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.note,
+    this.suffix,
+    this.valueColor,
+    this.meter,
+  });
+
+  final String label;
+  final String value;
+  final String? suffix;
+  final String note;
+  final Color? valueColor;
+
+  /// 0…1: a bar under the value.
+  final double? meter;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+    decoration: BoxDecoration(
+      color: AppColors.column,
+      border: Border.all(color: AppColors.border),
+      borderRadius: BorderRadius.circular(AppRadii.xl),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+        const SizedBox(height: 4),
+        Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: value,
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  color: valueColor ?? AppColors.textStrong,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              if (suffix case final s?)
+                TextSpan(
+                  text: '  $s',
+                  style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+                ),
+            ],
+          ),
+        ),
+        if (meter case final f?) ...[
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: LinearProgressIndicator(
+              value: f,
+              minHeight: 4,
+              backgroundColor: AppColors.borderStrong,
+              color: f >= 1 ? AppColors.danger : AppColors.accent,
+            ),
+          ),
+        ],
+        const SizedBox(height: 4),
+        Text(
+          note,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 11.5, color: AppColors.textFaint),
+        ),
+      ],
+    ),
+  );
+}
+
+/// One repo's row: loading, its error with Retry, or its cells.
+class BoardRow extends ConsumerWidget {
+  const BoardRow({super.key, required this.project});
+
+  final Project project;
+
+  static const _flex = _Board.flex;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final row = ref.watch(boardRowProvider(project.id));
+    final color = ref.watch(projectColorProvider(project.id));
+    const muted = TextStyle(fontSize: 12, color: AppColors.textMuted);
+    final name = Expanded(
+      flex: _flex[0],
+      child: Row(
+        children: [
+          Container(
+            width: 24,
+            height: 24,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(6)),
+            child: Text(
+              project.name.isEmpty ? '?' : project.name[0].toUpperCase(),
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: LabelChip.textOn(color)),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  project.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.text),
+                ),
+                Text(
+                  project.repo!.fullName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.mono.copyWith(fontSize: 11, color: AppColors.textFaint),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    final Widget rest = switch (row) {
+      AsyncData(value: Ok(value: final s)) => _Cells(project: project, snapshot: s),
+      AsyncData(value: Err(error: final Object error)) || AsyncError(error: final Object error) => Expanded(
+        flex: _flex.skip(1).fold(0, (a, b) => a + b),
+        child: Row(
+          children: [
+            const Icon(Icons.error_outline, size: 14, color: AppColors.dangerText),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                "Couldn't read it: ${error is AppFailure ? error.message : error}",
+                key: Key('board.row.${project.id}.error'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, color: AppColors.dangerText),
+              ),
+            ),
+            TextButton(
+              onPressed: () => ref.invalidate(boardRowProvider(project.id)),
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
+      ),
+      _ => Expanded(
+        flex: _flex.skip(1).fold(0, (a, b) => a + b),
+        child: const Text('Reading GitHub…', style: muted),
+      ),
+    };
+    return Padding(
+      key: Key('board.row.${project.id}'),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Row(children: [name, const SizedBox(width: 8), rest]),
+    );
+  }
+}
+
+class _Cells extends ConsumerWidget {
+  const _Cells({required this.project, required this.snapshot});
+
+  final Project project;
+  final RepoBoardSnapshot snapshot;
+
+  static const _flex = _Board.flex;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = snapshot;
+    final id = project.id;
+    final (ciLabel, ciColors) = ciLook(s.checks.state);
+    final checks = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        StatusPill(label: ciLabel, fg: ciColors.fg, bg: ciColors.bg, dot: ciColors.dot),
+        if (s.checks.state != CiState.none) ...[
+          const SizedBox(height: 3),
+          Text(
+            [?s.checks.failing, s.checks.byWorkPulse ? 'by WorkPulse' : 'on GitHub'].join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11, color: AppColors.textFaint),
+          ),
+        ],
+      ],
+    );
+    final store = [
+      for (final p in s.publish)
+        if (p.target.kind.isStore) p,
+    ];
+    final packages = [
+      for (final p in s.publish)
+        if (!p.target.kind.isStore && p.target.kind != PublishKind.githubRelease) p,
+    ];
+    final releaseStatus = s.publish.where((p) => p.target.kind == PublishKind.githubRelease).firstOrNull;
+    final link = ref.read(linkOpenerProvider);
+    Widget cell(int i, Widget child) => Expanded(
+      flex: _flex[i],
+      child: Align(alignment: Alignment.centerLeft, child: child),
+    );
+    if (!s.isSetUp) {
+      return Expanded(
+        flex: _flex.skip(1).fold(0, (a, b) => a + b),
+        child: Row(
+          children: [
+            Expanded(
+              flex: _flex[1],
+              child: Align(alignment: Alignment.centerLeft, child: checks),
+            ),
+            Expanded(
+              flex: _flex.skip(2).take(5).fold(0, (a, b) => a + b),
+              child: Text(
+                s.recipeError ?? 'Not set up: no $kDeployRecipePath on ${s.defaultBranch} yet',
+                key: Key('board.row.$id.notSetUp'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: s.recipeError == null ? AppColors.textFaint : AppColors.dangerText,
+                ),
+              ),
+            ),
+            cell(
+              7,
+              FilledButton(
+                key: Key('board.row.$id.prepare'),
+                onPressed: () => showPrepareRepoDialog(context, project),
+                child: const Text('Prepare'),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return Expanded(
+      flex: _flex.skip(1).fold(0, (a, b) => a + b),
+      child: Row(
+        children: [
+          cell(1, checks),
+          cell(2, _EnvCell(key: Key('board.row.$id.staging'), version: s.staging)),
+          cell(3, _EnvCell(key: Key('board.row.$id.prod'), version: s.prod, behind: s.prodBehind)),
+          cell(
+            4,
+            s.release == null
+                ? const Text('—', style: TextStyle(color: AppColors.textFaint))
+                : InkWell(
+                    key: Key('board.row.$id.release'),
+                    onTap: s.release?.url == null ? null : () => link.open(s.release!.url!),
+                    child: _Version(
+                      s.release!.tag,
+                      note: releaseStatus?.detail,
+                      colors: releaseStatus == null ? null : publishLook(releaseStatus.state),
+                    ),
+                  ),
+          ),
+          cell(5, _PublishList(key: Key('board.row.$id.packages'), statuses: packages)),
+          cell(6, _PublishList(key: Key('board.row.$id.store'), statuses: store)),
+          cell(
+            7,
+            OutlinedButton(
+              key: Key('board.row.$id.deploy'),
+              onPressed: () => deployFromBoard(context, ref, project),
+              child: const Text('Deploy'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Opens the Deploy dialog for a board row, turning pipelines on for the
+/// project first when they are off.
+Future<void> deployFromBoard(BuildContext context, WidgetRef ref, Project project) async {
+  final repo = project.repo;
+  if (repo == null) return;
+  final existing = (ref.read(pipelineProjectsProvider).value ?? const <PipelineProject>[])
+      .where((p) => p.projectId == project.id)
+      .firstOrNull;
+  var pipeline = existing;
+  if (pipeline == null || !pipeline.enabled) {
+    final saved = await ref
+        .read(pipelineProjectStoreProvider)
+        .save(
+          (pipeline ?? PipelineProject(projectId: project.id, repo: repo, enabled: true)).copyWith(
+            enabled: true,
+          ),
+        );
+    pipeline = saved.valueOrNull;
+  }
+  if (pipeline == null || !context.mounted) return;
+  await openDeploy(context, ref, pipeline);
+  if (context.mounted) ref.invalidate(boardRowProvider(project.id));
+}
+
+/// What an environment runs: version, state and where it ran.
+class _EnvCell extends StatelessWidget {
+  const _EnvCell({super.key, required this.version, this.behind = false});
+
+  final EnvVersion? version;
+  final bool behind;
+
+  @override
+  Widget build(BuildContext context) {
+    final v = version;
+    if (v == null) return const Text('—', style: TextStyle(color: AppColors.textFaint));
+    final (label, colors) = deploymentLook(v.state);
+    return Tooltip(
+      message: '$label · ${v.sha.length > 7 ? v.sha.substring(0, 7) : v.sha} · ${formatRelative(v.at)}',
+      child: _Version(
+        v.label,
+        colors: colors,
+        note: behind ? 'behind' : (v.state == DeploymentState.success ? null : label.toLowerCase()),
+        noteColors: behind ? publishLook(PublishState.inReview) : null,
+      ),
+    );
+  }
+}
+
+/// A version in mono with a status dot and an optional small pill.
+class _Version extends StatelessWidget {
+  const _Version(this.text, {this.colors, this.note, this.noteColors});
+
+  final String text;
+  final PillColors? colors;
+  final String? note;
+  final PillColors? noteColors;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colors;
+    final n = noteColors ?? c;
+    final line = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (c != null) ...[
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(color: c.dot, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 7),
+        ],
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.mono.copyWith(fontSize: 12.5, color: AppColors.text),
+          ),
+        ),
+      ],
+    );
+    final note = this.note;
+    if (note == null || n == null) return line;
+    // Under the version, so a narrow column never cuts the version off.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        line,
+        Padding(
+          padding: EdgeInsets.only(left: c == null ? 0 : 14, top: 1),
+          child: Text(
+            note,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: n.fg),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Image, package or store statuses stacked in one cell.
+class _PublishList extends ConsumerWidget {
+  const _PublishList({super.key, required this.statuses});
+
+  final List<PublishStatus> statuses;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (statuses.isEmpty) return const Text('—', style: TextStyle(color: AppColors.textFaint));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final p in statuses)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 1),
+            child: Tooltip(
+              message: [p.target.label, ?p.detail].join(' · '),
+              child: InkWell(
+                onTap: p.url == null ? null : () => ref.read(linkOpenerProvider).open(p.url!),
+                child: switch (p.state) {
+                  PublishState.needsCredential => Text(
+                    '${_short(p.target)} · Connect…',
+                    style: const TextStyle(fontSize: 12, color: Color(0xFFF2C86B)),
+                  ),
+                  PublishState.error => Text(
+                    "${_short(p.target)} · couldn't read",
+                    style: const TextStyle(fontSize: 12, color: AppColors.dangerText),
+                  ),
+                  PublishState.missing => Text(
+                    '${_short(p.target)} · none',
+                    style: const TextStyle(fontSize: 12, color: AppColors.textFaint),
+                  ),
+                  _ => _Version(
+                    '${_short(p.target)} ${p.version ?? ''}'.trim(),
+                    colors: publishLook(p.state),
+                    note: p.detail,
+                  ),
+                },
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  static String _short(PublishTarget t) => switch (t.kind) {
+    PublishKind.docker => (t.image ?? '').startsWith('ghcr.io') ? 'ghcr' : 'docker',
+    PublishKind.play => 'Play',
+    PublishKind.appstore => 'iOS',
+    PublishKind.npm => 'npm',
+    PublishKind.pub => 'pub',
+    PublishKind.pypi => 'PyPI',
+    PublishKind.githubRelease => 'release',
+  };
+}
