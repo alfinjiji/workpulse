@@ -16,6 +16,7 @@ import '../../../core/app_settings.dart';
 import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
 import '../../../core/secure_storage.dart';
+import '../../../core/sync/github_sync_repo.dart';
 import '../../update/presentation/update_check.dart';
 import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
@@ -222,6 +223,7 @@ class _Accounts extends ConsumerWidget {
                 child: const Text('Sign out'),
               ),
             ),
+            const _GitHubSyncRow(),
             const _GoogleRow(),
             const ConfigSyncRow(),
             if (storage != null)
@@ -442,6 +444,34 @@ class _ProjectColors extends ConsumerWidget {
               ),
             ),
       ],
+    );
+  }
+}
+
+/// Sync through the private `workpulse-sync` repo: on / off.
+class _GitHubSyncRow extends ConsumerWidget {
+  const _GitHubSyncRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(githubDemoProvider)) return const SizedBox.shrink();
+    final on = ref.watch(appSettingsProvider.select((s) => s.githubSync));
+    final login = ref.watch(accountProvider).value?.login;
+    final problem = ref.watch(vaultMirrorProblemProvider);
+    return SettingsRow(
+      key: const Key('settings.githubSync'),
+      title: 'GitHub · sync notes, todos, stickies, vault and settings',
+      subtitle: !on
+          ? 'Off · turn on to sync this device through a private repo on your GitHub account'
+          : [
+              'Private repo ${login ?? 'you'}/${GitHubSyncRepo.name}, everything encrypted with your vault key',
+              ?problem,
+            ].join(' · '),
+      trailing: SettingsSwitch(
+        label: 'Sync through GitHub',
+        value: on,
+        onChanged: (v) => ref.read(appSettingsProvider.notifier).update((s) => s.copyWith(githubSync: v)),
+      ),
     );
   }
 }

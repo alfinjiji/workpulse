@@ -1184,11 +1184,12 @@ class _SyncStatusLine extends ConsumerWidget {
     final scheduler = ref.watch(notesSyncSchedulerProvider).value;
     final (text, color) = switch (status) {
       NotesSyncOff(:final reason) => ('Saved on this device · $reason', AppColors.textMuted),
-      NotesSyncing() => ('Syncing with Google Drive…', AppColors.textMuted),
-      NotesSynced(:final at, :final conflicts) => (
+      NotesSyncing() => ('Syncing…', AppColors.textMuted),
+      NotesSynced(:final at, :final conflicts, :final warning) => (
         'Synced ${formatRelative(at)}'
-            '${conflicts == 0 ? '' : ' · $conflicts conflicting edit${conflicts == 1 ? '' : 's'} kept as a copy'}',
-        conflicts == 0 ? AppColors.textMuted : AppColors.warning,
+            '${conflicts == 0 ? '' : ' · $conflicts conflicting edit${conflicts == 1 ? '' : 's'} kept as a copy'}'
+            '${warning == null ? '' : ' · $warning'}',
+        conflicts == 0 && warning == null ? AppColors.textMuted : AppColors.warning,
       ),
       NotesSyncError(:final message) => ('Not synced: $message', AppColors.dangerText),
     };

@@ -6,6 +6,7 @@ import '../crypto/crypto_box.dart';
 import '../failures.dart';
 import '../ports/ports.dart';
 import '../result.dart';
+import 'multi_sync.dart';
 import 'notes_sync.dart';
 
 /// The settings that sync between a user's devices.
@@ -154,8 +155,11 @@ final class ConfigSyncing extends ConfigSyncStatus {
 }
 
 final class ConfigSynced extends ConfigSyncStatus {
-  const ConfigSynced(this.at);
+  const ConfigSynced(this.at, {this.warning});
   final DateTime at;
+
+  /// A backend that was skipped while the others synced.
+  final String? warning;
 }
 
 final class ConfigSyncFailed extends ConfigSyncStatus {
@@ -277,7 +281,8 @@ class ConfigSync {
       }
       await _local.apply(merged, read: read);
       await _local.setSyncedFile(id);
-      return ConfigSynced(now);
+      final r = _remote;
+      return ConfigSynced(now, warning: r is SyncWarnings ? (r as SyncWarnings).warning : null);
     }
     return const ConfigSyncFailed('Another device keeps writing; trying again later.');
   }

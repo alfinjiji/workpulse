@@ -17,6 +17,7 @@ class AppSettings {
     this.autoLockMinutes = 15,
     this.rememberVault = false,
     this.biometricVault = true,
+    this.githubSync = true,
     this.backgroundChecks = true,
     this.startOnLogin = true,
     this.startTimeoutSeconds = 90,
@@ -63,6 +64,10 @@ class AppSettings {
   /// Phone: unlock the vault with fingerprint or face after the first
   /// passphrase unlock (the key waits in Keystore-backed storage).
   final bool biometricVault;
+
+  /// Notes, settings and the vault also sync through a private
+  /// `workpulse-sync` repo on the signed-in GitHub account.
+  final bool githubSync;
 
   /// Phone: checks PRs and the board every 15 minutes with the app closed.
   final bool backgroundChecks;
@@ -146,6 +151,7 @@ class AppSettings {
     int? autoLockMinutes,
     bool? rememberVault,
     bool? biometricVault,
+    bool? githubSync,
     bool? backgroundChecks,
     bool? startOnLogin,
     int? startTimeoutSeconds,
@@ -177,6 +183,7 @@ class AppSettings {
     autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
     rememberVault: rememberVault ?? this.rememberVault,
     biometricVault: biometricVault ?? this.biometricVault,
+    githubSync: githubSync ?? this.githubSync,
     backgroundChecks: backgroundChecks ?? this.backgroundChecks,
     startOnLogin: startOnLogin ?? this.startOnLogin,
     startTimeoutSeconds: startTimeoutSeconds ?? this.startTimeoutSeconds,
@@ -221,6 +228,7 @@ class AppSettings {
     'autoLockMinutes': autoLockMinutes,
     'rememberVault': rememberVault,
     'biometricVault': biometricVault,
+    'githubSync': githubSync,
     'backgroundChecks': backgroundChecks,
     'startOnLogin': startOnLogin,
     'startTimeoutSeconds': startTimeoutSeconds,
@@ -259,6 +267,7 @@ class AppSettings {
       autoLockMinutes: pick('autoLockMinutes', d.autoLockMinutes),
       rememberVault: pick('rememberVault', d.rememberVault),
       biometricVault: pick('biometricVault', d.biometricVault),
+      githubSync: pick('githubSync', d.githubSync),
       backgroundChecks: pick('backgroundChecks', d.backgroundChecks),
       startOnLogin: pick('startOnLogin', d.startOnLogin),
       startTimeoutSeconds: pick('startTimeoutSeconds', d.startTimeoutSeconds),

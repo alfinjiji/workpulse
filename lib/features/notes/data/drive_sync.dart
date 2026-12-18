@@ -62,7 +62,7 @@ class NotesSyncScheduler {
     try {
       final r = await _sync.sync();
       _last = r.at;
-      status.value = NotesSynced(r.at, conflicts: r.conflicts);
+      status.value = NotesSynced(r.at, conflicts: r.conflicts, warning: r.warning);
     } on AppFailure catch (f) {
       status.value = NotesSyncError(f.message, last: _last);
     } on Object catch (e) {
