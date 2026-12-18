@@ -16,20 +16,66 @@ const _retry = NotificationAction(id: 'retry', label: 'Retry now');
 
 String _id(String kind, String key, DateTime at) => '$kind:$key:${at.microsecondsSinceEpoch}';
 
+/// What [PullNotifier] remembers of a PR between polls (and restarts).
+typedef PullMark = ({String author, PrState state, ReviewDecision review, ChecksState checks, String head});
+
+PullMark _mark(PullRequest p) => (
+  author: p.author,
+  state: p.state,
+  review: p.reviewDecision,
+  checks: p.checks,
+  head: p.headRefOid ?? '${p.updatedAt.microsecondsSinceEpoch}',
+);
+
 /// Diffs successive PR polls. The first poll is the baseline and notifies
-/// nothing. For the user's own PRs ([me]; every PR when unknown): checks
+/// nothing, unless a saved [baseline] is passed in (the background check,
+/// or a restart): then changes since that save notify. Ids are stable per
+/// PR, head commit and outcome, so two pollers never post the same event twice. For the user's own PRs ([me]; every PR when unknown): checks
 /// failing or passing, approved, changes requested. For other people's:
 /// a PR that newly waits for review.
 class PullNotifier {
-  PullNotifier({this.me});
+  PullNotifier({this.me, Map<String, Object?>? baseline})
+    : _last = baseline == null ? null : decode(baseline);
 
   /// The signed-in GitHub login.
   String? me;
-  Map<String, PullRequest>? _last;
+  Map<String, PullMark>? _last;
+
+  /// The last poll, to save and pass back as `baseline`; null before one.
+  Map<String, Object?>? get baseline => _last == null
+      ? null
+      : {
+          'v': 1,
+          'prs': {
+            for (final e in _last!.entries)
+              e.key: [
+                e.value.author,
+                e.value.state.name,
+                e.value.review.name,
+                e.value.checks.name,
+                e.value.head,
+              ],
+          },
+        };
+
+  static Map<String, PullMark>? decode(Map<String, Object?> json) {
+    if (json['v'] != 1 || json['prs'] is! Map) return null;
+    final out = <String, PullMark>{};
+    for (final MapEntry(:key, :value) in (json['prs']! as Map).entries) {
+      if (value is! List || value.length != 5 || value.any((v) => v is! String)) continue;
+      final [author, state, review, checks, head] = value.cast<String>();
+      final st = PrState.values.asNameMap()[state];
+      final rv = ReviewDecision.values.asNameMap()[review];
+      final ck = ChecksState.values.asNameMap()[checks];
+      if (st == null || rv == null || ck == null) continue;
+      out['$key'] = (author: author, state: st, review: rv, checks: ck, head: head);
+    }
+    return out;
+  }
 
   List<AppNotification> update(List<PullRequest> pulls, DateTime now) {
     final last = _last;
-    _last = {for (final p in pulls) p.id: p};
+    _last = {for (final p in pulls) p.id: _mark(p)};
     if (last == null) return const [];
     final out = <AppNotification>[];
     for (final p in pulls) {
@@ -37,7 +83,7 @@ class PullNotifier {
       final old = last[p.id];
       final mine = me == null || p.author.toLowerCase() == me!.toLowerCase();
       AppNotification note(String kind, String title, String body) => AppNotification(
-        id: _id('pr-$kind', p.id, now),
+        id: 'pr-$kind:${p.id}:${_mark(p).head}:${kind == 'checks' ? p.checks.name : p.reviewDecision.name}',
         category: NotificationCategory.pullRequests,
         title: title,
         body: body,
@@ -49,7 +95,7 @@ class PullNotifier {
       if (!mine) {
         final waiting = p.state == PrState.open && p.reviewDecision == ReviewDecision.reviewRequired;
         final wasWaiting =
-            old != null && old.state == PrState.open && old.reviewDecision == ReviewDecision.reviewRequired;
+            old != null && old.state == PrState.open && old.review == ReviewDecision.reviewRequired;
         if (waiting && !wasWaiting) {
           out.add(note('review', 'Review requested on PR #${p.number}', '${p.title} · by ${p.author}'));
         }
@@ -70,7 +116,7 @@ class PullNotifier {
           out.add(note('checks', 'Checks passed on PR #${p.number}', p.title));
         }
       }
-      if (p.reviewDecision != old.reviewDecision) {
+      if (p.reviewDecision != old.review) {
         switch (p.reviewDecision) {
           case ReviewDecision.approved:
             out.add(note('approved', 'PR #${p.number} approved', '${p.title} is ready to merge.'));
@@ -108,7 +154,8 @@ AppNotification? boardNotification(BoardChange c, DateTime now, {String? me}) {
       return null;
   }
   return AppNotification(
-    id: _id('board-${c.kind.name}', item.id, now),
+    // Stable per item version: the app and the background check agree.
+    id: 'board-${c.kind.name}:${item.id}:${item.updatedAt.microsecondsSinceEpoch}',
     category: NotificationCategory.board,
     title: title,
     body: item.number == null ? c.boardTitle : item.title,
@@ -211,7 +258,7 @@ AppNotification outboxFailureNotification(OutboxOp op, DateTime now) {
     _ => 'Change',
   };
   return AppNotification(
-    id: _id('outbox', op.id, now),
+    id: 'outbox:${op.id}', // once per lost change
     category: NotificationCategory.syncVault,
     title: title.isEmpty ? "$what didn't sync" : "$what of \"$title\" didn't sync",
     body: op.lastError ?? 'GitHub could not be reached.',

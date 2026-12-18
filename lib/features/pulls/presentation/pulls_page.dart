@@ -2,6 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../../core/layout/phone_scope.dart';
+import '../../../core/shell/phone_shell.dart';
+import '../../../core/widgets/phone_widgets.dart';
 import '../../../core/link_opener.dart';
 import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
@@ -67,6 +70,17 @@ class PullsPage extends ConsumerWidget {
         .map((p) => p.projectId)
         .toSet()
         .length;
+
+    if (isPhone(context)) {
+      return _PhonePulls(
+        rows: rows,
+        projects: projects,
+        projectCounts: projectCounts,
+        statusCounts: {
+          for (final s in PrStatusFilter.values) s: projectScoped.where((p) => s.matches(p.state)).length,
+        },
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -176,6 +190,211 @@ class PullsPage extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Phone: search, status chips and a list of cards; a card opens its
+/// detail full screen (back returns to the list).
+class _PhonePulls extends ConsumerStatefulWidget {
+  const _PhonePulls({
+    required this.rows,
+    required this.projects,
+    required this.projectCounts,
+    required this.statusCounts,
+  });
+
+  final List<PullRequest> rows;
+  final List<Project> projects;
+  final Map<String, int> projectCounts;
+  final Map<PrStatusFilter, int> statusCounts;
+
+  @override
+  ConsumerState<_PhonePulls> createState() => _PhonePullsState();
+}
+
+class _PhonePullsState extends ConsumerState<_PhonePulls> {
+  String? _open;
+
+  @override
+  Widget build(BuildContext context) {
+    final view = ref.watch(pullsViewProvider);
+    final controller = ref.read(pullsViewProvider.notifier);
+    final open =
+        widget.rows.where((p) => p.id == _open).firstOrNull ??
+        (ref.watch(pullsProvider).value ?? const <PullRequest>[]).where((p) => p.id == _open).firstOrNull;
+
+    if (open != null) {
+      return PhoneBackHandler(
+        active: true,
+        onBack: () => setState(() => _open = null),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
+              child: Row(
+                children: [
+                  TextButton.icon(
+                    key: const Key('pulls.backToList'),
+                    onPressed: () => setState(() => _open = null),
+                    icon: const Icon(Icons.arrow_back, size: 18),
+                    label: const Text('All pull requests'),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(child: _PullDetail(pr: open, phone: true)),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: SearchField(
+                  hint: 'Search PRs',
+                  width: double.infinity,
+                  onChanged: controller.setQuery,
+                ),
+              ),
+              const SizedBox(width: 8),
+              ProjectFilterButton(
+                projects: widget.projects,
+                selected: view.projectIds,
+                counts: widget.projectCounts,
+                onToggle: controller.toggleProject,
+                onAll: controller.allProjects,
+              ),
+            ],
+          ),
+        ),
+        PhoneChipBar(
+          key: const Key('pulls.statuses'),
+          children: [
+            for (final s in PrStatusFilter.values)
+              PhoneChip(
+                key: Key('pulls.status.${s.name}'),
+                label: s.label,
+                count: widget.statusCounts[s],
+                selected: view.status == s,
+                onTap: () => controller.setStatus(s),
+              ),
+          ],
+        ),
+        Expanded(
+          child: widget.rows.isEmpty
+              ? PhoneEmpty(
+                  icon: Icons.merge_outlined,
+                  title: 'No pull requests',
+                  text: view.isFiltered ? 'Nothing matches these filters.' : null,
+                  action: view.isFiltered
+                      ? OutlinedButton(onPressed: controller.clear, child: const Text('Clear filters'))
+                      : null,
+                )
+              : ListView.separated(
+                  key: const Key('pulls.list'),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                  itemCount: widget.rows.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (context, i) => _card(widget.rows[i]),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _card(PullRequest pr) {
+    final checks = checksLook(pr.checks);
+    final (reviewText, review) = reviewLook(pr);
+    return Material(
+      color: AppColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.xl),
+        side: const BorderSide(color: AppColors.borderStrong),
+      ),
+      child: InkWell(
+        key: Key('pr.${pr.id}'),
+        customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.xl)),
+        onTap: () {
+          ref.read(pullsViewProvider.notifier).select(pr.id);
+          setState(() => _open = pr.id);
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(color: stateDot(pr.state), shape: BoxShape.circle),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      pr.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Padding(
+                padding: const EdgeInsets.only(left: 18),
+                child: Text(
+                  pr.branchSummary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.mono.copyWith(color: AppColors.textMuted),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Padding(
+                padding: const EdgeInsets.only(left: 18),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ProjectSwatch(pr.projectId, size: 8),
+                        const SizedBox(width: 6),
+                        Text(
+                          pr.projectId,
+                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                        ),
+                      ],
+                    ),
+                    StatusPill(label: pr.checksSummary, fg: checks.fg, bg: checks.bg, dot: checks.dot),
+                    StatusPill(label: reviewText, fg: review.fg, bg: review.bg),
+                    Text(
+                      formatRelative(pr.updatedAt),
+                      style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -347,9 +566,12 @@ String formatCheckDuration(Duration d) => formatElapsed(d);
 String checkoutCommand(String branch) => 'git fetch origin $branch && git switch $branch';
 
 class _PullDetail extends ConsumerWidget {
-  const _PullDetail({required this.pr});
+  const _PullDetail({required this.pr, this.phone = false});
 
   final PullRequest pr;
+
+  /// Full screen on a phone: no card around it.
+  final bool phone;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -367,14 +589,16 @@ class _PullDetail extends ConsumerWidget {
     };
     return Container(
       key: const Key('pulls.detail'),
-      margin: const EdgeInsets.fromLTRB(0, 0, 24, 20),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: Border.all(color: AppColors.borderStrong),
-        borderRadius: BorderRadius.circular(AppRadii.xl),
-      ),
+      margin: phone ? EdgeInsets.zero : const EdgeInsets.fromLTRB(0, 0, 24, 20),
+      decoration: phone
+          ? null
+          : BoxDecoration(
+              color: AppColors.surface,
+              border: Border.all(color: AppColors.borderStrong),
+              borderRadius: BorderRadius.circular(AppRadii.xl),
+            ),
       child: ListView(
-        padding: const EdgeInsets.all(18),
+        padding: phone ? const EdgeInsets.fromLTRB(16, 4, 16, 24) : const EdgeInsets.all(18),
         children: [
           Text(
             '${pr.projectId} · #${pr.number} · $stateLabel',

@@ -14,6 +14,7 @@ import '../../../core/widgets/chat_list.dart';
 import 'agents_controller.dart';
 import 'requirement_controller.dart';
 import 'run_drawer.dart';
+import 'phone_chats.dart';
 
 enum ChatFilter {
   all('All'),
@@ -48,6 +49,7 @@ class ChatsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(phoneChatsProvider)) return const PhoneChats();
     final threads = ref.watch(agentThreadsProvider).value ?? const <AgentThread>[];
     final filter = ref.watch(chatFilterProvider);
     final shown = threads.where(filter.matches).toList();

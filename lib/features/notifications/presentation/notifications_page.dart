@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../../core/layout/phone_scope.dart';
+import '../../../core/widgets/phone_widgets.dart';
 import '../../../core/providers.dart';
 import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
@@ -74,6 +76,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
       groups.putIfAbsent(group(n.at), () => []).add(n);
     }
 
+    final phone = isPhone(context);
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -82,11 +85,15 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 18, 24, 12),
+              padding: phone
+                  ? const EdgeInsets.fromLTRB(8, 4, 4, 0)
+                  : const EdgeInsets.fromLTRB(24, 18, 24, 12),
               child: Row(
                 children: [
-                  const Text('Notifications', style: AppText.pageTitle),
-                  const SizedBox(width: 12),
+                  if (!phone) ...[
+                    const Text('Notifications', style: AppText.pageTitle),
+                    const SizedBox(width: 12),
+                  ],
                   if (unread > 0)
                     StatusPill(label: '$unread new', fg: AppColors.onAccent, bg: AppColors.accent),
                   const Spacer(),
@@ -110,13 +117,11 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Wrap(
-                spacing: 8,
+            if (phone)
+              PhoneChipBar(
                 children: [
                   for (final f in filters)
-                    ToggleChip(
+                    PhoneChip(
                       key: Key('notifications.filter.${f.name}'),
                       label: f.label,
                       selected: _filter == f,
@@ -124,9 +129,26 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                       onTap: () => setState(() => _filter = f),
                     ),
                 ],
+              )
+            else ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final f in filters)
+                      ToggleChip(
+                        key: Key('notifications.filter.${f.name}'),
+                        label: f.label,
+                        selected: _filter == f,
+                        count: f.category == null ? null : all.where((n) => n.category == f.category).length,
+                        onTap: () => setState(() => _filter = f),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
+              const SizedBox(height: 12),
+            ],
             Expanded(
               child: shown.isEmpty
                   ? const Center(
@@ -136,7 +158,9 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                       ),
                     )
                   : ListView(
-                      padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                      padding: phone
+                          ? const EdgeInsets.fromLTRB(16, 0, 16, 24)
+                          : const EdgeInsets.fromLTRB(24, 0, 24, 24),
                       children: [
                         for (final g in groups.entries) ...[
                           Padding(

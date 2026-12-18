@@ -36,17 +36,17 @@ void main() {
       expect(find.byKey(Key('nav.${route.name}')), findsNothing, reason: route.name);
     }
     final router = c.read(routerProvider);
-    for (final route in [
-      AppRoute.local,
-      AppRoute.usage,
-      AppRoute.agents,
-      AppRoute.chats,
-      AppRoute.requirement,
-      AppRoute.deployments,
-    ]) {
+    for (final route in [AppRoute.local, AppRoute.usage, AppRoute.agents, AppRoute.requirement]) {
       router.go(route.path);
       await tester.pumpAndSettle();
       expect(router.state.uri.path, AppRoute.board.path, reason: route.name);
+    }
+    // The phone's own views: Chats relays the desktop's agents, Deployments
+    // shows the synced pipeline projects' runs (both under More).
+    for (final route in [AppRoute.chats, AppRoute.deployments]) {
+      router.go(route.path);
+      await tester.pumpAndSettle();
+      expect(router.state.uri.path, route.path, reason: route.name);
     }
     expect(c.read(agentsEnabledProvider), isFalse);
     expect(c.read(pipelinesEnabledProvider), isFalse);
@@ -104,6 +104,31 @@ void main() {
     await tester.tap(find.byKey(const Key('update.page.releasePage')));
     await tester.pumpAndSettle();
     expect(links.opened.single.path, '/alfinjiji/workpulse/releases/tag/v1.2.0');
+    expect(find.byKey(const Key('update.page.apk')), findsNothing, reason: 'this release has no APK');
+  });
+
+  testWidgets('the Update page downloads the release APK on a phone', (tester) async {
+    final links = RecordingLinkOpener();
+    final apk = Uri.parse(
+      'https://github.com/alfinjiji/workpulse/releases/download/v1.2.0/workpulse_1.2.0.apk',
+    );
+    final updater = FakeUpdater()
+      ..installKind = InstallKind.apk
+      ..offered = Release(version: '1.2.0', notes: 'New', publishedAt: DateTime(2026, 12, 1), apkUrl: apk);
+    final c = await pumpApp(
+      tester,
+      size: const Size(390, 844),
+      capabilities: Capabilities.android,
+      links: links,
+      overrides: [updaterProvider.overrideWithValue(updater)],
+    );
+    c.read(routerProvider).go(AppRoute.update.path);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.byKey(const Key('update.page.apk')));
+    await tester.tap(find.byKey(const Key('update.page.apk')));
+    await tester.pumpAndSettle();
+    expect(links.opened.single, apk);
   });
 
   test('without capabilities: no window manager, no Docker socket, no folder scan', () async {

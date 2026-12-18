@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -72,10 +73,12 @@ class LoginPage extends ConsumerWidget {
                   },
                 ),
                 const SizedBox(height: 28),
-                const Text(
-                  "Your token is kept in the system keyring (or a private file only you can read) and never leaves this device. You'll stay signed in next time.",
+                Text(
+                  Platform.isAndroid
+                      ? "Your token is kept in this phone's secure storage and never leaves it. You'll stay signed in next time."
+                      : "Your token is kept in the system keyring (or a private file only you can read) and never leaves this device. You'll stay signed in next time.",
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.textFaint),
+                  style: const TextStyle(fontSize: 12, height: 1.5, color: AppColors.textFaint),
                 ),
               ],
             ),

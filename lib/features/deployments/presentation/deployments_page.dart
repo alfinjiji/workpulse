@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../../core/layout/phone_scope.dart';
 import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
 import '../../../core/router/routes.dart';
@@ -16,6 +17,7 @@ import 'deploy_widgets.dart';
 import 'deployments_providers.dart';
 import 'deployments_table.dart';
 import 'hosts_tab.dart';
+import 'phone_deployments.dart';
 import 'release_board.dart';
 import 'runs_table.dart';
 
@@ -27,6 +29,7 @@ class DeploymentsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (isPhone(context)) return const PhoneDeployments();
     final tab = ref.watch(deploymentsTabProvider);
     final pipelines = ref.watch(enabledPipelinesProvider);
     return Column(

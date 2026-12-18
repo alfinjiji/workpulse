@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import '../background/background_check.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -17,14 +19,19 @@ import '../router/routes.dart';
 import 'window_controls.dart';
 
 import '../theme/app_theme.dart';
+import '../layout/phone_scope.dart';
+import 'phone_shell.dart';
 import 'sidebar.dart';
 import 'title_bar.dart';
 
 /// Title bar on top, sidebar on the left, the current screen on the right.
 class AppShell extends ConsumerStatefulWidget {
-  const AppShell({super.key, required this.location, required this.child});
+  const AppShell({super.key, required this.location, required this.child, this.query = const {}});
 
   final String location;
+
+  /// The URL's query (`?view=` picks the Notes, Todos or Stickies title).
+  final Map<String, String> query;
   final Widget child;
 
   @override
@@ -58,6 +65,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     // Stickies and todos can be edited from any screen, so sync starts here.
     ref.listenManual(notesSyncSchedulerProvider, (_, _) {});
     ref.listenManual(configSyncSchedulerProvider, (_, _) {});
+    // Phone: PR and board checks every 15 minutes with the app closed.
+    ref.read(backgroundScheduleProvider);
     // Marks deploys from this machine that a previous session left running as failed.
     if (ref.read(pipelinesEnabledProvider)) ref.read(localDeployerProvider);
     // The agent run loop starts once Agents (beta) is on (it idles while off).
@@ -150,6 +159,9 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 
   Widget _scaffold() {
+    if (MediaQuery.sizeOf(context).width < kPhoneBreakpoint) {
+      return PhoneShell(location: location, query: widget.query, child: child);
+    }
     return Scaffold(
       backgroundColor: AppColors.background,
       // Keeps clear of a phone's status and navigation bars; no insets on desktop.

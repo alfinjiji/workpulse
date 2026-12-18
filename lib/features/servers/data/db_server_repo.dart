@@ -76,6 +76,10 @@ class DbServerRepo implements ServerRepo {
   Future<AppResult<String>> readPrivateKey(String path, {String? passphrase}) async =>
       _keys.readPrivateKey(path, passphrase: passphrase);
 
+  @override
+  Future<AppResult<String>> openPrivateKey(String pem, {String? passphrase}) async =>
+      _keys.openPrivateKey(pem, passphrase: passphrase);
+
   static ServerProfile toProfile(Server r) => ServerProfile(
     id: r.id,
     projectId: r.projectId,

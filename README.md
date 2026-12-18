@@ -1,6 +1,6 @@
 # WorkPulse
 
-One Linux desktop app for a developer's working day. It shows GitHub Projects (v2) boards and PRs, runs local Docker Compose projects (one at a time), and has terminals, an encrypted credential vault, prod SSH, and notes, sticky notes and todos. An Android companion follows later from the same code.
+One Linux desktop app for a developer's working day. It shows GitHub Projects (v2) boards and PRs, runs local Docker Compose projects (one at a time), and has terminals, an encrypted credential vault, prod SSH, and notes, sticky notes and todos. An Android companion is built from the same code ([docs](docs/android/README.md)).
 
 - Plan: [Implementation plan](https://claude.ai/artifact/F4LgpydFjas7okdkxRJaPT) · [UI prototype](https://claude.ai/artifact/GA5qtFUbCXP7X3vwBazAHd) · [plan.md](plan.md)
 - Work is tracked as ordered issues `01`–`16` on the WorkPulse project board.
@@ -28,30 +28,22 @@ flutter analyze && (cd packages/workpulse_core && dart analyze && dart test)
 flutter test
 ```
 
-## Android (in progress)
+## Android
 
-A phone app is being built from the same code ([plan](docs/plans/android-companion.md), #16).
-So far it leaves out everything that needs this machine (Docker, local shells,
-agents, deploys, runner hosts). Phone layouts, sign-in to Google and
-notifications are still to come.
+A phone app built from the same code ([guide](docs/android/README.md),
+[plan](docs/plans/android-companion.md), #16): Board, PRs, servers with prod
+SSH, the vault with fingerprint unlock, notes, background notifications,
+deployments and agent chats. It leaves out everything that needs this
+machine (Docker, local shells, running agents, local deploys, runner hosts).
 
-### Install the preview APK
+### Install the APK
 
-Each release also has `workpulse_<version>.apk` (one APK for arm64, armv7 and
-x86_64; Android 10 or newer) and its line in `SHA256SUMS`. It is a **preview**:
-it uses the desktop layout, and has no Google sign-in (so no vault or notes)
-and no notifications yet.
-
-```bash
-gh release download v1.0.0 -R alfinjiji/workpulse -p '*.apk' -p SHA256SUMS --clobber
-sha256sum --check --ignore-missing SHA256SUMS
-adb install -r workpulse_1.0.0.apk
-```
-
-Or copy the APK to the phone and open it (allow *Install unknown apps* for the
-app you open it with). Installing a newer APK over it keeps your data. An APK
-signed with a different key (for example a debug build) cannot update it:
-uninstall first.
+Each release has `workpulse_<version>.apk` (one APK for arm64, armv7 and
+x86_64; Android 10 or newer) and its line in `SHA256SUMS`. Download it on the
+phone and open it, or see [docs/android](docs/android/README.md) for `adb`,
+first run, the Google sign-in setup and the device checklist. Installing a
+newer APK over it keeps your data; the app offers new versions under
+More → Update.
 
 ### Build
 
@@ -83,7 +75,8 @@ keytool -genkeypair -v -keystore workpulse-release.jks -alias workpulse \
 | `WORKPULSE_ANDROID_KEY_ALIAS` | `workpulse` |
 | `WORKPULSE_ANDROID_KEY_PASSWORD` | the key password (the same as the keystore password unless you set one) |
 
-The Android Google sign-in (#16 phase 3) will need this key's SHA-1:
+The Android Google sign-in needs this key's SHA-1 on an Android OAuth client
+([setup](docs/android/README.md#google-sign-in-setup-once-by-the-google-cloud-project-owner)):
 `keytool -list -v -keystore workpulse-release.jks -alias workpulse`.
 
 ## Install on Ubuntu
@@ -91,7 +84,7 @@ The Android Google sign-in (#16 phase 3) will need this key's SHA-1:
 WorkPulse is a `.deb` package installed with apt (x86_64, Ubuntu 22.04 or
 newer). Each [release](https://github.com/alfinjiji/workpulse/releases) has
 `workpulse_<version>_amd64.deb` and a `SHA256SUMS` file (and the Android
-preview APK, see [Android](#install-the-preview-apk)). Replace `1.0.0` below
+APK, see [Android](#install-the-apk)). Replace `1.0.0` below
 with the version you install.
 
 The repository is private, so downloads need your GitHub login: the GitHub CLI

@@ -10,6 +10,7 @@ import '../../../core/widgets/agent_avatar.dart';
 import '../../../core/widgets/settings_row.dart';
 import '../../agents/presentation/agents_controller.dart';
 import 'custom_role_dialog.dart';
+import 'relay_phones_section.dart';
 
 /// Settings → Agents (#93): the AI provider, model per role, the local
 /// model, how much this laptop runs at once, auto-pick and caps per project,
@@ -262,6 +263,8 @@ class AgentsSettings extends ConsumerWidget {
             ),
           ],
         ),
+        const SizedBox(height: 18),
+        const RelayPhonesSection(),
       ],
     );
   }

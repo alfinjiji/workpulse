@@ -11,27 +11,44 @@ class SettingsRow extends StatelessWidget {
   final Widget trailing;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 12),
-    child: Row(
+  Widget build(BuildContext context) {
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Column(
+        Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+        if (subtitle != null) ...[
+          const SizedBox(height: 3),
+          Text(subtitle!, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+        ],
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // On a phone, buttons and pickers go under the text; switches stay beside it.
+          final inline = box.maxWidth >= 480 || trailing is SettingsSwitch || trailing is Switch;
+          if (inline) {
+            return Row(
+              children: [
+                Expanded(child: text),
+                const SizedBox(width: 16),
+                trailing,
+              ],
+            );
+          }
+          return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-              if (subtitle != null) ...[
-                const SizedBox(height: 3),
-                Text(subtitle!, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
-              ],
+              text,
+              const SizedBox(height: 10),
+              Align(alignment: Alignment.centerLeft, child: trailing),
             ],
-          ),
-        ),
-        const SizedBox(width: 16),
-        trailing,
-      ],
-    ),
-  );
+          );
+        },
+      ),
+    );
+  }
 }
 
 /// A labelled switch with the row's title as its semantic label.

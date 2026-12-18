@@ -54,6 +54,9 @@ import '../features/usage/data/auto_clean_scheduler.dart';
 import '../features/usage/data/disk_tools.dart';
 import '../features/usage/data/system_details.dart';
 import '../features/usage/data/system_monitor.dart';
+import '../features/vault/data/android_google_auth.dart';
+import '../features/vault/data/device_auth.dart';
+import 'platform/android_window.dart';
 import '../features/vault/data/google_auth.dart';
 import '../features/vault/data/sheets_vault_repo.dart';
 import 'app_settings.dart';
@@ -340,9 +343,13 @@ final terminalLauncherProvider = Provider<TerminalLauncher>(
 const kGoogleClientId = String.fromEnvironment('GOOGLE_CLIENT_ID');
 const kGoogleClientSecret = String.fromEnvironment('GOOGLE_CLIENT_SECRET');
 
-/// Google sign-in for the vault; null in demo mode.
-final googleAuthProvider = Provider<GoogleAuth?>((ref) {
+/// Google sign-in for the vault; null in demo mode. Android uses the system
+/// sheet (its OAuth client is matched by package and signing key).
+final googleAuthProvider = Provider<GoogleAccount?>((ref) {
   if (ref.watch(githubDemoProvider)) return null;
+  if (Platform.isAndroid) {
+    return AndroidGoogleAuth(http: ref.watch(httpClientProvider), store: ref.watch(secureStoreProvider));
+  }
   return GoogleAuth(
     clientId: kGoogleClientId,
     clientSecret: kGoogleClientSecret,
@@ -715,13 +722,22 @@ final resourceHistoryProvider = NotifierProvider<ResourceHistoryController, Reso
   ResourceHistoryController.new,
 );
 
-/// Desktop pop-ups; null in demo mode and on Android (the bell only, until
-/// Android notifications arrive with #16 phase 5).
+/// Pop-ups: the desktop's notification service, or Android's tray. Null in
+/// demo mode.
 final desktopNotifierProvider = Provider<DesktopNotifier?>(
-  (ref) => ref.watch(githubDemoProvider) || !ref.watch(capabilitiesProvider).hasWindowControls
+  (ref) =>
+      ref.watch(githubDemoProvider) ||
+          (!ref.watch(capabilitiesProvider).hasWindowControls && !Platform.isAndroid)
       ? null
       : LocalDesktopNotifier(),
 );
+
+/// Asks Android 13+ for the notification permission; true when granted (or
+/// not needed). Always true off Android.
+final notificationPermissionProvider = Provider<Future<bool> Function()>((ref) {
+  final n = ref.watch(desktopNotifierProvider);
+  return () async => !Platform.isAndroid || n is! LocalDesktopNotifier || await n.requestPermission();
+});
 
 final notificationCenterProvider = Provider<NotificationCenter>((ref) {
   if (ref.watch(githubDemoProvider)) return FakeNotificationCenter();
@@ -746,10 +762,11 @@ final notificationSourcesProvider = Provider<void>((ref) {
     boardChanges: board.changes(),
     syncFailures: board.syncFailures(),
     dockerEvents: ref.watch(capabilitiesProvider).hasDocker ? ref.watch(dockerEngineProvider).events() : null,
+    baselines: ref.watch(settingsStoreProvider),
   );
   ref.onDispose(sources.dispose);
   ref.listen(pullsProvider, (_, next) {
-    if (next case AsyncData(:final value)) sources.onPulls(value);
+    if (next case AsyncData(:final value)) unawaited(sources.onPulls(value));
   });
   // The resource meter reads this machine's /proc, /sys and Docker; every
   // mounted disk is checked every five minutes.
@@ -1308,3 +1325,23 @@ final agentMessagesProvider = StreamProvider.family<List<AgentMessage>, String>(
 final cliInfoProvider = FutureProvider<AppResult<CliInfo>>((ref) => ref.watch(agentRuntimeProvider).detect());
 
 final localModelAvailableProvider = FutureProvider<bool>((ref) => ref.watch(localModelProvider).available());
+
+/// The phone's Deployments screen (runs of synced pipeline projects): on a
+/// device without local deploys, once any pipeline project has synced.
+final phoneDeploymentsProvider = Provider<bool>(
+  (ref) =>
+      !ref.watch(capabilitiesProvider).hasLocalDeploy &&
+      (ref.watch(pipelineProjectsProvider).value ?? const <PipelineProject>[]).any((p) => p.enabled),
+);
+
+/// The phone's Chats screen (desktop agents through the relay).
+final phoneChatsProvider = Provider<bool>((ref) => !ref.watch(capabilitiesProvider).hasLocalAgents);
+
+/// Fingerprint, face or screen lock; null where the device has none to offer
+/// (desktop), so callers skip the check there.
+final deviceAuthProvider = Provider<DeviceAuth?>((ref) {
+  return Platform.isAndroid ? LocalDeviceAuth() : null;
+});
+
+/// Android's secure window flag and sensitive copies (no-ops elsewhere).
+final androidWindowProvider = Provider<AndroidWindow>((ref) => AndroidWindow(enabled: Platform.isAndroid));

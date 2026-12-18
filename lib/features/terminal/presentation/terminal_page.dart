@@ -1,4 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/layout/phone_scope.dart';
+import 'phone_terminal.dart';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
@@ -85,6 +89,7 @@ class TerminalPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (isPhone(context)) return const PhoneTerminal();
     final tabs = ref.watch(terminalTabsProvider);
     final active = tabs.active;
     final controller = ref.read(terminalTabsProvider.notifier);

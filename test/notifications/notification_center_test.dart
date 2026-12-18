@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:workpulse/core/db/database.dart';
+import 'package:workpulse/core/settings_store.dart';
 import 'package:workpulse/features/notifications/data/db_notification_center.dart';
 import 'package:workpulse/features/notifications/data/desktop_notifier.dart';
 import 'package:workpulse/features/notifications/data/notification_sources.dart';
@@ -61,6 +62,15 @@ void main() {
       expect(a.projectId, 'nestofar');
       expect(a.actions.single.label, 'Logs');
       expect(desktop.shown.map((n) => n.id), ['a', 'b']);
+    });
+
+    test('an id already posted (by the background check or before a restart) is not posted again', () async {
+      await center.post(note('a'));
+      await center.markRead('a');
+      await center.post(note('a', at: t0.add(const Duration(minutes: 5))));
+      final list = await center.watch().first;
+      expect(list.single.read, isTrue, reason: 'stays read');
+      expect(desktop.shown, hasLength(1), reason: 'no second pop-up');
     });
 
     test('categories that are off are dropped; DND hours keep them off the desktop', () async {
@@ -180,14 +190,48 @@ void main() {
         updatedAt: t0,
         checks: checks,
       );
-      sources
-        ..onPulls([pr(ChecksState.pending)])
-        ..onPulls([pr(ChecksState.failure)]);
+      await sources.onPulls([pr(ChecksState.pending)]);
+      await sources.onPulls([pr(ChecksState.failure)]);
       await pumpEventQueue();
 
       final titles = (await center.watch().first).map((n) => n.title).toSet();
       expect(titles, {'shop-db-1 was killed', 'Checks failed on PR #12'});
       await events.close();
+    });
+
+    test('the PR baseline is kept, so a restart notifies what changed meanwhile', () async {
+      final store = MemorySettingsStore();
+      PullRequest pr(ChecksState checks) => PullRequest(
+        id: 'PR_1',
+        projectId: 'shop',
+        repo: const RepoRef('o', 'shop'),
+        number: 12,
+        title: 'Cart totals',
+        author: 'alfin',
+        state: PrState.open,
+        updatedAt: t0,
+        checks: checks,
+      );
+      final before = NotificationSources(
+        center: center,
+        me: () => 'alfin',
+        diskWarnPercent: () => 10,
+        baselines: store,
+      );
+      await before.onPulls([pr(ChecksState.pending)]);
+      await before.dispose();
+      expect(store.values[kPrBaselineKey], isNotNull);
+
+      final after = NotificationSources(
+        center: center,
+        me: () => 'alfin',
+        diskWarnPercent: () => 10,
+        baselines: store,
+      );
+      await after.onPulls([pr(ChecksState.failure)]);
+      await pumpEventQueue();
+      expect((await center.watch().first).map((n) => n.title), ['Checks failed on PR #12']);
+      await after.dispose();
     });
 
     test('low disk warns once; a notes sync error once until it recovers', () async {

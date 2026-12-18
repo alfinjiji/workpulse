@@ -3,7 +3,12 @@ import 'dart:async';
 import 'package:logging/logging.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../../core/settings_store.dart';
+
 final _log = Logger('notifications');
+
+/// Settings key of the last PR poll, shared by the app and the background check.
+const kPrBaselineKey = 'notify.prBaseline';
 
 /// Watches everything that can go wrong (or right) and posts it to the bell:
 /// - PR polls (checks, reviews) and board poll diffs,
@@ -24,6 +29,7 @@ class NotificationSources {
     Stream<BoardChange>? boardChanges,
     Stream<OutboxOp>? syncFailures,
     Stream<DockerEvent>? dockerEvents,
+    this.baselines,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now {
     void on<T>(Stream<T>? s, void Function(T) handle) {
@@ -38,6 +44,10 @@ class NotificationSources {
 
   final NotificationCenter center;
 
+  /// Where the last PR poll is kept across restarts (and shared with the
+  /// background check); null: the first poll after a start stays quiet.
+  final SettingsStore? baselines;
+
   /// The signed-in GitHub login, if known.
   final String? Function() me;
   final int Function() diskWarnPercent;
@@ -49,16 +59,28 @@ class NotificationSources {
   static List<String> _noMounts() => const [];
 
   final _subs = <StreamSubscription<Object?>>[];
-  final _pulls = PullNotifier();
+  PullNotifier? _pulls;
+  Future<void> _pullQueue = Future.value();
   final _containers = ContainerAlerts();
   final _disk = LowDiskAlarm();
   final _battery = LowBatteryAlarm();
   bool _notesFailing = false;
 
-  /// Every PR poll.
-  void onPulls(List<PullRequest> list) {
-    _pulls.me = me();
-    _postAll(_pulls.update(list, _clock()));
+  /// Every PR poll (in order, one at a time: the baseline is read first).
+  Future<void> onPulls(List<PullRequest> list) => _pullQueue = _pullQueue
+      .then((_) => _onPulls(list))
+      .catchError((Object e) => _log.warning('PR diff: $e'));
+
+  Future<void> _onPulls(List<PullRequest> list) async {
+    final pulls = _pulls ??= PullNotifier(baseline: await _readBaseline());
+    pulls.me = me();
+    _postAll(pulls.update(list, _clock()));
+    await baselines?.write(kPrBaselineKey, pulls.baseline);
+  }
+
+  Future<Map<String, Object?>?> _readBaseline() async {
+    final raw = await baselines?.read(kPrBaselineKey);
+    return raw is Map ? raw.cast<String, Object?>() : null;
   }
 
   void onNotes(NotesSyncStatus s) {

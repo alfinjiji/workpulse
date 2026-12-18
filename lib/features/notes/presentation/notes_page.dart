@@ -10,7 +10,9 @@ import '../../../core/link_opener.dart';
 import '../../../core/note_images.dart';
 import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
+import '../../../core/layout/phone_scope.dart';
 import '../../../core/router/routes.dart';
+import '../../../core/shell/phone_shell.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import '../../../core/widgets/markdown_view.dart';
@@ -92,6 +94,9 @@ class _NotesPageState extends ConsumerState<NotesPage> {
   String? _selected;
   StickyColor _newColor = StickyColor.yellow;
 
+  /// Phone: a note is open full screen (the list otherwise).
+  bool _open = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -115,7 +120,10 @@ class _NotesPageState extends ConsumerState<NotesPage> {
             updatedAt: DateTime.now(),
           ),
         );
-    setState(() => _selected = note.id);
+    setState(() {
+      _selected = note.id;
+      _open = true;
+    });
   }
 
   /// The filtered project, else the selected one.
@@ -149,105 +157,163 @@ class _NotesPageState extends ConsumerState<NotesPage> {
         },
     };
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
-          decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: AppColors.border)),
-          ),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            runSpacing: 12,
-            children: [
-              const Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Notes', style: AppText.pageTitle),
-                  SizedBox(height: 4),
-                  _SyncStatusLine(),
-                ],
-              ),
-              Wrap(
-                spacing: 10,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Segmented<NotesTab>(
-                    semanticLabel: 'Notes view',
-                    options: {for (final t in NotesTab.values) t: t.label},
-                    value: _tab,
-                    onChanged: _show,
-                  ),
-                  ProjectFilterButton(
-                    projects: filterProjects,
-                    selected: _projects,
-                    counts: counts,
-                    onToggle: (id) => setState(() {
-                      _projects = {..._projects};
-                      if (!_projects.remove(id)) _projects.add(id);
-                    }),
-                    onAll: () => setState(() => _projects = {}),
-                  ),
-                  FilledButton(
-                    onPressed: switch (_tab) {
-                      NotesTab.notes => _newNote,
-                      NotesTab.todos => _newTodo,
-                      NotesTab.sticky => () => _newSticky(stickies.length),
-                    },
-                    child: Text(switch (_tab) {
-                      NotesTab.notes => '+ New note',
-                      NotesTab.todos => '+ New task',
-                      NotesTab.sticky => '+ New sticky',
-                    }),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: switch (_tab) {
-            NotesTab.sticky => _StickyBoard(
-              stickies: stickies.where((s) => _inFilter(s.projectId)).toList()
-                ..sort((a, b) => a.position.compareTo(b.position)),
-              allIds: (stickies.toList()..sort((a, b) => a.position.compareTo(b.position)))
-                  .map((s) => s.id)
-                  .toList(),
-              newColor: _newColor,
-              onNewColor: (c) => setState(() => _newColor = c),
-              onNew: () => _newSticky(stickies.length),
-              onOpenNote: (id) {
-                setState(() => _selected = id);
-                _show(NotesTab.notes);
-              },
-            ),
-            NotesTab.todos => TodosView(
-              todos: todos.where((t) => _inFilter(t.projectId)).toList(),
-              onNew: _newTodo,
-            ),
-            NotesTab.notes => _NotesView(
-              notes: sortNotes(notes.where((n) => _inFilter(n.projectId))),
-              selectedId: _selected,
-              onSelect: (id) async {
-                await ref.read(noteAutosaveProvider).flush();
-                setState(() => _selected = id);
-              },
-            ),
-          },
-        ),
-      ],
+    final phone = isPhone(context);
+    final filter = ProjectFilterButton(
+      projects: filterProjects,
+      selected: _projects,
+      counts: counts,
+      onToggle: (id) => setState(() {
+        _projects = {..._projects};
+        if (!_projects.remove(id)) _projects.add(id);
+      }),
+      onAll: () => setState(() => _projects = {}),
     );
+    final VoidCallback onNew = switch (_tab) {
+      NotesTab.notes => _newNote,
+      NotesTab.todos => _newTodo,
+      NotesTab.sticky => () => _newSticky(stickies.length),
+    };
+    final newLabel = switch (_tab) {
+      NotesTab.notes => 'New note',
+      NotesTab.todos => 'New task',
+      NotesTab.sticky => 'New sticky',
+    };
+    final phoneEditing = phone && _tab == NotesTab.notes && _open;
+
+    return PhoneBackHandler(
+      active: phoneEditing,
+      onBack: _closeNote,
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        floatingActionButton: phone && !phoneEditing
+            ? FloatingActionButton.extended(
+                key: const Key('notes.new'),
+                backgroundColor: AppColors.accent,
+                foregroundColor: AppColors.onAccent,
+                onPressed: onNew,
+                icon: const Icon(Icons.add),
+                label: Text(newLabel),
+              )
+            : null,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (phone && !phoneEditing)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                child: Row(
+                  children: [
+                    const Expanded(child: _SyncStatusLine()),
+                    const SizedBox(width: 8),
+                    filter,
+                  ],
+                ),
+              )
+            else if (!phone)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+                decoration: const BoxDecoration(
+                  border: Border(bottom: BorderSide(color: AppColors.border)),
+                ),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  runSpacing: 12,
+                  children: [
+                    const Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Notes', style: AppText.pageTitle),
+                        SizedBox(height: 4),
+                        _SyncStatusLine(),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Segmented<NotesTab>(
+                          semanticLabel: 'Notes view',
+                          options: {for (final t in NotesTab.values) t: t.label},
+                          value: _tab,
+                          onChanged: _show,
+                        ),
+                        filter,
+                        FilledButton(onPressed: onNew, child: Text('+ $newLabel')),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: switch (_tab) {
+                NotesTab.sticky => _StickyBoard(
+                  stickies: stickies.where((s) => _inFilter(s.projectId)).toList()
+                    ..sort((a, b) => a.position.compareTo(b.position)),
+                  allIds: (stickies.toList()..sort((a, b) => a.position.compareTo(b.position)))
+                      .map((s) => s.id)
+                      .toList(),
+                  newColor: _newColor,
+                  onNewColor: (c) => setState(() => _newColor = c),
+                  onNew: () => _newSticky(stickies.length),
+                  onOpenNote: (id) {
+                    setState(() {
+                      _selected = id;
+                      _open = true;
+                    });
+                    _show(NotesTab.notes);
+                  },
+                ),
+                NotesTab.todos => TodosView(
+                  todos: todos.where((t) => _inFilter(t.projectId)).toList(),
+                  onNew: _newTodo,
+                ),
+                NotesTab.notes => _NotesView(
+                  notes: sortNotes(notes.where((n) => _inFilter(n.projectId))),
+                  selectedId: _selected,
+                  phone: phone,
+                  open: _open,
+                  onClose: _closeNote,
+                  onSelect: (id) async {
+                    await ref.read(noteAutosaveProvider).flush();
+                    setState(() {
+                      _selected = id;
+                      _open = true;
+                    });
+                  },
+                ),
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _closeNote() async {
+    await ref.read(noteAutosaveProvider).flush();
+    if (mounted) setState(() => _open = false);
   }
 }
 
 class _NotesView extends ConsumerStatefulWidget {
-  const _NotesView({required this.notes, required this.selectedId, required this.onSelect});
+  const _NotesView({
+    required this.notes,
+    required this.selectedId,
+    required this.onSelect,
+    this.phone = false,
+    this.open = false,
+    this.onClose,
+  });
   final List<Note> notes;
   final String? selectedId;
   final ValueChanged<String> onSelect;
+
+  /// Phone: the list full width, or the [open] note full screen.
+  final bool phone;
+  final bool open;
+  final VoidCallback? onClose;
 
   @override
   ConsumerState<_NotesView> createState() => _NotesViewState();
@@ -350,6 +416,59 @@ class _NotesViewState extends ConsumerState<_NotesView> {
       );
     }
 
+    final listView = ListView(
+      key: const Key('notes.list'),
+      padding: EdgeInsets.fromLTRB(12, 12, 12, widget.phone ? 96 : 12),
+      children: [
+        SearchField(hint: 'Search notes', width: double.infinity, onChanged: (v) => setState(() => _q = v)),
+        if (pinned.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.fromLTRB(4, 14, 4, 6),
+            child: Text('PINNED', style: AppText.overline),
+          ),
+          for (final n in pinned) item(n),
+        ],
+        if (recent.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.fromLTRB(4, 14, 4, 6),
+            child: Text('RECENT', style: AppText.overline),
+          ),
+          for (final n in recent) item(n),
+        ],
+        if (list.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              widget.notes.isEmpty ? 'No notes yet.' : 'No notes match.',
+              style: const TextStyle(fontSize: 13, color: AppColors.textFaint),
+            ),
+          ),
+      ],
+    );
+    if (widget.phone) {
+      if (!widget.open || selected == null) return listView;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
+            child: Row(
+              children: [
+                TextButton.icon(
+                  key: const Key('notes.backToList'),
+                  onPressed: widget.onClose,
+                  icon: const Icon(Icons.arrow_back, size: 18),
+                  label: const Text('All notes'),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _NoteEditor(key: ValueKey(selected.id), note: selected),
+          ),
+        ],
+      );
+    }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -358,35 +477,7 @@ class _NotesViewState extends ConsumerState<_NotesView> {
           decoration: const BoxDecoration(
             border: Border(right: BorderSide(color: AppColors.border)),
           ),
-          child: ListView(
-            padding: const EdgeInsets.all(12),
-            children: [
-              SearchField(
-                hint: 'Search notes',
-                width: double.infinity,
-                onChanged: (v) => setState(() => _q = v),
-              ),
-              if (pinned.isNotEmpty) ...[
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(4, 14, 4, 6),
-                  child: Text('PINNED', style: AppText.overline),
-                ),
-                for (final n in pinned) item(n),
-              ],
-              if (recent.isNotEmpty) ...[
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(4, 14, 4, 6),
-                  child: Text('RECENT', style: AppText.overline),
-                ),
-                for (final n in recent) item(n),
-              ],
-              if (list.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text('No notes match.', style: TextStyle(fontSize: 13, color: AppColors.textFaint)),
-                ),
-            ],
-          ),
+          child: listView,
         ),
         Expanded(
           child: selected == null
@@ -905,9 +996,15 @@ class _StickyBoard extends ConsumerWidget {
       await ref.read(notesRepoProvider).reorderStickies(ids);
     }
 
+    final phone = isPhone(context);
+    // Phone: two stickies a row, filling the width.
+    // (The 2 px drop-target border goes around each card.)
+    final width = phone ? (MediaQuery.sizeOf(context).width - 32 - 12) / 2 - 4 : 220.0;
+    final height = phone ? 150.0 : 160.0;
+
     Widget card(Sticky s, {bool dragging = false}) => Container(
-      width: 220,
-      height: 160,
+      width: width,
+      height: height,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: stickyColor(s.color),
@@ -974,17 +1071,21 @@ class _StickyBoard extends ConsumerWidget {
     );
 
     return ListView(
-      padding: const EdgeInsets.all(24),
+      padding: phone ? const EdgeInsets.fromLTRB(16, 4, 16, 96) : const EdgeInsets.all(24),
       children: [
         Row(
           children: [
-            const Expanded(
+            Expanded(
               child: Text(
-                'Drag to reorder. Click to open.',
-                style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                phone ? 'Hold to reorder, tap to open.' : 'Drag to reorder. Click to open.',
+                style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
               ),
             ),
-            const Text('Colour for new stickies', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+            if (!phone)
+              const Text(
+                'Colour for new stickies',
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+              ),
             const SizedBox(width: 8),
             for (final c in StickyColor.values)
               Semantics(
@@ -1010,18 +1111,15 @@ class _StickyBoard extends ConsumerWidget {
         ),
         const SizedBox(height: 16),
         Wrap(
-          spacing: 16,
-          runSpacing: 16,
+          spacing: phone ? 12 : 16,
+          runSpacing: phone ? 12 : 16,
           children: [
             for (final s in stickies)
               DragTarget<String>(
                 onWillAcceptWithDetails: (d) => d.data != s.id,
                 onAcceptWithDetails: (d) => moveBefore(d.data, s.id),
-                builder: (context, cands, _) => Draggable<String>(
-                  data: s.id,
-                  feedback: Material(type: MaterialType.transparency, child: card(s, dragging: true)),
-                  childWhenDragging: Opacity(opacity: .3, child: card(s)),
-                  child: InkWell(
+                builder: (context, cands, _) {
+                  final tile = InkWell(
                     key: Key('sticky.${s.id}'),
                     borderRadius: BorderRadius.circular(AppRadii.lg + 2),
                     onTap: () => showStickyView(context, ids: [for (final x in stickies) x.id], id: s.id),
@@ -1035,23 +1133,40 @@ class _StickyBoard extends ConsumerWidget {
                       ),
                       child: card(s),
                     ),
+                  );
+                  final feedback = Material(type: MaterialType.transparency, child: card(s, dragging: true));
+                  final ghost = Opacity(opacity: .3, child: card(s));
+                  // A phone drags on a long press so that a swipe still scrolls.
+                  return phone
+                      ? LongPressDraggable<String>(
+                          data: s.id,
+                          feedback: feedback,
+                          childWhenDragging: ghost,
+                          child: tile,
+                        )
+                      : Draggable<String>(
+                          data: s.id,
+                          feedback: feedback,
+                          childWhenDragging: ghost,
+                          child: tile,
+                        );
+                },
+              ),
+            if (!phone)
+              InkWell(
+                onTap: onNew,
+                borderRadius: BorderRadius.circular(AppRadii.lg),
+                child: Container(
+                  width: width,
+                  height: height,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(AppRadii.lg),
+                    border: Border.all(color: AppColors.borderInput),
                   ),
+                  child: const Text('+ New sticky', style: TextStyle(color: AppColors.textMuted)),
                 ),
               ),
-            InkWell(
-              onTap: onNew,
-              borderRadius: BorderRadius.circular(AppRadii.lg),
-              child: Container(
-                width: 220,
-                height: 160,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadii.lg),
-                  border: Border.all(color: AppColors.borderInput),
-                ),
-                child: const Text('+ New sticky', style: TextStyle(color: AppColors.textMuted)),
-              ),
-            ),
           ],
         ),
       ],
@@ -1080,10 +1195,14 @@ class _SyncStatusLine extends ConsumerWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          text,
-          key: const Key('notes.syncStatus'),
-          style: TextStyle(fontSize: 12, color: color),
+        Flexible(
+          child: Text(
+            text,
+            key: const Key('notes.syncStatus'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: color),
+          ),
         ),
         if (scheduler != null && status is! NotesSyncing) ...[
           const SizedBox(width: 8),

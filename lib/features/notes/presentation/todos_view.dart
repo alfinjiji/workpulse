@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../../core/layout/phone_scope.dart';
+
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/project_colors.dart';
@@ -87,73 +90,143 @@ class _TodosViewState extends ConsumerState<TodosView> {
     String projectName(String? id) =>
         id == null ? 'General' : projects.where((p) => p.id == id).firstOrNull?.label ?? id;
 
-    Widget row(Todo t) => Container(
+    final phone = isPhone(context);
+
+    // Phone: title over "project · date"; tap to edit, bin to delete.
+    Widget phoneRow(Todo t) => InkWell(
       key: Key('todo.${t.id}'),
-      padding: const EdgeInsets.symmetric(vertical: 7),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppColors.border)),
+      onTap: () => showDialog<void>(
+        context: context,
+        builder: (_) => TodoDialog(todo: t),
       ),
-      child: Row(
-        children: [
-          TodoCheck(t),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              t.firstLine,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13.5,
-                color: t.done ? AppColors.textFaint : AppColors.text,
-                decoration: t.done ? TextDecoration.lineThrough : null,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 56),
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: AppColors.border)),
+        ),
+        child: Row(
+          children: [
+            TodoCheck(t),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    t.firstLine,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: t.done ? AppColors.textFaint : AppColors.text,
+                      decoration: t.done ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      if (t.projectId != null) ...[ProjectSwatch(t.projectId!), const SizedBox(width: 6)],
+                      Flexible(
+                        child: Text(
+                          projectName(t.projectId),
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                        ),
+                      ),
+                      if (todoDate(t).isNotEmpty)
+                        Text(
+                          ' · ${todoDate(t)}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: t.isOverdue(now) ? AppColors.dangerText : AppColors.textMuted,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
               ),
             ),
-          ),
-          const SizedBox(width: 12),
-          SizedBox(
-            width: 140,
+            IconButton(
+              key: Key('todo.delete.${t.id}'),
+              tooltip: 'Delete task',
+              icon: const Icon(Icons.delete_outline, size: 20, color: AppColors.textFaint),
+              onPressed: () => unawaited(deleteTodoWithConfirm(context, ref, t)),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    Widget row(Todo t) => phone
+        ? phoneRow(t)
+        : Container(
+            key: Key('todo.${t.id}'),
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: AppColors.border)),
+            ),
             child: Row(
               children: [
-                if (t.projectId != null) ...[ProjectSwatch(t.projectId!), const SizedBox(width: 7)],
+                TodoCheck(t),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    projectName(t.projectId),
+                    t.firstLine,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: t.done ? AppColors.textFaint : AppColors.text,
+                      decoration: t.done ? TextDecoration.lineThrough : null,
+                    ),
                   ),
+                ),
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: 140,
+                  child: Row(
+                    children: [
+                      if (t.projectId != null) ...[ProjectSwatch(t.projectId!), const SizedBox(width: 7)],
+                      Expanded(
+                        child: Text(
+                          projectName(t.projectId),
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(
+                  width: 48,
+                  child: Text(
+                    todoDate(t),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: t.isOverdue(now) ? AppColors.dangerText : AppColors.textMuted,
+                    ),
+                  ),
+                ),
+                _RowAction(
+                  key: Key('todo.edit.${t.id}'),
+                  tooltip: 'Edit task',
+                  icon: Icons.edit_outlined,
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => TodoDialog(todo: t),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                _RowAction(
+                  key: Key('todo.delete.${t.id}'),
+                  tooltip: 'Delete task',
+                  icon: Icons.delete_outline,
+                  onPressed: () => unawaited(deleteTodoWithConfirm(context, ref, t)),
                 ),
               ],
             ),
-          ),
-          SizedBox(
-            width: 48,
-            child: Text(
-              todoDate(t),
-              style: TextStyle(
-                fontSize: 12,
-                color: t.isOverdue(now) ? AppColors.dangerText : AppColors.textMuted,
-              ),
-            ),
-          ),
-          _RowAction(
-            key: Key('todo.edit.${t.id}'),
-            tooltip: 'Edit task',
-            icon: Icons.edit_outlined,
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (_) => TodoDialog(todo: t),
-            ),
-          ),
-          const SizedBox(width: 4),
-          _RowAction(
-            key: Key('todo.delete.${t.id}'),
-            tooltip: 'Delete task',
-            icon: Icons.delete_outline,
-            onPressed: () => unawaited(deleteTodoWithConfirm(context, ref, t)),
-          ),
-        ],
-      ),
-    );
+          );
 
     Widget heading(String text, int count, {Color color = AppColors.textMuted}) => Padding(
       padding: const EdgeInsets.only(top: 18, bottom: 4),
@@ -161,12 +234,13 @@ class _TodosViewState extends ConsumerState<TodosView> {
     );
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+      padding: phone ? const EdgeInsets.fromLTRB(16, 0, 8, 96) : const EdgeInsets.fromLTRB(24, 16, 24, 24),
       children: [
-        const Text(
-          'Click the circle to complete or reopen a task',
-          style: TextStyle(fontSize: 12, color: AppColors.textMuted),
-        ),
+        if (!phone)
+          const Text(
+            'Click the circle to complete or reopen a task',
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+          ),
         if (sections.overdue.isNotEmpty) ...[
           heading('OVERDUE', sections.overdue.length, color: AppColors.dangerText),
           for (final t in sections.overdue) row(t),
