@@ -3,10 +3,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard, KeyEvent, KeyboardLockMode;
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../../core/layout/phone_scope.dart';
 import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
+import '../../../core/widgets/phone_widgets.dart';
 import 'add_credential_dialog.dart';
 import 'vault_controller.dart';
 import 'vault_setup.dart';
@@ -59,6 +61,32 @@ class _VaultUnlockCardState extends ConsumerState<VaultUnlockCard> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    // Phone: offer the fingerprint right away when a key is kept for it.
+    if (!widget.compact) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        final can = await ref.read(vaultDeviceUnlockProvider.future);
+        if (can && mounted) await _unlockWithDevice();
+      });
+    }
+  }
+
+  Future<void> _unlockWithDevice() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final r = await ref.read(vaultSessionProvider.notifier).unlockWithDevice();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = switch (r) {
+        DeviceAuthResult.unavailable =>
+          'Fingerprint or face unlock isn\'t set up on this phone. Use the passphrase.',
+        null => 'Unlock with the passphrase once to turn fingerprint unlock back on.',
+        _ => null,
+      };
+    });
   }
 
   bool _onKey(KeyEvent _) {
@@ -160,6 +188,15 @@ class _VaultUnlockCardState extends ConsumerState<VaultUnlockCard> {
           onPressed: _busy ? null : _unlock,
           child: Text(_busy ? 'Unlocking…' : 'Unlock vault'),
         ),
+        if (ref.watch(vaultDeviceUnlockProvider).value ?? false) ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const Key('vault.unlockDevice'),
+            onPressed: _busy ? null : _unlockWithDevice,
+            icon: const Icon(Icons.fingerprint, size: 18),
+            label: const Text('Unlock with fingerprint'),
+          ),
+        ],
         TextButton(
           key: const Key('vault.useRecovery'),
           onPressed: _busy
@@ -185,6 +222,7 @@ class _VaultUnlockCardState extends ConsumerState<VaultUnlockCard> {
     return Center(
       child: Container(
         width: 420,
+        margin: const EdgeInsets.all(16),
         padding: const EdgeInsets.all(24),
         decoration: BoxDecoration(
           color: AppColors.surface,
@@ -315,6 +353,21 @@ class _UnlockedVaultState extends ConsumerState<_UnlockedVault> {
     final rows = searched.where((e) => _env == null || e.env == _env).toList()
       ..sort((a, b) => b.env.index.compareTo(a.env.index));
     final left = session.locksAt?.difference(DateTime.now());
+    if (isPhone(context)) {
+      // The phone follows the project picked in the app bar.
+      final project = ref.watch(selectedProjectProvider);
+      if (project != _project) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            setState(() {
+              _project = project;
+              _revealed.clear();
+            });
+          }
+        });
+      }
+      return _phone(session, entries, searched.length, searched, rows, left);
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -494,6 +547,186 @@ class _UnlockedVaultState extends ConsumerState<_UnlockedVault> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _phone(
+    VaultSession session,
+    AsyncValue<List<VaultEntry>> entries,
+    int total,
+    Iterable<VaultEntry> searched,
+    List<VaultEntry> rows,
+    Duration? left,
+  ) {
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      floatingActionButton: FloatingActionButton.extended(
+        key: const Key('vault.add'),
+        onPressed: _add,
+        icon: const Icon(Icons.add),
+        label: const Text('Add'),
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (session.viaRecoveryKey) const _RecoveryNotice(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 8, 0),
+            child: Row(
+              children: [
+                const Icon(Icons.lock_open, size: 15, color: AppColors.success),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    left == null ? 'Unlocked' : 'Unlocked · locks in ${left.inMinutes.clamp(0, 999) + 1} min',
+                    style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                  ),
+                ),
+                TextButton.icon(
+                  key: const Key('vault.lock'),
+                  onPressed: ref.read(vaultSessionProvider.notifier).lock,
+                  icon: const Icon(Icons.lock_outline, size: 16),
+                  label: const Text('Lock now'),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+            child: SearchField(hint: 'Search credentials', onChanged: (v) => setState(() => _query = v)),
+          ),
+          PhoneChipBar(
+            children: [
+              PhoneChip(
+                key: const Key('vault.env.all'),
+                label: 'All',
+                count: total,
+                selected: _env == null,
+                onTap: () => setState(() => _env = null),
+              ),
+              for (final e in VaultEnv.values)
+                PhoneChip(
+                  key: Key('vault.env.${e.name}'),
+                  label: envLabel(e),
+                  count: searched.where((x) => x.env == e).length,
+                  selected: _env == e,
+                  onTap: () => setState(() => _env = e),
+                ),
+            ],
+          ),
+          Expanded(
+            child: switch (entries) {
+              AsyncError(:final error) => PhoneEmpty(
+                icon: Icons.error_outline,
+                title: "Couldn't read the vault",
+                text: '$error',
+              ),
+              AsyncLoading() when (entries.value ?? const []).isEmpty => const Center(
+                child: CircularProgressIndicator(),
+              ),
+              _ when rows.isEmpty => const PhoneEmpty(
+                icon: Icons.key_outlined,
+                title: 'No credentials match',
+                text: 'Add one with the button below, or pick another project at the top.',
+              ),
+              _ => ListView.builder(
+                key: const Key('vault.list'),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+                itemCount: rows.length,
+                itemBuilder: (_, i) => _phoneRow(rows[i]),
+              ),
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _phoneRow(VaultEntry e) {
+    final revealed = _revealed[e.id];
+    final canReveal = e.kind != SecretKind.sshKey && e.kind != SecretKind.url;
+    final secretText =
+        revealed ??
+        switch (e.kind) {
+          SecretKind.sshKey || SecretKind.url => e.hint ?? '••••••••',
+          _ => '${e.hint ?? ''}••••••••',
+        };
+    return Container(
+      key: Key('vault.row.${e.id}'),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(14, 12, 4, 8),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(AppRadii.xl),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              EnvPill(e.env),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  e.label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'More for ${e.label}',
+                icon: const Icon(Icons.more_vert, size: 20, color: AppColors.textSecondary),
+                onSelected: (_) => _delete(e),
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    key: Key('vault.delete.${e.id}'),
+                    value: 'delete',
+                    child: const Text('Delete', style: TextStyle(color: AppColors.dangerText)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          Text(
+            [kindLabel(e.kind), ?e.username, shortDate(e.updatedAt)].join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  secretText,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.mono.copyWith(
+                    fontSize: 13,
+                    color: revealed != null ? AppColors.warning : AppColors.textBody,
+                  ),
+                ),
+              ),
+              if (canReveal)
+                IconButton(
+                  tooltip: revealed == null ? 'Reveal ${e.label}' : 'Hide ${e.label}',
+                  color: AppColors.textSecondary,
+                  onPressed: () => _reveal(e),
+                  icon: Icon(
+                    revealed == null ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                    size: 20,
+                  ),
+                ),
+              IconButton(
+                tooltip: 'Copy ${e.label}',
+                color: AppColors.textSecondary,
+                onPressed: () => _copy(e),
+                icon: const Icon(Icons.copy, size: 20),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 

@@ -16,6 +16,7 @@ class AppSettings {
     this.sshSessionLog = false,
     this.autoLockMinutes = 15,
     this.rememberVault = false,
+    this.biometricVault = true,
     this.startOnLogin = true,
     this.startTimeoutSeconds = 90,
     this.diskWarnPercent = 15,
@@ -57,6 +58,10 @@ class AppSettings {
   final bool sshSessionLog;
   final int autoLockMinutes;
   final bool rememberVault;
+
+  /// Phone: unlock the vault with fingerprint or face after the first
+  /// passphrase unlock (the key waits in Keystore-backed storage).
+  final bool biometricVault;
   final bool startOnLogin;
   final int startTimeoutSeconds;
   final int diskWarnPercent;
@@ -136,6 +141,7 @@ class AppSettings {
     bool? sshSessionLog,
     int? autoLockMinutes,
     bool? rememberVault,
+    bool? biometricVault,
     bool? startOnLogin,
     int? startTimeoutSeconds,
     int? diskWarnPercent,
@@ -165,6 +171,7 @@ class AppSettings {
     sshSessionLog: sshSessionLog ?? this.sshSessionLog,
     autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
     rememberVault: rememberVault ?? this.rememberVault,
+    biometricVault: biometricVault ?? this.biometricVault,
     startOnLogin: startOnLogin ?? this.startOnLogin,
     startTimeoutSeconds: startTimeoutSeconds ?? this.startTimeoutSeconds,
     diskWarnPercent: diskWarnPercent ?? this.diskWarnPercent,
@@ -207,6 +214,7 @@ class AppSettings {
     'sshSessionLog': sshSessionLog,
     'autoLockMinutes': autoLockMinutes,
     'rememberVault': rememberVault,
+    'biometricVault': biometricVault,
     'startOnLogin': startOnLogin,
     'startTimeoutSeconds': startTimeoutSeconds,
     'diskWarnPercent': diskWarnPercent,
@@ -243,6 +251,7 @@ class AppSettings {
       sshSessionLog: pick('sshSessionLog', d.sshSessionLog),
       autoLockMinutes: pick('autoLockMinutes', d.autoLockMinutes),
       rememberVault: pick('rememberVault', d.rememberVault),
+      biometricVault: pick('biometricVault', d.biometricVault),
       startOnLogin: pick('startOnLogin', d.startOnLogin),
       startTimeoutSeconds: pick('startTimeoutSeconds', d.startTimeoutSeconds),
       diskWarnPercent: pick('diskWarnPercent', d.diskWarnPercent),

@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../../core/layout/phone_scope.dart';
 import '../../../core/link_opener.dart';
 import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
@@ -14,6 +15,7 @@ import '../../../core/router/routes.dart';
 import '../../../core/shell/title_bar.dart' show formatUptime;
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
+import '../../../core/widgets/phone_widgets.dart';
 import '../../../core/widgets/status_dot.dart';
 import '../../agents/presentation/board_agent_widgets.dart';
 import '../../projects/presentation/link_repo_dialog.dart';
@@ -92,12 +94,17 @@ class _BoardViewState extends ConsumerState<_BoardView> {
   String? _hoverColumn;
   final _hScroll = ScrollController();
 
+  /// Phone: the column shown, one at a time; swipe or tap a chip to change.
+  final _pages = PageController();
+  int _page = 0;
+
   /// Mirrors the filter's query, so a filter set elsewhere (a note's task
   /// chip) shows in the field and can be cleared.
   late final _query = TextEditingController(text: ref.read(boardFilterProvider).query);
 
   @override
   void dispose() {
+    _pages.dispose();
     _hScroll.dispose();
     _query.dispose();
     super.dispose();
@@ -187,6 +194,8 @@ class _BoardViewState extends ConsumerState<_BoardView> {
     final visible = board.items.where((i) => filter.matches(i, me: me)).toList();
     final allLabels = {for (final i in board.items) ...i.labels}.toList()..sort();
 
+    if (isPhone(context)) return _phoneBoard(filter, visible, allLabels, actions);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -247,6 +256,260 @@ class _BoardViewState extends ConsumerState<_BoardView> {
       ],
     );
   }
+
+  /// Phone: filters, a chip per column, and one column at a time.
+  Widget _phoneBoard(
+    BoardFilter filter,
+    List<BoardItem> visible,
+    List<String> allLabels,
+    BoardActions actions,
+  ) {
+    final columns = board.columns;
+    final page = columns.isEmpty ? 0 : _page.clamp(0, columns.length - 1).toInt();
+    void show(int i) {
+      setState(() => _page = i);
+      unawaited(_pages.animateToPage(i, duration: const Duration(milliseconds: 250), curve: Curves.easeOut));
+    }
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      floatingActionButton: FloatingActionButton(
+        key: const Key('board.new'),
+        tooltip: 'New task',
+        backgroundColor: AppColors.accent,
+        foregroundColor: AppColors.onAccent,
+        onPressed: () => _newTask(columns.isEmpty ? null : columns[page].id),
+        child: const Icon(Icons.add),
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: SearchField(
+              key: const Key('board.filter'),
+              hint: 'Filter tasks, #number, label',
+              width: double.infinity,
+              controller: _query,
+              onChanged: ref.read(boardFilterProvider.notifier).setQuery,
+            ),
+          ),
+          PhoneChipBar(
+            key: const Key('board.filters'),
+            children: [
+              PhoneChip(
+                key: const Key('board.mine'),
+                label: 'Assigned to me',
+                selected: filter.mineOnly,
+                onTap: ref.read(boardFilterProvider.notifier).toggleMine,
+              ),
+              PhoneChip(
+                key: const Key('board.labels'),
+                label: filter.labels.isEmpty ? 'Labels' : 'Labels · ${filter.labels.length}',
+                selected: filter.labels.isNotEmpty,
+                onTap: () => unawaited(_pickLabels(allLabels)),
+              ),
+              if (filter.isActive)
+                PhoneChip(
+                  key: const Key('board.clearFilters'),
+                  label: 'Clear',
+                  selected: false,
+                  onTap: ref.read(boardFilterProvider.notifier).clear,
+                ),
+            ],
+          ),
+          const Divider(height: 1),
+          PhoneChipBar(
+            key: const Key('board.columns'),
+            children: [
+              for (final (i, col) in columns.indexed)
+                PhoneChip(
+                  key: Key('board.columnChip.${col.id}'),
+                  label: col.name,
+                  dot: columnColor(col.color),
+                  count: visible.where((x) => x.statusOptionId == col.id).length,
+                  selected: i == page,
+                  onTap: () => show(i),
+                ),
+            ],
+          ),
+          Expanded(
+            child: PageView(
+              key: const Key('board.pages'),
+              controller: _pages,
+              onPageChanged: (i) => setState(() => _page = i),
+              children: [
+                for (final col in columns)
+                  _phoneColumn(col, visible.where((x) => x.statusOptionId == col.id).toList(), actions),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _phoneColumn(BoardColumn col, List<BoardItem> items, BoardActions actions) {
+    final isDone = col.id == board.columns.last.id;
+    if (items.isEmpty) {
+      return ListView(
+        key: Key('column.${col.id}'),
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 80),
+            child: Text(
+              'No cards in ${col.name}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.textFaint),
+            ),
+          ),
+        ],
+      );
+    }
+    final agents = ref.watch(agentsEnabledProvider);
+    return ListView.separated(
+      key: Key('column.${col.id}'),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+      itemCount: items.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 10),
+      itemBuilder: (context, i) {
+        final item = items[i];
+        return GestureDetector(
+          key: Key('card.${item.id}'),
+          onLongPress: () => unawaited(_moveSheet(item, actions)),
+          child: BoardCard(
+            agentStrip: agents ? CardAgentStrip(projectId: board.projectId, item: item) : null,
+            item: item,
+            dimmed: isDone,
+            showRepo: widget.group?.isCombined ?? false,
+            labelColors: board.labelColors,
+            initialsFor: _initials,
+            onRetry: () => actions.retry(board.projectId, item),
+            onOpen: () => _edit(item),
+            onConvert: () async => _report((await actions.convert(board.projectId, item)).errorOrNull),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Long-press on a card: move it to another column, or open it.
+  Future<void> _moveSheet(BoardItem item, BoardActions actions) async {
+    final target = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                item.number == null ? 'Move "${item.title}"' : 'Move #${item.number}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.dialogTitle,
+              ),
+            ),
+            for (final col in board.columns)
+              ListTile(
+                key: Key('board.moveTo.${col.id}'),
+                minTileHeight: 52,
+                enabled: col.id != item.statusOptionId,
+                leading: StatusDot(columnColor(col.color)),
+                title: Text(col.name),
+                trailing: col.id == item.statusOptionId
+                    ? const Text('Current', style: TextStyle(fontSize: 12, color: AppColors.textMuted))
+                    : null,
+                onTap: () => Navigator.pop(context, col.id),
+              ),
+            const Divider(height: 1),
+            ListTile(
+              key: const Key('board.moveSheet.open'),
+              minTileHeight: 52,
+              leading: const Icon(Icons.open_in_full),
+              title: const Text('Open task'),
+              onTap: () => Navigator.pop(context, ''),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (target == null || !mounted) return;
+    if (target.isEmpty) {
+      await _edit(item);
+      return;
+    }
+    // A failed move is shown on the card itself (with Retry).
+    await actions.move(board.projectId, item, target);
+    final i = board.columns.indexWhere((c) => c.id == target);
+    if (mounted && i >= 0) {
+      final name = board.columns[i].name;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Moved to $name'),
+          action: SnackBarAction(
+            label: 'Show',
+            onPressed: () {
+              setState(() => _page = i);
+              _pages.jumpToPage(i);
+            },
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _pickLabels(List<String> allLabels) => showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: AppColors.surface,
+    showDragHandle: true,
+    builder: (context) => Consumer(
+      builder: (context, ref, _) {
+        final filter = ref.watch(boardFilterProvider);
+        return SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text('Labels', style: AppText.dialogTitle),
+              ),
+              if (allLabels.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Text(
+                    "No labels on this board's cards",
+                    style: TextStyle(color: AppColors.textMuted),
+                  ),
+                ),
+              for (final l in allLabels)
+                CheckboxListTile(
+                  key: Key('board.label.$l'),
+                  value: filter.labels.contains(l),
+                  onChanged: (_) => ref.read(boardFilterProvider.notifier).toggleLabel(l),
+                  title: Row(
+                    children: [
+                      Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: LabelChip.colorOf(board.labelColors[l]),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Flexible(child: Text(l)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
 
   Widget _header(BuildContext context, BoardFilter filter, List<String> allLabels) {
     return Container(

@@ -10,11 +10,33 @@ import '../../../core/secure_storage.dart';
 
 final _log = Logger('google');
 
+/// A connected Google account with the vault and app-data scopes. Desktop
+/// uses [GoogleAuth] (browser, loopback); Android uses `AndroidGoogleAuth`.
+abstract interface class GoogleAccount {
+  /// Whether this build can sign in at all.
+  bool get configured;
+
+  /// Emits nothing until the saved grant has been restored.
+  Stream<bool> watchConnected();
+
+  /// Asks the user for access (browser or the system account sheet).
+  Future<AppResult<void>> connect();
+
+  /// Forgets (and revokes) the grant.
+  Future<void> disconnect();
+
+  /// Whether the grant includes [scope].
+  Future<bool> hasScope(String scope);
+
+  /// An authorised client, or an [AuthFailure] when not connected.
+  Future<http.Client> client();
+}
+
 /// Google sign-in: the installed-app loopback flow with two narrow scopes,
 /// `drive.file` (the vault Sheet: only files WorkPulse created) and
 /// `drive.appdata` (the hidden notes sync file). The refresh token is kept in
 /// the system keyring.
-class GoogleAuth {
+class GoogleAuth implements GoogleAccount {
   GoogleAuth({
     required String clientId,
     required String clientSecret,
@@ -41,10 +63,12 @@ class GoogleAuth {
   AutoRefreshingAuthClient? _client;
   Future<void>? _restoring;
 
+  @override
   bool get configured => _id.identifier.isNotEmpty;
 
   /// Emits nothing until the saved token has been restored, so the UI never
   /// shows "Connect" for an account that is already connected.
+  @override
   Stream<bool> watchConnected() async* {
     await (_restoring ??= _restore());
     yield* _connected.stream;
@@ -62,6 +86,7 @@ class GoogleAuth {
   }
 
   /// Opens the consent page in the browser and waits for the redirect.
+  @override
   Future<AppResult<void>> connect() async {
     if (!configured) {
       return const Err(AuthFailure('Google sign-in is not configured (build with GOOGLE_CLIENT_ID)'));
@@ -79,6 +104,7 @@ class GoogleAuth {
   }
 
   /// Forgets (and revokes) the token. The Sheet itself is kept.
+  @override
   Future<void> disconnect() async {
     final token = _client?.credentials.refreshToken ?? _client?.credentials.accessToken.data;
     _client?.close();
@@ -96,12 +122,14 @@ class GoogleAuth {
 
   /// Whether the current grant includes [scope]. A connection made before
   /// notes sync existed lacks `drive.appdata` until the user reconnects.
+  @override
   Future<bool> hasScope(String scope) async {
     await (_restoring ??= _restore());
     return _client?.credentials.scopes.contains(scope) ?? false;
   }
 
   /// An authorised client, or an [AuthFailure] when not connected.
+  @override
   Future<http.Client> client() async {
     await (_restoring ??= _restore());
     return _client ?? (throw const AuthFailure('Connect Google in Settings → Accounts to use the vault'));

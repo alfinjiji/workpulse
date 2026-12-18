@@ -735,3 +735,26 @@ abstract interface class AgentChatRepo {
   /// Marks [threadId] as waiting on the user (a gate, a question, a block).
   Future<AppResult<void>> flag(String threadId);
 }
+
+/// How a fingerprint, face or screen-lock check ended.
+enum DeviceAuthResult {
+  /// The person confirmed.
+  ok,
+
+  /// They cancelled or failed the check.
+  cancelled,
+
+  /// No biometrics or screen lock set up, or the device cannot check.
+  unavailable,
+}
+
+/// The device's own check (fingerprint, face or screen lock) before the
+/// vault opens, a prod shell starts, or a merge or budget gate is approved
+/// from the phone. Failing closed: anything but [DeviceAuthResult.ok] means no.
+abstract interface class DeviceAuth {
+  /// Whether this device can check at all.
+  Future<bool> available();
+
+  /// Asks, with [reason] on the system sheet.
+  Future<DeviceAuthResult> confirm(String reason);
+}

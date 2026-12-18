@@ -18,7 +18,10 @@ abstract final class SecureKeys {
   /// Only present when "Remember on this device" is on.
   static const vaultKey = 'vault_key';
 
-  static const all = [githubToken, githubRefresh, googleToken, vaultKey];
+  /// Phone: the vault key, read only after a fingerprint, face or screen-lock check.
+  static const vaultDeviceKey = 'vault_key_device';
+
+  static const all = [githubToken, githubRefresh, googleToken, vaultKey, vaultDeviceKey];
 }
 
 /// Tokens and the optional vault key live only here (libsecret on Linux,

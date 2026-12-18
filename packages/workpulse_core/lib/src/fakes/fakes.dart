@@ -1220,3 +1220,21 @@ class FakeWorkspaceSource implements WorkspaceSource {
   @override
   Future<ComposeEvidence?> composeEvidence() async => evidence;
 }
+
+/// Answers every check with [result] and records the reasons asked.
+class FakeDeviceAuth implements DeviceAuth {
+  FakeDeviceAuth({this.result = DeviceAuthResult.ok, this.isAvailable = true});
+
+  DeviceAuthResult result;
+  bool isAvailable;
+  final asked = <String>[];
+
+  @override
+  Future<bool> available() async => isAvailable;
+
+  @override
+  Future<DeviceAuthResult> confirm(String reason) async {
+    asked.add(reason);
+    return isAvailable ? result : DeviceAuthResult.unavailable;
+  }
+}

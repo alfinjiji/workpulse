@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/file_saver.dart';
+import '../../../core/layout/phone_scope.dart';
 import '../../../core/link_opener.dart';
 import '../../docker/presentation/workspace_roots_dialog.dart';
 import '../../vault/presentation/vault_controller.dart';
@@ -19,6 +20,7 @@ import '../../update/presentation/update_check.dart';
 import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
+import '../../../core/widgets/phone_widgets.dart';
 import '../../../core/widgets/settings_row.dart';
 import '../../projects/presentation/link_repo_dialog.dart';
 import '../../projects/presentation/project_dialogs.dart';
@@ -80,6 +82,47 @@ class SettingsPage extends ConsumerWidget {
     final selected = ref.watch(settingsTabProvider);
     // A tab that was hidden since it was picked falls back to the first one.
     final tab = tabs.contains(selected) ? selected : SettingsTab.accounts;
+    final body = switch (tab) {
+      SettingsTab.accounts => const _Accounts(),
+      SettingsTab.servers => const _Servers(),
+      SettingsTab.vault => const _Vault(),
+      SettingsTab.docker => const _Docker(),
+      SettingsTab.system => const SystemSettingsSection(),
+      SettingsTab.pipelines => const _Pipelines(),
+      SettingsTab.agents => const AgentsSettings(),
+      SettingsTab.notifications => const _Notifications(),
+      SettingsTab.updates => const _Updates(),
+    };
+
+    if (isPhone(context)) {
+      // Phone: the sections as a row of chips, then the section full width.
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PhoneChipBar(
+            key: const Key('settings.tabs'),
+            children: [
+              for (final t in tabs)
+                PhoneChip(
+                  key: Key('settings.tab.${t.name}'),
+                  label: t == SettingsTab.accounts ? 'Accounts' : t.label,
+                  selected: t == tab,
+                  dot: t == SettingsTab.updates && hasUpdate ? AppColors.accent : null,
+                  onTap: () => ref.read(settingsTabProvider.notifier).select(t),
+                ),
+            ],
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: ListView(
+              key: const Key('settings.body'),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+              children: [body],
+            ),
+          ),
+        ],
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -146,22 +189,7 @@ class SettingsPage extends ConsumerWidget {
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(28, 20, 28, 28),
-                  children: [
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 760),
-                      child: switch (tab) {
-                        SettingsTab.accounts => const _Accounts(),
-                        SettingsTab.servers => const _Servers(),
-                        SettingsTab.vault => const _Vault(),
-                        SettingsTab.docker => const _Docker(),
-                        SettingsTab.system => const SystemSettingsSection(),
-                        SettingsTab.pipelines => const _Pipelines(),
-                        SettingsTab.agents => const AgentsSettings(),
-                        SettingsTab.notifications => const _Notifications(),
-                        SettingsTab.updates => const _Updates(),
-                      },
-                    ),
-                  ],
+                  children: [ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: body)],
                 ),
               ),
             ],
@@ -561,15 +589,27 @@ class _Vault extends ConsumerWidget {
             onChanged: (v) => controller.update((s) => s.copyWith(autoLockMinutes: v)),
           ),
         ),
-        SettingsRow(
-          title: 'Remember on this device',
-          subtitle: 'Keeps the key in the system keyring so you skip the passphrase',
-          trailing: SettingsSwitch(
-            label: 'Remember on this device',
-            value: settings.rememberVault,
-            onChanged: (v) => controller.update((s) => s.copyWith(rememberVault: v)),
+        if (ref.watch(deviceAuthProvider) != null)
+          SettingsRow(
+            title: 'Unlock with fingerprint',
+            subtitle: 'After one passphrase unlock, open the vault with fingerprint, face or screen lock',
+            trailing: SettingsSwitch(
+              key: const Key('settings.biometricVault'),
+              label: 'Unlock with fingerprint',
+              value: settings.biometricVault,
+              onChanged: (v) => controller.update((s) => s.copyWith(biometricVault: v)),
+            ),
+          )
+        else
+          SettingsRow(
+            title: 'Remember on this device',
+            subtitle: 'Keeps the key in the system keyring so you skip the passphrase',
+            trailing: SettingsSwitch(
+              label: 'Remember on this device',
+              value: settings.rememberVault,
+              onChanged: (v) => controller.update((s) => s.copyWith(rememberVault: v)),
+            ),
           ),
-        ),
         SettingsRow(
           title: 'Master passphrase',
           subtitle: 'Changing it re-encrypts every row in the Sheet',
