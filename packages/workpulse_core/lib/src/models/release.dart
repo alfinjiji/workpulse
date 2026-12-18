@@ -10,6 +10,8 @@ class Release {
     this.assetUrl,
     this.checksumUrl,
     this.sizeBytes = 0,
+    this.apkUrl,
+    this.apkSizeBytes = 0,
   });
   final String version;
   final String notes;
@@ -18,6 +20,12 @@ class Release {
   final Uri? assetUrl;
   final Uri? checksumUrl;
   final int sizeBytes;
+
+  /// The Android package's browser download link (the phone's browser
+  /// downloads it and Android's installer takes over); null when the
+  /// release has none.
+  final Uri? apkUrl;
+  final int apkSizeBytes;
 }
 
 /// Compares two `X.Y.Z[-pre]` versions. A pre-release sorts below its release.

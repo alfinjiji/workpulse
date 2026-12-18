@@ -49,6 +49,20 @@ void main() {
       expect(r.publishedAt, DateTime.utc(2026, 11, 30, 10));
     });
 
+    test('picks the APK by its browser link (the phone opens it in the browser)', () {
+      final json = _release('v1.0.0');
+      (json['assets']! as List).add({
+        'name': 'workpulse_1.0.0.apk',
+        'size': 9000,
+        'url': 'https://api.github.com/repos/o/r/releases/assets/12',
+        'browser_download_url': 'https://github.com/o/r/releases/download/v1.0.0/workpulse_1.0.0.apk',
+      });
+      final r = releaseFromGitHub(json)!;
+      expect(r.apkUrl.toString(), 'https://github.com/o/r/releases/download/v1.0.0/workpulse_1.0.0.apk');
+      expect(r.apkSizeBytes, 9000);
+      expect(releaseFromGitHub(_release('v1.0.0'))!.apkUrl, isNull);
+    });
+
     test('skips drafts and non-version tags', () {
       expect(releaseFromGitHub(_release('v1.0.0', draft: true)), isNull);
       expect(releaseFromGitHub({'tag_name': 'nightly'}), isNull);

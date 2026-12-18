@@ -127,18 +127,33 @@ class UpdatePage extends ConsumerWidget {
                     style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                   )
                 else if (updater.installKind == InstallKind.apk) ...[
-                  const Text(
-                    'Releases have no Android package yet: build the APK from source to update.',
-                    style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                  Text(
+                    r.apkUrl == null
+                        ? 'This release has no Android package. Open the release page to check for one later.'
+                        : 'Download ${apkAssetName(r.version)}'
+                              '${r.apkSizeBytes > 0 ? ' (${formatBytes(r.apkSizeBytes, decimals: 0)})' : ''}, then open it: '
+                              'Android installs it over this version and keeps your data. The first time, allow your '
+                              'browser to install apps when Android asks.',
+                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                   ),
                   const SizedBox(height: 10),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: FilledButton(
-                      key: const Key('update.page.releasePage'),
-                      onPressed: () => ref.read(linkOpenerProvider).open(_releasePage(r)),
-                      child: const Text('Open release page'),
-                    ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (r.apkUrl case final apk?)
+                        FilledButton.icon(
+                          key: const Key('update.page.apk'),
+                          onPressed: () => ref.read(linkOpenerProvider).open(apk),
+                          icon: const Icon(Icons.download, size: 16),
+                          label: const Text('Download APK'),
+                        ),
+                      OutlinedButton(
+                        key: const Key('update.page.releasePage'),
+                        onPressed: () => ref.read(linkOpenerProvider).open(_releasePage(r)),
+                        child: const Text('Open release page'),
+                      ),
+                    ],
                   ),
                 ] else ...[
                   Row(

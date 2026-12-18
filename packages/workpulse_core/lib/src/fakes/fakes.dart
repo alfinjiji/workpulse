@@ -1098,6 +1098,9 @@ class FakeUpdater implements Updater {
         '### Fixed\n- Title bar pill now updates within 2 s of a container exit\n- Vault auto-lock respects the setting',
   );
 
+  /// What [latest] offers; [release] unless set.
+  Release? offered;
+
   bool downloaded = false;
   bool installed = false;
   bool restarted = false;
@@ -1106,8 +1109,10 @@ class FakeUpdater implements Updater {
   AppFailure? installFailure;
 
   @override
-  Future<Release?> latest({bool prerelease = false}) async =>
-      compareVersions(release.version, currentVersion) > 0 ? release : null;
+  Future<Release?> latest({bool prerelease = false}) async {
+    final r = offered ?? release;
+    return compareVersions(r.version, currentVersion) > 0 ? r : null;
+  }
 
   @override
   Stream<double> download(Release release) async* {
