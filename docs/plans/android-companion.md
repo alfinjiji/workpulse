@@ -87,7 +87,7 @@ flowchart LR
 | Server sync (your answer) | Encrypted two-way / plain / one-way | Encrypted two-way | A tampered host could receive a password |
 | Where it is stored | Add to notes file / new file | New file | Older apps drop unknown keys when they write the notes file (`notes_sync.dart:216`) |
 | What is sealed | Per record / whole body | Whole body | Records cannot be swapped or removed one by one |
-| Key for agent relay | Vault key / separate relay key | Separate relay key, shared through the vault (confirmed 2026-12-13) | The desktop vault auto-locks when you are away, which is exactly when the phone is used |
+| Key for agent relay | Vault key / separate relay key | Separate relay key, wrapped for each approved phone with X25519 (built 2026-12; was "shared through the vault", confirmed 2026-12-13) | The desktop vault auto-locks when you are away, which is exactly when the phone is used; a per-phone wrap also lets **Remove phone** cut one phone off by rotating the key |
 | Relay writers | One merged file / one file per writer | One per writer | Drive is last-write-wins; no writer overwrites another |
 | Background (your answer) | Periodic / foreground / push | Periodic (WorkManager) | No server needed |
 | Unlock (your answer) | Biometric / passphrase / stay open | Biometric | Fast without leaving secrets open |
@@ -119,8 +119,8 @@ No existing table changes. Linked repos stay in settings and gain a `position` v
 | File | Writer | Plain header | Sealed body |
 |---|---|---|---|
 | `workpulse-config.json` | any device | version, key fingerprint | server, repo and pipeline records with tombstones |
-| `workpulse-agents-<desktop>.json` | that desktop | version, heartbeat, needs-you count, relay key id | runs, threads, last 50 messages each, applied command results |
-| `workpulse-commands-<phone>.json` | that phone | version, relay key id | pending commands |
+| `workpulse-agents-<desktop>.json` | that desktop | version, heartbeat, needs-you count, control on/off, relay key id, the key wrapped per approved phone | runs, threads, last 50 messages each, applied command results |
+| `workpulse-commands-<phone>.json` | that phone | version, phone name, phone public key, relay key id | pending commands |
 
 Local paths, stacks and secrets are never in any of them.
 
@@ -150,8 +150,8 @@ The vault re-derives its key on change (`encrypted_vault_repo.dart:176`). The de
 Each gets a fake in `workpulse_core`, as the existing ports do.
 
 ### Agent command rules
-1. Desktop has **Allow phone control** off by default.
-2. A new phone's first command waits until you approve that phone on the desktop.
+1. Desktop has **Share agent chats** and **Allow phone control** off by default (Settings → Agents → Phones).
+2. A new phone shows a code (from its public key); the desktop lists it with the same code and you approve it there. Until then it gets no key and its commands change nothing.
 3. A command applies only if the run is still at the gate and version it names; otherwise the phone shows "Already decided on desktop".
 4. Applied ids are recorded, so a command never runs twice.
 5. Merge and budget gates (`packages/workpulse_core/lib/src/models/agents.dart:53`) need a fresh biometric on the phone.

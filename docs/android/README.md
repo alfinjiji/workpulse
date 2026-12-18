@@ -92,5 +92,26 @@ and Android version.
 - [ ] Close the app; a PR's checks fail (or someone moves a card): a notification arrives within ~15 min; tapping it opens the item
 - [ ] Settings → Notifications → Background checks off: no more notifications
 - [ ] Deployments (with pipelines on the desktop): runs list, re-run and cancel ask first
-- [ ] Chats (with phone control allowed on the desktop): approve a gate with the fingerprint
+- [ ] Chats: the code on the phone matches the desktop's Phones list; after Approve, threads load; with phone control on, a reply reaches the desktop and a merge gate asks for the fingerprint; with the app closed, "An agent needs you" arrives
 - [ ] Update: install the previous release, then More → Update → Download APK installs over it with data kept
+
+## Agent chats on the phone
+
+Agents run on the desktop; the phone reads and answers their chats through
+your Google Drive, end-to-end encrypted.
+
+1. Desktop: Settings → Agents → Phones → **Share agent chats with my phones**.
+2. Phone (signed in to the same Google account): open More → Chats. It shows
+   a code like `ABCD-EFGH`.
+3. Desktop: the phone appears under Phones with the same code. Check the codes
+   match, then **Approve**.
+4. To reply and approve or reject gates from the phone, also turn on
+   **Allow phone control** on the desktop (off by default; without it the
+   phone only reads). Merges and budgets ask for the phone's fingerprint.
+
+A decision taken on the desktop first wins: the phone then shows "Already
+decided on desktop". Commands expire after 24 hours. **Remove** on the
+desktop rotates the key, so a removed phone can't read anything newer. The
+background check notifies "An agent needs you" from the file's plain header,
+with no chat content.
+
