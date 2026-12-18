@@ -928,6 +928,10 @@ class FakeServerRepo implements ServerRepo {
       Ok('-----BEGIN OPENSSH PRIVATE KEY-----\nfake key for $path\n-----END OPENSSH PRIVATE KEY-----\n');
 
   @override
+  Future<AppResult<String>> openPrivateKey(String pem, {String? passphrase}) async =>
+      pem.contains('PRIVATE KEY-----') ? Ok(pem.trim()) : const Err(SshFailure('That is not a private key'));
+
+  @override
   Future<List<LocalSshKey>> listLocalKeys() async => const [
     LocalSshKey(
       path: '~/.ssh/id_ed25519',

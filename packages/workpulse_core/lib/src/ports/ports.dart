@@ -253,6 +253,10 @@ abstract interface class ServerRepo {
   /// The private key at [path] as unencrypted PEM ([passphrase] opens an
   /// encrypted one). Only ever handed straight to the vault.
   Future<AppResult<String>> readPrivateKey(String path, {String? passphrase});
+
+  /// A pasted or picked private key [pem] as unencrypted PEM, checked and
+  /// opened with [passphrase] when it has one.
+  Future<AppResult<String>> openPrivateKey(String pem, {String? passphrase});
 }
 
 abstract interface class SshConnector {

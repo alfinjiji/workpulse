@@ -5,6 +5,7 @@ import 'package:workpulse_core/workpulse_core.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
+import '../../../core/file_saver.dart';
 import '../../vault/presentation/vault_controller.dart';
 import '../../vault/presentation/vault_page.dart' show VaultUnlockCard;
 import '../../vault/presentation/vault_ui.dart';
@@ -31,6 +32,11 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
   final _keyPass = TextEditingController();
   final _password = TextEditingController();
   final _startup = TextEditingController();
+  final _pem = TextEditingController();
+
+  /// Key source on a phone (no ~/.ssh): pasted or picked, or one already in the vault.
+  bool _pasting = false;
+  VaultEntry? _vaultKey;
   late String _projectId = widget.existing?.projectId ?? widget.projectId;
   VaultEnv _env = VaultEnv.prod;
   SshAuthKind _auth = SshAuthKind.key;
@@ -62,11 +68,11 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
       _auth = e.authKind;
       _keepStored = true;
     }
-    for (final c in [_name, _host, _port, _user, _password, _keyPass]) {
+    for (final c in [_name, _host, _port, _user, _password, _keyPass, _pem]) {
       c.addListener(() => setState(() {}));
     }
     // Test connection logs in, so anything it used must be tested again.
-    for (final c in [_host, _port, _user, _password, _keyPass]) {
+    for (final c in [_host, _port, _user, _password, _keyPass, _pem]) {
       c.addListener(() => _tested = null);
     }
     ref.read(serverRepoProvider).listLocalKeys().then((keys) {
@@ -76,7 +82,7 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
 
   @override
   void dispose() {
-    for (final c in [_name, _host, _port, _user, _keyPass, _password, _startup]) {
+    for (final c in [_name, _host, _port, _user, _keyPass, _password, _startup, _pem]) {
       c.dispose();
     }
     super.dispose();
@@ -93,8 +99,36 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
   void _pickKey(LocalSshKey? k) => setState(() {
     _key = k;
     _keepStored = k == null;
+    _pasting = false;
+    _vaultKey = null;
     _tested = null;
   });
+
+  void _pickPaste() => setState(() {
+    _key = null;
+    _keepStored = false;
+    _pasting = true;
+    _vaultKey = null;
+    _tested = null;
+  });
+
+  void _pickVaultKey(VaultEntry e) => setState(() {
+    _key = null;
+    _keepStored = false;
+    _pasting = false;
+    _vaultKey = e;
+    _tested = null;
+  });
+
+  Future<void> _openKeyFile() async {
+    final text = await ref.read(fileSaverProvider).openText();
+    if (text == null || !mounted) return;
+    _pem.text = text;
+    _pickPaste();
+  }
+
+  bool get _hasNewKey =>
+      _key != null || _vaultKey != null || (_pasting && _pem.text.contains('PRIVATE KEY-----'));
 
   int? get _portNumber {
     final p = int.tryParse(_port.text.trim());
@@ -106,7 +140,7 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
       _host.text.trim().isNotEmpty &&
       _portNumber != null &&
       _user.text.trim().isNotEmpty &&
-      (_usingStored || (_auth == SshAuthKind.key ? _key != null : _password.text.isNotEmpty));
+      (_usingStored || (_auth == SshAuthKind.key ? _hasNewKey : _password.text.isNotEmpty));
 
   /// Editing with the same sign-in kind and no new key or password given.
   bool get _usingStored =>
@@ -131,6 +165,15 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
       return r;
     }
     if (_auth == SshAuthKind.password) return Ok(_password.text);
+    if (_vaultKey case final e?) {
+      if (!ref.read(vaultRepoProvider).isUnlocked) return const Err(VaultFailure('Unlock the vault first'));
+      return ref.read(vaultRepoProvider).reveal(e.id);
+    }
+    if (_pasting) {
+      return ref
+          .read(serverRepoProvider)
+          .openPrivateKey(_pem.text, passphrase: _keyPass.text.isEmpty ? null : _keyPass.text);
+    }
     // The key is read (and decrypted with its passphrase) here; from then on
     // only the vault holds it.
     return ref
@@ -208,7 +251,10 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
     final reuse =
         old != null && _usingStored && old.projectId == _projectId && old.env == _env && old.name == name;
     var vaultRef = old?.vaultRef ?? '';
-    if (!reuse) {
+    final chosen = _auth == SshAuthKind.key && !_usingStored ? _vaultKey : null;
+    if (chosen != null) {
+      vaultRef = chosen.id; // the key already in the vault; no second copy
+    } else if (!reuse) {
       final secret = await _secret();
       if (!mounted) return;
       if (secret case Err(:final error)) return _fail(error);
@@ -254,6 +300,10 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
   @override
   Widget build(BuildContext context) {
     final unlocked = ref.watch(vaultSessionProvider).unlocked;
+    final vaultKeys = [
+      for (final e in ref.watch(vaultEntriesProvider(_projectId)).value ?? const <VaultEntry>[])
+        if (e.kind == SecretKind.sshKey && e.id != _existing?.vaultRef) e,
+    ];
     final name = _name.text.trim().isEmpty ? 'this server' : _name.text.trim();
     Widget field(String label, Widget child, {Key? key}) => Column(
       key: key,
@@ -338,7 +388,7 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
           ),
           const SizedBox(height: 14),
           if (_auth == SshAuthKind.key) ...[
-            const FieldLabel('Keys found in ~/.ssh'),
+            if (_keys.isNotEmpty) const FieldLabel('Keys found in ~/.ssh'),
             if (_editing && _existing!.authKind == SshAuthKind.key)
               _KeyOption(
                 key: const Key('server.key.stored'),
@@ -356,17 +406,48 @@ class _AddServerDialogState extends ConsumerState<AddServerDialog> {
                     '${k.type.toLowerCase()} · ${k.fingerprint} · ${k.hasPassphrase ? 'has passphrase' : 'no passphrase'}',
                 onTap: () => _pickKey(k),
               ),
-            const Row(
-              children: [
-                Text('Key not listed? ', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
-                Tooltip(
-                  message: 'The file picker arrives with the SSH adapter (task 12)',
-                  child: TextButton(
-                    onPressed: null,
-                    child: Text('Browse for a file', style: TextStyle(fontSize: 12)),
-                  ),
+            for (final e in vaultKeys)
+              _KeyOption(
+                key: Key('server.vaultKey.${e.id}'),
+                selected: _vaultKey?.id == e.id,
+                title: e.label,
+                detail: 'in the vault · ${envLabel(e.env)}${e.hint == null ? '' : ' · ${e.hint}'}',
+                onTap: () => _pickVaultKey(e),
+              ),
+            _KeyOption(
+              key: const Key('server.key.paste'),
+              selected: _pasting,
+              title: 'Paste a key',
+              detail: 'the whole private key file, or open one',
+              onTap: _pickPaste,
+            ),
+            if (_pasting) ...[
+              TextField(
+                key: const Key('server.pem'),
+                controller: _pem,
+                minLines: 4,
+                maxLines: 8,
+                autocorrect: false,
+                enableSuggestions: false,
+                style: AppText.mono.copyWith(fontSize: 12, color: AppColors.text),
+                decoration: const InputDecoration(
+                  hintText: '-----BEGIN OPENSSH PRIVATE KEY-----\n…\n-----END OPENSSH PRIVATE KEY-----',
                 ),
-              ],
+              ),
+              const SizedBox(height: 6),
+              field(
+                'Key passphrase (if it has one)',
+                TextField(key: const Key('server.pastedPassphrase'), controller: _keyPass, obscureText: true),
+              ),
+            ],
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const Key('server.key.file'),
+                onPressed: _openKeyFile,
+                icon: const Icon(Icons.file_open_outlined, size: 16),
+                label: const Text('Open a key file', style: TextStyle(fontSize: 12)),
+              ),
             ),
             if (_key?.hasPassphrase ?? false) ...[
               const SizedBox(height: 6),

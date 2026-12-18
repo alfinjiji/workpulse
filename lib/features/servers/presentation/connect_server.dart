@@ -22,7 +22,25 @@ Future<void> connectServer(BuildContext context, WidgetRef ref, ServerProfile se
         readOnlyReminder: settings.prodReadOnlyReminder,
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !context.mounted) return;
+    // Phone: production also needs the owner's fingerprint, face or screen lock.
+    final auth = ref.read(deviceAuthProvider);
+    if (auth != null) {
+      final r = await auth.confirm('Open a production shell on ${server.host}');
+      if (!context.mounted) return;
+      if (r != DeviceAuthResult.ok) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              r == DeviceAuthResult.unavailable
+                  ? 'Set up a fingerprint, face or screen lock on this phone to open production shells.'
+                  : 'Not connected: the check was cancelled.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
   }
   await ref.read(terminalTabsProvider.notifier).openSsh(server);
 }

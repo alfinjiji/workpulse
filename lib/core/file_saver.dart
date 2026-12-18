@@ -10,9 +10,22 @@ import 'providers.dart';
 abstract interface class FileSaver {
   /// False when the user cancelled.
   Future<bool> saveText(String suggestedName, String contents);
+
+  /// Text of a small file the user picks (a private key); null when cancelled.
+  Future<String?> openText();
+}
+
+Future<String?> _pickText() async {
+  final f = await openFile();
+  if (f == null) return null;
+  if (await f.length() > 64 * 1024) return null; // not a key
+  return f.readAsString();
 }
 
 class DialogFileSaver implements FileSaver {
+  @override
+  Future<String?> openText() => _pickText();
+
   @override
   Future<bool> saveText(String suggestedName, String contents) async {
     final location = await getSaveLocation(suggestedName: suggestedName);
@@ -29,6 +42,15 @@ class DialogFileSaver implements FileSaver {
 /// save dialog there.
 class AndroidFileSaver implements FileSaver {
   static const channel = MethodChannel('workpulse/files');
+
+  @override
+  Future<String?> openText() async {
+    try {
+      return await _pickText();
+    } on PlatformException {
+      return null;
+    }
+  }
 
   @override
   Future<bool> saveText(String suggestedName, String contents) async {
@@ -50,6 +72,12 @@ class AndroidFileSaver implements FileSaver {
 class RecordingFileSaver implements FileSaver {
   final saved = <String, String>{};
   bool cancel = false;
+
+  /// What [openText] hands back.
+  String? toOpen;
+
+  @override
+  Future<String?> openText() async => cancel ? null : toOpen;
 
   @override
   Future<bool> saveText(String suggestedName, String contents) async {
