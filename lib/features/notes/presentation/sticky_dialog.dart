@@ -116,6 +116,7 @@ class _StickyDialogState extends ConsumerState<StickyDialog> {
                 child: DropdownButtonFormField<String?>(
                   initialValue: _project,
                   dropdownColor: AppColors.surface,
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Project'),
                   items: [
                     const DropdownMenuItem(value: null, child: Text('General')),

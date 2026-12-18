@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../../core/layout/phone_scope.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
@@ -138,9 +139,13 @@ class _TodoDialogState extends ConsumerState<TodoDialog> {
         footer: Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            const Expanded(
-              child: Text('Ctrl+Enter saves', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
-            ),
+            // No hardware keyboard to speak of on a phone.
+            if (isPhone(context))
+              const Spacer()
+            else
+              const Expanded(
+                child: Text('Ctrl+Enter saves', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              ),
             OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
             const SizedBox(width: 12),
             FilledButton(
