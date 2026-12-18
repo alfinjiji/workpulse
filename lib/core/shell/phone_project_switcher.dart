@@ -79,8 +79,9 @@ class PhoneProjectTitle extends ConsumerWidget {
         key: const Key('phone.project'),
         borderRadius: BorderRadius.circular(AppRadii.lg),
         onTap: () => unawaited(_open(context, ref, groups, current)),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
+        // Two lines in a 60 dp bar: the system font size counts, up to a point.
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.15,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -91,7 +92,6 @@ class PhoneProjectTitle extends ConsumerWidget {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, height: 1.1),
               ),
-              const SizedBox(height: 2),
               Row(
                 children: [
                   if (swatch != null) ...[

@@ -96,4 +96,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(c.read(appSettingsProvider).projectColors['nestofar'], 2);
   });
+
+  testWidgets('the switcher title fits the app bar with a large system font', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final c = await pumpApp(tester, capabilities: Capabilities.android, size: const Size(360, 780));
+    for (final location in ['/board', '/pulls', '/notes?view=sticky']) {
+      c.read(routerProvider).go(location);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: location);
+    }
+  });
 }
