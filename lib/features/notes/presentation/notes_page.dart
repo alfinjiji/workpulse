@@ -840,8 +840,10 @@ class _NoteEditorState extends ConsumerState<_NoteEditor> {
                       maxLines: null,
                       minLines: 16,
                       style: AppText.mono.copyWith(fontSize: 13.5, height: 1.6, color: AppColors.text),
-                      decoration: const InputDecoration(
-                        hintText: 'Write in Markdown. #58 links a task. Ctrl+V pastes images.',
+                      decoration: InputDecoration(
+                        hintText: isPhone(context)
+                            ? 'Write in Markdown. #58 links a task.'
+                            : 'Write in Markdown. #58 links a task. Ctrl+V pastes images.',
                       ),
                     ),
                   ),
@@ -979,6 +981,33 @@ class _StickyBoard extends ConsumerWidget {
   final VoidCallback onNew;
   final ValueChanged<String> onOpenNote;
 
+  /// A colour choice for new stickies: a [size] dot in a [target] tap area.
+  Widget _colorDot(StickyColor c, {required double size, required double target}) => Semantics(
+    label: 'New stickies ${c.name}',
+    selected: c == newColor,
+    button: true,
+    child: InkWell(
+      key: Key('sticky.newColor.${c.name}'),
+      customBorder: const CircleBorder(),
+      onTap: () => onNewColor(c),
+      child: SizedBox(
+        width: target,
+        height: target,
+        child: Center(
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              color: stickyColor(c),
+              shape: BoxShape.circle,
+              border: Border.all(color: c == newColor ? Colors.white : Colors.transparent, width: 2),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     Future<void> moveBefore(String dragged, String target) async {
@@ -991,7 +1020,9 @@ class _StickyBoard extends ConsumerWidget {
     // Phone: two stickies a row, filling the width.
     // (The 2 px drop-target border goes around each card.)
     final width = phone ? (MediaQuery.sizeOf(context).width - 32 - 12) / 2 - 4 : 220.0;
-    final height = phone ? 150.0 : 160.0;
+    // Taller with a larger system font, so the text isn't cut off.
+    final scale = (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 1.8);
+    final height = phone ? 150.0 * scale : 160.0;
 
     Widget card(Sticky s, {bool dragging = false}) => Container(
       width: width,
@@ -1021,15 +1052,25 @@ class _StickyBoard extends ConsumerWidget {
                     ),
                   ),
                   if (!dragging)
-                    Tooltip(
-                      message: 'Delete sticky',
-                      child: InkWell(
-                        key: Key('sticky.delete.${s.id}'),
-                        customBorder: const CircleBorder(),
-                        onTap: () => unawaited(deleteStickyWithUndo(context, ref, s)),
-                        child: const Padding(
-                          padding: EdgeInsets.all(2),
-                          child: Icon(Icons.close, size: 16, color: Color(0x991A1D23)),
+                    // On a phone the 40 dp target reaches into the card's
+                    // padding instead of taking width from the text.
+                    SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: OverflowBox(
+                        maxWidth: phone ? 40 : 20,
+                        maxHeight: phone ? 40 : 20,
+                        child: Tooltip(
+                          message: 'Delete sticky',
+                          child: InkWell(
+                            key: Key('sticky.delete.${s.id}'),
+                            customBorder: const CircleBorder(),
+                            onTap: () => unawaited(deleteStickyWithUndo(context, ref, s)),
+                            child: SizedBox.square(
+                              dimension: phone ? 40 : 20,
+                              child: const Icon(Icons.close, size: 16, color: Color(0x991A1D23)),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -1054,6 +1095,8 @@ class _StickyBoard extends ConsumerWidget {
                 s.projectId ?? 'General',
                 if (s.due != null) 'Due ${s.due!.day}/${s.due!.month}' else formatRelative(s.updatedAt),
               ].join(' · '),
+              maxLines: phone ? 2 : 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 11, color: Color(0xAA1A1D23)),
             ),
           ],
@@ -1064,42 +1107,42 @@ class _StickyBoard extends ConsumerWidget {
     return ListView(
       padding: phone ? const EdgeInsets.fromLTRB(16, 4, 16, 96) : const EdgeInsets.all(24),
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                phone ? 'Hold to reorder, tap to open.' : 'Drag to reorder. Click to open.',
-                style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+        if (phone)
+          // The hint on its own line; the colour dots below it, finger-sized.
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Hold to reorder, tap to open.',
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted),
               ),
-            ),
-            if (!phone)
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  const Text('Colour', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                  const SizedBox(width: 4),
+                  for (final c in StickyColor.values) _colorDot(c, size: 24, target: 40),
+                ],
+              ),
+            ],
+          )
+        else
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Drag to reorder. Click to open.',
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                ),
+              ),
               const Text(
                 'Colour for new stickies',
                 style: TextStyle(fontSize: 12, color: AppColors.textMuted),
               ),
-            const SizedBox(width: 8),
-            for (final c in StickyColor.values)
-              Semantics(
-                label: 'New stickies ${c.name}',
-                selected: c == newColor,
-                button: true,
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: () => onNewColor(c),
-                  child: Container(
-                    width: 20,
-                    height: 20,
-                    margin: const EdgeInsets.only(left: 6),
-                    decoration: BoxDecoration(
-                      color: stickyColor(c),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: c == newColor ? Colors.white : Colors.transparent, width: 2),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
+              const SizedBox(width: 8),
+              for (final c in StickyColor.values) _colorDot(c, size: 20, target: 26),
+            ],
+          ),
         const SizedBox(height: 16),
         Wrap(
           spacing: phone ? 12 : 16,
@@ -1191,7 +1234,7 @@ class _SyncStatusLine extends ConsumerWidget {
           child: Text(
             text,
             key: const Key('notes.syncStatus'),
-            maxLines: 2,
+            maxLines: isPhone(context) ? 4 : 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 12, color: color),
           ),

@@ -11,8 +11,11 @@ class PhoneScope extends InheritedWidget {
 
   final bool phone;
 
+  /// Outside the shell (a dialog or sheet on the root navigator), by the
+  /// window's width.
   static bool of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<PhoneScope>()?.phone ?? false;
+      context.dependOnInheritedWidgetOfExactType<PhoneScope>()?.phone ??
+      (MediaQuery.maybeSizeOf(context)?.width ?? kPhoneBreakpoint) < kPhoneBreakpoint;
 
   @override
   bool updateShouldNotify(PhoneScope oldWidget) => oldWidget.phone != phone;
