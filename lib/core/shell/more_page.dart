@@ -32,6 +32,7 @@ class MorePage extends ConsumerWidget {
     final chats = ref.watch(phoneChatsProvider);
 
     final work = [
+      _MoreItem('projects', 'Projects', Icons.folder_outlined, AppRoute.projects.path),
       _MoreItem('notes', 'Notes', Icons.sticky_note_2_outlined, '${AppRoute.notes.path}?view=notes'),
       _MoreItem('todos', 'Todos', Icons.check_circle_outline, '${AppRoute.notes.path}?view=todos'),
       _MoreItem('stickies', 'Stickies', Icons.dashboard_outlined, '${AppRoute.notes.path}?view=sticky'),

@@ -264,14 +264,7 @@ class _PhonePullsState extends ConsumerState<_PhonePulls> {
                   onChanged: controller.setQuery,
                 ),
               ),
-              const SizedBox(width: 8),
-              ProjectFilterButton(
-                projects: widget.projects,
-                selected: view.projectIds,
-                counts: widget.projectCounts,
-                onToggle: controller.toggleProject,
-                onAll: controller.allProjects,
-              ),
+              // The project is picked in the app bar.
             ],
           ),
         ),
