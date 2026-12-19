@@ -53,6 +53,7 @@ export 'src/switching/project_switch_service.dart';
 export 'src/sync/agent_relay.dart';
 export 'src/sync/board_sync.dart';
 export 'src/sync/config_sync.dart';
+export 'src/sync/device_sync_key.dart';
 export 'src/sync/multi_sync.dart';
 export 'src/sync/notes_sync.dart';
 export 'src/sync/outbox.dart';

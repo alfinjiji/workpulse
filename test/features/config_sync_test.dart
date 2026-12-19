@@ -19,6 +19,7 @@ import 'package:workpulse/core/sync/drift_config_state.dart';
 import 'package:workpulse/features/deployments/data/db_pipeline_project_store.dart';
 import 'package:workpulse/features/projects/data/github_project_registry.dart';
 import 'package:workpulse/features/servers/data/db_server_repo.dart';
+import 'package:workpulse/features/vault/presentation/vault_controller.dart';
 import 'package:workpulse/features/servers/data/ssh_key_scanner.dart';
 import 'package:workpulse/features/settings/data/config_sync_scheduler.dart';
 import 'package:workpulse/features/settings/data/drift_config_sync.dart';
@@ -440,12 +441,13 @@ void main() {
 
     for (final (status, text, action) in [
       (const ConfigSyncOff('Connect Google first'), 'Connect Google first', null),
-      (const ConfigSyncLocked(0), 'Waiting: unlock the vault to sync', 'Open vault'),
+      (const ConfigSyncLocked(0), 'Waiting: unlock the vault once on this device to sync', 'Open vault'),
       (const ConfigSyncLocked(1), '1 change waiting: unlock the vault', 'Open vault'),
       (const ConfigSyncLocked(3), '3 changes waiting: unlock the vault', 'Open vault'),
       (ConfigSynced(DateTime.now()), 'Up to date', 'Sync now'),
       (const ConfigSyncFailed('Google Drive error 500'), 'Google Drive error 500', 'Sync now'),
-      (const ConfigSyncStaleKey(), 'passphrase was changed on another device', 'Lock vault'),
+      // Locked: settings sealed with a key this device doesn't hold yet.
+      (const ConfigSyncStaleKey(), 'unlock the vault to take them in', 'Open vault'),
       (const ConfigSyncOutdated(), 'runs a newer WorkPulse', 'App update'),
     ]) {
       testWidgets('${status.runtimeType} $text', (tester) async {
@@ -456,6 +458,21 @@ void main() {
         if (action != null) expect(find.descendant(of: button, matching: find.text(action)), findsOneWidget);
       });
     }
+
+    testWidgets('ConfigSyncStaleKey with the vault unlocked: the passphrase changed elsewhere', (
+      tester,
+    ) async {
+      final c = await pumpApp(
+        tester,
+        overrides: [configSyncStatusProvider.overrideWith((ref) => Stream.value(const ConfigSyncStaleKey()))],
+      );
+      await tester.runAsync(() => c.read(vaultSessionProvider.notifier).unlock('correct horse'));
+      c.read(routerProvider).go(AppRoute.settings.path);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('settings.configSync')));
+      expect(find.textContaining('passphrase was changed on another device'), findsOneWidget);
+      expect(find.text('Lock vault'), findsOneWidget);
+    });
   });
 }
 

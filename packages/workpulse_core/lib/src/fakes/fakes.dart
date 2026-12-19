@@ -794,6 +794,9 @@ class FakeVaultRepo implements VaultRepo {
   @override
   Future<AppResult<bool>> keyIsCurrent() async => const Ok(true);
 
+  @override
+  Future<bool> canOpen(String fingerprint) async => isUnlocked && fingerprint == 'fake-$passphrase';
+
   /// The demo vault's recovery key.
   static const demoRecoveryKey = 'WPRK1-demo-recovery-key';
   bool _exists = true;

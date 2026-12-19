@@ -21,6 +21,10 @@ abstract final class SecureKeys {
   /// Phone: the vault key, read only after a fingerprint, face or screen-lock check.
   static const vaultDeviceKey = 'vault_key_device';
 
+  /// The sync key (derived from the vault key, opens no secrets), kept after
+  /// the vault was unlocked once so notes and settings sync while it is locked.
+  static const vaultSyncKey = 'vault_sync_key';
+
   /// Desktop: the agents relay key (wrapped for each approved phone).
   static const relayKey = 'relay_key';
 
@@ -33,6 +37,7 @@ abstract final class SecureKeys {
     googleToken,
     vaultKey,
     vaultDeviceKey,
+    vaultSyncKey,
     relayKey,
     relayPhoneKey,
   ];

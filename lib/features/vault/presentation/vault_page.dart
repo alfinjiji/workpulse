@@ -25,8 +25,10 @@ class VaultPage extends ConsumerWidget {
     if (!ref.watch(vaultBackendProvider) && ref.watch(googleConnectedProvider).value == false) {
       return const GoogleConnectCard();
     }
-    return switch (ref.watch(vaultExistsProvider)) {
-      AsyncData(value: false) => const VaultSetupCard(),
+    final exists = ref.watch(vaultExistsProvider);
+    return switch (exists) {
+      // Kept while it looks again (what was typed stays).
+      _ when exists.value == false && (exists.isLoading || !exists.hasError) => const VaultSetupCard(),
       AsyncData() => const VaultUnlockCard(),
       AsyncError(:final error) => VaultCard(
         icon: Icons.cloud_off_outlined,

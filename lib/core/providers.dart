@@ -375,6 +375,18 @@ final githubSyncRepoProvider = Provider<GitHubSyncRepo?>((ref) {
   return GitHubSyncRepo(ref.watch(githubClientProvider));
 });
 
+/// What this device sees in the GitHub sync repo, for Settings.
+typedef GitHubSyncHealth = ({String repo, Set<String> files});
+
+final githubSyncHealthProvider = FutureProvider.autoDispose<GitHubSyncHealth?>((ref) async {
+  final repo = ref.watch(githubSyncRepoProvider);
+  if (repo == null) return null;
+  // Again after each vault check (a vault may have just arrived).
+  ref.watch(vaultExistsProvider);
+  final files = await repo.files();
+  return (repo: await repo.fullName(), files: files);
+});
+
 /// Which vault rows both stores held at the last reconcile.
 class _SettingsMirrorBase implements VaultMirrorBase {
   _SettingsMirrorBase(this._store);
@@ -437,15 +449,59 @@ final vaultRepoProvider = Provider<VaultRepo>((ref) {
   return EncryptedVaultRepo(ref.watch(vaultStoreProvider) ?? sheets);
 });
 
+class _SecureSyncKeyStore implements SyncKeyStore {
+  _SecureSyncKeyStore(this._store);
+  final SecureStore _store;
+
+  @override
+  Future<String?> read() => _store.read(SecureKeys.vaultSyncKey);
+  @override
+  Future<void> write(String value) => _store.write(SecureKeys.vaultSyncKey, value);
+  @override
+  Future<void> delete() => _store.delete(SecureKeys.vaultSyncKey);
+}
+
+/// What synced notes and settings are sealed with: the sync key this device
+/// kept after the vault was unlocked once (the demo vault seals itself).
+final syncSealerProvider = Provider<SyncSealer>((ref) {
+  final vault = ref.watch(vaultRepoProvider);
+  if (vault is! EncryptedVaultRepo) return vault;
+  final key = DeviceSyncKey(vault, _SecureSyncKeyStore(ref.watch(secureStoreProvider)));
+  ref.onDispose(key.dispose);
+  return key;
+});
+
 /// Whether the vault has somewhere to live: Google connected or GitHub sync on.
 final vaultBackendProvider = Provider<bool>(
   (ref) => ref.watch(googleConnectedProvider).value == true || ref.watch(githubSyncRepoProvider) != null,
 );
 
-/// Whether a vault exists yet (false → passphrase setup).
+/// How often a device without a vault looks for one another device syncs.
+final vaultRecheckProvider = Provider<Duration>((_) => const Duration(seconds: 30));
+
+/// Whether a vault exists yet (false → passphrase setup). With GitHub sync on
+/// it looks again every [vaultRecheckProvider] while there is none, so a vault
+/// set up on another device shows up here without a restart.
 final vaultExistsProvider = FutureProvider<bool>((ref) async {
+  // Not "no vault" before the sign-ins are known: that is a passphrase setup
+  // screen offered on a device whose vault is a few seconds away.
+  if (!ref.watch(githubDemoProvider)) {
+    try {
+      await ref.watch(accountProvider.future);
+      await ref.watch(googleConnectedProvider.future);
+    } on Object {
+      // Unreadable: taken as not signed in, as before.
+    }
+    if (!ref.mounted) return false;
+  }
   if (!ref.watch(vaultBackendProvider)) return false;
   final r = await ref.watch(vaultRepoProvider).exists();
+  if (!ref.mounted) return false;
+  if (r case Ok(value: true)) return true;
+  if (ref.read(githubSyncRepoProvider) != null) {
+    final again = Timer(ref.read(vaultRecheckProvider), ref.invalidateSelf);
+    ref.onDispose(again.cancel);
+  }
   return switch (r) {
     Ok(:final value) => value,
     Err(:final error) => throw error,
@@ -959,10 +1015,10 @@ final _driveSyncProvider = FutureProvider<bool>((ref) async {
 /// What to say while the vault keeps the GitHub copy shut.
 String _githubLocked(Ref ref, String what) => ref.read(vaultExistsProvider).value == false
     ? 'Set up the vault to sync $what through GitHub'
-    : 'Unlock the vault to sync $what through GitHub';
+    : 'Unlock the vault once on this device to sync $what through GitHub';
 
-/// A stream that fires on [changes] and whenever the vault unlocks.
-Stream<void> _changesOrUnlock(Stream<void> changes, VaultRepo vault) {
+/// A stream that fires on [changes] and whenever the sync key arrives.
+Stream<void> _changesOrUnlock(Stream<void> changes, SyncSealer vault) {
   final out = StreamController<void>.broadcast();
   final subs = [changes.listen(out.add), vault.watchUnlocked().where((u) => u).listen((_) => out.add(null))];
   out.onCancel = () {
@@ -983,7 +1039,7 @@ final notesSyncSchedulerProvider = FutureProvider<NotesSyncScheduler?>((ref) asy
   final drive = await ref.watch(_driveSyncProvider.future);
   if (!ref.mounted) return null;
   final repo = ref.watch(githubSyncRepoProvider);
-  final vault = ref.watch(vaultRepoProvider);
+  final vault = ref.watch(syncSealerProvider);
   final sides = <(String, NotesSyncRemote)>[
     if (drive && google != null) ('Google Drive', DriveNotesRemote(google.client)),
     if (repo != null) ('GitHub', GitHubNotesRemote(repo, vault, locked: () => _githubLocked(ref, 'notes'))),
@@ -1038,7 +1094,7 @@ final configSyncSchedulerProvider = FutureProvider<ConfigSyncScheduler?>((ref) a
   final drive = await ref.watch(_driveSyncProvider.future);
   if (!ref.mounted) return null;
   final repo = ref.watch(githubSyncRepoProvider);
-  final vault = ref.watch(vaultRepoProvider);
+  final vault = ref.watch(syncSealerProvider);
   final local = DriftConfigSyncLocal(ref.watch(databaseProvider), state, registry);
   final sides = <(String, ConfigSyncRemote)>[
     if (drive && google != null) ('Google Drive', DriveConfigRemote(google.client)),

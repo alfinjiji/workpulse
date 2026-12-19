@@ -193,7 +193,7 @@ class ConfigSync {
 
   final ConfigSyncLocal _local;
   final ConfigSyncRemote _remote;
-  final VaultRepo _vault;
+  final SyncSealer _vault;
   final DateTime Function() _clock;
   Future<ConfigSyncStatus>? _running;
 
@@ -229,7 +229,7 @@ class ConfigSync {
         final file = ConfigFile.decode(text);
         if (file == null) return const ConfigSyncOutdated();
         id = file.id;
-        if (file.blob.keyFingerprint == fingerprint) {
+        if (file.blob.keyFingerprint == fingerprint || await _vault.canOpen(file.blob.keyFingerprint)) {
           remote = ConfigFile.decodeBody(
             _value(await _vault.openBlob(file.blob, context: ConfigFile.context)),
           );

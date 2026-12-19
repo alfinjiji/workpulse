@@ -126,7 +126,7 @@ class MultiConfigRemote implements ConfigSyncRemote, SyncWarnings {
       _clock = clock ?? DateTime.now;
 
   final _Sides<ConfigSyncRemote> _sides;
-  final VaultRepo _vault;
+  final SyncSealer _vault;
   final DateTime Function() _clock;
 
   @override
@@ -170,15 +170,10 @@ class MultiConfigRemote implements ConfigSyncRemote, SyncWarnings {
       if (f == null) return (text: t, foreign: true);
       files.add(f);
     }
-    final fingerprint = _value(await _vault.keyFingerprint());
-    final mine = [
-      for (final f in files)
-        if (f.blob.keyFingerprint == fingerprint) f,
-    ];
-    final others = [
-      for (final f in files)
-        if (f.blob.keyFingerprint != fingerprint) f,
-    ];
+    final mine = <ConfigFile>[], others = <ConfigFile>[];
+    for (final f in files) {
+      (await _vault.canOpen(f.blob.keyFingerprint) ? mine : others).add(f);
+    }
     if (others.isNotEmpty && (mine.isEmpty || !_value(await _vault.keyIsCurrent()))) {
       return (text: texts[files.indexOf(others.first)], foreign: true);
     }
@@ -489,15 +484,22 @@ class MirroredVaultStore implements VaultStore {
 
 /// [SealedBlob] helpers for files sealed with the vault key outside the
 /// config file (notes and stickies through GitHub).
-extension VaultSealing on VaultRepo {
-  /// Throws [SyncSideUnavailable] while the vault is locked.
+extension VaultSealing on SyncSealer {
+  /// Throws [SyncSideUnavailable] while there is no key to seal with.
   Future<SealedBlob> sealOrSkip(String text, {required String context, required String why}) async {
     if (!isUnlocked) throw SyncSideUnavailable(why);
     return _value(await sealBlob(text, context: context));
   }
 
+  /// Throws [SyncSideUnavailable] when [blob] was sealed with a key this
+  /// device doesn't hold (yet): nothing is replaced until it does.
   Future<String> openOrSkip(SealedBlob blob, {required String context, required String why}) async {
     if (!isUnlocked) throw SyncSideUnavailable(why);
+    if (!await canOpen(blob.keyFingerprint)) {
+      throw const SyncSideUnavailable(
+        'The passphrase was changed on another device: unlock the vault here once to keep syncing',
+      );
+    }
     return _value(await openBlob(blob, context: context));
   }
 }
