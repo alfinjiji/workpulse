@@ -458,15 +458,28 @@ class _GitHubSyncRow extends ConsumerWidget {
     final on = ref.watch(appSettingsProvider.select((s) => s.githubSync));
     final login = ref.watch(accountProvider).value?.login;
     final problem = ref.watch(vaultMirrorProblemProvider);
+    final health = on ? ref.watch(githubSyncHealthProvider) : null;
+    final repo = '${login ?? 'you'}/${GitHubSyncRepo.name}';
+    final String status = switch (health) {
+      AsyncData(value: (:final repo, :final files)) => () {
+        final found = [
+          if (files.contains('vault.json')) 'vault',
+          if (files.contains('notes.json')) 'notes',
+          if (files.contains('config.json')) 'settings',
+        ];
+        return found.isEmpty
+            ? 'Private repo $repo · nothing synced yet'
+            : 'Private repo $repo · holds your ${found.join(', ')}';
+      }(),
+      AsyncError(:final error) => "Can't reach $repo: ${error is AppFailure ? error.message : error}",
+      _ => 'Private repo $repo · checking…',
+    };
     return SettingsRow(
       key: const Key('settings.githubSync'),
       title: 'GitHub · sync notes, todos, stickies, vault and settings',
       subtitle: !on
           ? 'Off · turn on to sync this device through a private repo on your GitHub account'
-          : [
-              'Private repo ${login ?? 'you'}/${GitHubSyncRepo.name}, everything encrypted with your vault key',
-              ?problem,
-            ].join(' · '),
+          : [status, 'encrypted with your vault key', ?problem].join(' · '),
       trailing: SettingsSwitch(
         label: 'Sync through GitHub',
         value: on,

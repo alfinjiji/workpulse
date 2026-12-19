@@ -8,7 +8,8 @@ import 'github_sync_repo.dart';
 final _log = Logger('github-sync');
 
 /// Notes, stickies and todos in `notes.json` of the sync repo, sealed with the
-/// vault key. While the vault is locked this backend sits out.
+/// sync key ([DeviceSyncKey]). Until the vault was unlocked once on this
+/// device this backend sits out.
 class GitHubNotesRemote implements NotesSyncRemote {
   GitHubNotesRemote(GitHubSyncRepo repo, this._vault, {required this.locked})
     : _file = repo.file('notes.json');
@@ -16,7 +17,7 @@ class GitHubNotesRemote implements NotesSyncRemote {
   static const context = 'workpulse-sync/notes.json|1';
 
   final GitHubSyncFile _file;
-  final VaultRepo _vault;
+  final SyncSealer _vault;
 
   /// What to tell the user while the vault is locked or not set up.
   final String Function() locked;

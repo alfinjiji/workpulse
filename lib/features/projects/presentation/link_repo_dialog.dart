@@ -2,19 +2,32 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../../core/layout/phone_scope.dart';
 import '../../../core/providers.dart';
+import '../../../core/sync/github_sync_repo.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import '../domain/linked_repo.dart';
 
-final _candidatesProvider = FutureProvider.autoDispose<(List<RepoChoice>, List<BoardChoice>)>((ref) async {
+/// Repos that can still be linked (not linked yet, not the sync repo), the
+/// user's boards, and how many repos were left out as already linked.
+final _candidatesProvider = FutureProvider.autoDispose<(List<RepoChoice>, List<BoardChoice>, int)>((
+  ref,
+) async {
   final registry = ref.watch(githubRegistryProvider);
-  if (registry == null) return (const <RepoChoice>[], const <BoardChoice>[]);
+  if (registry == null) return (const <RepoChoice>[], const <BoardChoice>[], 0);
   final r = await registry.candidates();
-  return switch (r) {
+  final (repos, boards) = switch (r) {
     Ok(:final value) => value,
     Err(:final error) => throw error,
   };
+  final linked = {for (final l in await registry.linked()) l.fullName.toLowerCase()};
+  final open = [
+    for (final c in repos)
+      if (!linked.contains(c.fullName.toLowerCase()) && c.name != GitHubSyncRepo.name) c,
+  ];
+  final already = repos.where((c) => linked.contains(c.fullName.toLowerCase())).length;
+  return (open, boards, already);
 });
 
 /// Pick a repo, then its Projects (v2) board. Pops `true` when linked.
@@ -38,7 +51,7 @@ class _LinkRepoDialogState extends ConsumerState<LinkRepoDialog> {
   @override
   Widget build(BuildContext context) {
     final data = ref.watch(_candidatesProvider);
-    final (repos, userBoards) = data.value ?? (const <RepoChoice>[], const <BoardChoice>[]);
+    final (repos, userBoards, alreadyLinked) = data.value ?? (const <RepoChoice>[], const <BoardChoice>[], 0);
     final wanted = repos
         .where((r) => r.fullName.toLowerCase() == widget.initialRepo?.toLowerCase())
         .firstOrNull;
@@ -57,6 +70,7 @@ class _LinkRepoDialogState extends ConsumerState<LinkRepoDialog> {
       ...userBoards.where((b) => !(_repo?.boards.any((x) => x.id == b.id) ?? false)),
     ];
 
+    final phone = isPhone(context);
     return AppDialog(
       title: 'Link a repository',
       body: switch (data) {
@@ -73,9 +87,17 @@ class _LinkRepoDialogState extends ConsumerState<LinkRepoDialog> {
               width: double.infinity,
               onChanged: (v) => setState(() => _q = v),
             ),
+            if (alreadyLinked > 0) ...[
+              const SizedBox(height: 6),
+              Text(
+                '$alreadyLinked already linked ${alreadyLinked == 1 ? 'repository is' : 'repositories are'} not listed.',
+                key: const Key('link.alreadyLinked'),
+                style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+              ),
+            ],
             const SizedBox(height: 10),
             SizedBox(
-              height: 260,
+              height: phone ? (MediaQuery.sizeOf(context).height * 0.45).clamp(160, 420) : 260,
               child: ListView(
                 children: [
                   for (final r in shown)
@@ -100,9 +122,14 @@ class _LinkRepoDialogState extends ConsumerState<LinkRepoDialog> {
                       }),
                     ),
                   if (shown.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Text('No repositories match.', style: TextStyle(color: AppColors.textFaint)),
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        repos.isEmpty && alreadyLinked > 0
+                            ? 'Every repository you can see is linked already.'
+                            : 'No repositories match.',
+                        style: const TextStyle(color: AppColors.textFaint),
+                      ),
                     ),
                 ],
               ),
@@ -110,14 +137,25 @@ class _LinkRepoDialogState extends ConsumerState<LinkRepoDialog> {
             if (_repo != null) ...[
               const SizedBox(height: 12),
               const FieldLabel('Board (Projects v2)'),
+              if (phone) ...[
+                const Text(
+                  'One board per repo. Its Status field becomes the columns.',
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                ),
+                const SizedBox(height: 6),
+              ],
               DropdownButtonFormField<BoardChoice>(
                 key: const Key('link.board'),
                 initialValue: _board,
+                isExpanded: true,
                 dropdownColor: AppColors.surface,
                 hint: const Text('Choose a board'),
                 items: [
                   for (final b in boards)
-                    DropdownMenuItem(value: b, child: Text('${b.title}  ·  ${b.owner} #${b.number}')),
+                    DropdownMenuItem(
+                      value: b,
+                      child: Text('${b.title}  ·  ${b.owner} #${b.number}', overflow: TextOverflow.ellipsis),
+                    ),
                 ],
                 onChanged: (b) => setState(() => _board = b),
               ),
@@ -127,12 +165,16 @@ class _LinkRepoDialogState extends ConsumerState<LinkRepoDialog> {
       },
       footer: Row(
         children: [
-          const Expanded(
-            child: Text(
-              'One board per repo. Its Status field becomes the columns.',
-              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+          // A phone has no room beside the buttons; the board field says it.
+          if (phone)
+            const Spacer()
+          else
+            const Expanded(
+              child: Text(
+                'One board per repo. Its Status field becomes the columns.',
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+              ),
             ),
-          ),
           OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
           const SizedBox(width: 10),
           FilledButton(

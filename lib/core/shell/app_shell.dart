@@ -49,6 +49,11 @@ class _AppShellState extends ConsumerState<AppShell> {
       onResume: () {
         final id = ref.read(selectedProjectProvider);
         if (id.isNotEmpty) ref.read(boardRepoProvider).refresh(id);
+        // Back on screen (a phone mostly sits in the background): take in
+        // what other devices synced meanwhile.
+        unawaited(ref.read(notesSyncSchedulerProvider).value?.syncNow());
+        unawaited(ref.read(configSyncSchedulerProvider).value?.syncNow());
+        if (ref.read(vaultExistsProvider).value == false) ref.invalidate(vaultExistsProvider);
       },
       // Hidden or minimised: pollers slow down (an unfocused window is still shown).
       onStateChange: (s) => ref

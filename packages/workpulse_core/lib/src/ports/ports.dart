@@ -205,8 +205,32 @@ abstract interface class TerminalLauncher {
   Future<AppResult<TerminalSession>> containerShell(String containerId);
 }
 
-abstract interface class VaultRepo {
+/// What sync seals its files with (notes, settings): the vault itself, or
+/// the device sync key kept after the vault was unlocked once.
+abstract interface class SyncSealer {
   Stream<bool> watchUnlocked();
+  bool get isUnlocked;
+
+  /// Encrypts [plaintext]; it only opens with the same [context]. Fails
+  /// while locked.
+  Future<AppResult<SealedBlob>> sealBlob(String plaintext, {required String context});
+  Future<AppResult<String>> openBlob(SealedBlob blob, {required String context});
+
+  /// Which key [sealBlob] uses, without revealing it.
+  Future<AppResult<String>> keyFingerprint();
+
+  /// Whether a blob sealed with the key [fingerprint] opens here.
+  Future<bool> canOpen(String fingerprint);
+
+  /// Whether that key still opens the stored vault: false once the passphrase
+  /// was changed on another device.
+  Future<AppResult<bool>> keyIsCurrent();
+}
+
+abstract interface class VaultRepo implements SyncSealer {
+  @override
+  Stream<bool> watchUnlocked();
+  @override
   bool get isUnlocked;
 
   /// Whether a vault has been set up (on this Google account).
@@ -231,14 +255,16 @@ abstract interface class VaultRepo {
 
   /// Encrypts [plaintext] with the vault key; it only opens with the same
   /// [context]. Fails while locked.
+  @override
   Future<AppResult<SealedBlob>> sealBlob(String plaintext, {required String context});
+  @override
   Future<AppResult<String>> openBlob(SealedBlob blob, {required String context});
 
   /// Which key the unlocked vault holds, without revealing it.
+  @override
   Future<AppResult<String>> keyFingerprint();
 
-  /// Whether that key still opens the stored vault: false once the passphrase
-  /// was changed on another device.
+  @override
   Future<AppResult<bool>> keyIsCurrent();
 }
 

@@ -118,6 +118,17 @@ class VaultKey {
   /// AAD for a whole file sealed with the vault key, e.g. synced settings.
   static List<int> blobAad(String context) => utf8.encode('_blob|$context');
 
+  /// The key synced notes and settings are sealed with: derived from this
+  /// one (so every device that unlocks the vault gets the same), yet it
+  /// opens none of the vault's secrets. Kept on each device after one unlock.
+  Future<VaultKey> syncKey() async {
+    final mac = await Hmac.sha256().calculateMac(
+      utf8.encode('workpulse-sync-key-v1'),
+      secretKey: SecretKey(_bytes),
+    );
+    return VaultKey(mac.bytes);
+  }
+
   /// A labelled HMAC of the key, safe to write in clear beside a sealed file.
   Future<String> fingerprint() async {
     final mac = await Hmac.sha256().calculateMac(

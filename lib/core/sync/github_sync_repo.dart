@@ -43,8 +43,19 @@ class GitHubSyncRepo {
           'has_wiki': false,
           'has_projects': false,
         });
-        // Another device may have just created it.
-        if (created case Err(:final error) when !error.message.contains('already exists')) throw error;
+        if (created case Err(:final error)) {
+          if (!error.message.contains('already exists')) throw error;
+          // It exists, yet this sign-in got "not found": it can't see it, and
+          // every file in it would read as missing (a vault set up from scratch).
+          final again = await _client.get('/repos/$full');
+          if (again case Err(error: NotFoundFailure())) {
+            throw AuthFailure(
+              "This GitHub sign-in can't see $full. Sign out and sign in again in "
+              'Settings → Accounts, and allow access to private repositories.',
+            );
+          }
+          if (again case Err(:final error)) throw error;
+        }
       case Err(:final error):
         throw error;
     }
@@ -52,6 +63,19 @@ class GitHubSyncRepo {
   }
 
   GitHubSyncFile file(String path) => GitHubSyncFile._(this, path);
+
+  /// The names of the files in the repo (what this sign-in can see).
+  Future<Set<String>> files() async {
+    final repo = await fullName();
+    final r = await _client.get('/repos/$repo/contents/');
+    if (r case Err(error: NotFoundFailure())) return const {};
+    final j = _value(r);
+    return {
+      if (j is List)
+        for (final f in j)
+          if (f is Map && f['name'] is String) f['name'] as String,
+    };
+  }
 
   /// The file's text and blob sha; null when it doesn't exist yet.
   Future<({String text, String sha})?> _read(String path) async {
