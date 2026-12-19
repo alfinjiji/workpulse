@@ -66,6 +66,8 @@ import 'db/db_runtime_store.dart';
 import 'github/api_cache.dart';
 import 'github/github_client.dart';
 import 'sync/db_outbox_store.dart';
+import 'sync/github_sync.dart';
+import 'sync/github_sync_repo.dart';
 import 'sync/drift_config_state.dart';
 import 'secure_storage.dart';
 import 'settings_store.dart';
@@ -363,8 +365,60 @@ final googleConnectedProvider = StreamProvider<bool>(
   (ref) => ref.watch(googleAuthProvider)?.watchConnected() ?? Stream.value(true),
 );
 
+/// The private `workpulse-sync` repo on the signed-in GitHub account, while
+/// GitHub sync is on (Settings → Accounts); null in demo mode or signed out.
+final githubSyncRepoProvider = Provider<GitHubSyncRepo?>((ref) {
+  if (ref.watch(githubDemoProvider)) return null;
+  if (!ref.watch(appSettingsProvider.select((s) => s.githubSync))) return null;
+  // Another account → another repo.
+  if (ref.watch(accountProvider.select((a) => a.value?.login)) == null) return null;
+  return GitHubSyncRepo(ref.watch(githubClientProvider));
+});
+
+/// Which vault rows both stores held at the last reconcile.
+class _SettingsMirrorBase implements VaultMirrorBase {
+  _SettingsMirrorBase(this._store);
+  final SettingsStore _store;
+  static const _key = 'vault.mirrorBase';
+
+  @override
+  Future<Map<String, Set<String>>> read() async {
+    final j = await _store.read(_key);
+    if (j is! Map) return {};
+    return {
+      for (final e in j.entries)
+        if (e.value is List) '${e.key}': {for (final id in e.value as List) '$id'},
+    };
+  }
+
+  @override
+  Future<void> write(Map<String, Set<String>> base) =>
+      _store.write(_key, {for (final e in base.entries) e.key: e.value.toList()});
+}
+
+/// Where the vault lives: the Google Sheet, the GitHub sync repo, or both
+/// (kept in step); null in demo mode or with neither connected.
+final vaultStoreProvider = Provider<VaultStore?>((ref) {
+  final sheets = ref.watch(googleConnectedProvider).value == true
+      ? ref.watch(sheetsVaultStoreProvider)
+      : null;
+  final repo = ref.watch(githubSyncRepoProvider);
+  final github = repo == null ? null : GitHubVaultStore(repo);
+  if (sheets != null && github != null) {
+    return MirroredVaultStore(sheets, github, _SettingsMirrorBase(ref.watch(settingsStoreProvider)));
+  }
+  return sheets ?? github;
+});
+
+/// Why the vault isn't in step between Google and GitHub, if it isn't.
+final vaultMirrorProblemProvider = Provider<String?>((ref) {
+  ref.watch(vaultExistsProvider);
+  final store = ref.watch(vaultStoreProvider);
+  return store is MirroredVaultStore ? store.problem : null;
+});
+
 /// The vault Sheet; null in demo mode.
-final vaultStoreProvider = Provider<SheetsVaultStore?>((ref) {
+final sheetsVaultStoreProvider = Provider<SheetsVaultStore?>((ref) {
   final google = ref.watch(googleAuthProvider);
   if (google == null) return null;
   final settings = ref.watch(settingsStoreProvider);
@@ -377,16 +431,20 @@ final vaultStoreProvider = Provider<SheetsVaultStore?>((ref) {
 });
 
 final vaultRepoProvider = Provider<VaultRepo>((ref) {
-  final store = ref.watch(vaultStoreProvider);
-  if (store == null) return FakeVaultRepo(latency: ref.watch(demoLatencyProvider));
-  // Reconnecting Google (another account?) starts from a locked vault.
-  ref.watch(googleConnectedProvider);
-  return EncryptedVaultRepo(store);
+  final sheets = ref.watch(sheetsVaultStoreProvider);
+  if (sheets == null) return FakeVaultRepo(latency: ref.watch(demoLatencyProvider));
+  // Reconnecting Google or GitHub (another account?) starts from a locked vault.
+  return EncryptedVaultRepo(ref.watch(vaultStoreProvider) ?? sheets);
 });
+
+/// Whether the vault has somewhere to live: Google connected or GitHub sync on.
+final vaultBackendProvider = Provider<bool>(
+  (ref) => ref.watch(googleConnectedProvider).value == true || ref.watch(githubSyncRepoProvider) != null,
+);
 
 /// Whether a vault exists yet (false → passphrase setup).
 final vaultExistsProvider = FutureProvider<bool>((ref) async {
-  if (ref.watch(googleConnectedProvider).value != true) return false;
+  if (!ref.watch(vaultBackendProvider)) return false;
   final r = await ref.watch(vaultRepoProvider).exists();
   return switch (r) {
     Ok(:final value) => value,
@@ -397,7 +455,8 @@ final vaultExistsProvider = FutureProvider<bool>((ref) async {
 /// The vault Sheet in the browser, once it exists.
 final vaultSheetUrlProvider = FutureProvider<Uri?>((ref) async {
   ref.watch(vaultExistsProvider);
-  return ref.watch(vaultStoreProvider)?.url();
+  if (ref.watch(googleConnectedProvider).value != true) return null;
+  return ref.watch(sheetsVaultStoreProvider)?.url();
 });
 
 final serverRepoProvider = Provider<ServerRepo>(
@@ -890,17 +949,49 @@ final _driftNotesProvider = Provider<DriftNotesRepo?>((ref) {
 
 final notesRepoProvider = Provider<NotesRepo>((ref) => ref.watch(_driftNotesProvider) ?? FakeNotesRepo());
 
-/// Syncs notes through Drive's appDataFolder while Google is connected with
-/// the `drive.appdata` scope; null otherwise.
+/// Whether Google is connected with the `drive.appdata` scope (Drive sync).
+final _driveSyncProvider = FutureProvider<bool>((ref) async {
+  final google = ref.watch(googleAuthProvider);
+  if (google == null || ref.watch(googleConnectedProvider).value != true) return false;
+  return google.hasScope(GoogleAuth.driveAppData);
+});
+
+/// What to say while the vault keeps the GitHub copy shut.
+String _githubLocked(Ref ref, String what) => ref.read(vaultExistsProvider).value == false
+    ? 'Set up the vault to sync $what through GitHub'
+    : 'Unlock the vault to sync $what through GitHub';
+
+/// A stream that fires on [changes] and whenever the vault unlocks.
+Stream<void> _changesOrUnlock(Stream<void> changes, VaultRepo vault) {
+  final out = StreamController<void>.broadcast();
+  final subs = [changes.listen(out.add), vault.watchUnlocked().where((u) => u).listen((_) => out.add(null))];
+  out.onCancel = () {
+    for (final s in subs) {
+      unawaited(s.cancel());
+    }
+  };
+  return out.stream;
+}
+
+/// Syncs notes through Drive's appDataFolder (Google connected with the
+/// `drive.appdata` scope) and the GitHub sync repo (sealed with the vault key);
+/// null when neither is there.
 final notesSyncSchedulerProvider = FutureProvider<NotesSyncScheduler?>((ref) async {
   final local = ref.watch(_driftNotesProvider);
+  if (local == null) return null;
   final google = ref.watch(googleAuthProvider);
-  if (local == null || google == null) return null;
-  if (ref.watch(googleConnectedProvider).value != true) return null;
-  if (!await google.hasScope(GoogleAuth.driveAppData)) return null;
+  final drive = await ref.watch(_driveSyncProvider.future);
+  if (!ref.mounted) return null;
+  final repo = ref.watch(githubSyncRepoProvider);
+  final vault = ref.watch(vaultRepoProvider);
+  final sides = <(String, NotesSyncRemote)>[
+    if (drive && google != null) ('Google Drive', DriveNotesRemote(google.client)),
+    if (repo != null) ('GitHub', GitHubNotesRemote(repo, vault, locked: () => _githubLocked(ref, 'notes'))),
+  ];
+  if (sides.isEmpty) return null;
   final scheduler = NotesSyncScheduler(
-    NotesSync(local, DriveNotesRemote(google.client)),
-    localChanges: local.changes,
+    NotesSync(local, MultiNotesRemote(sides)),
+    localChanges: repo == null ? local.changes : _changesOrUnlock(local.changes, vault),
   );
   ref.onDispose(scheduler.dispose);
   unawaited(scheduler.syncNow());
@@ -912,13 +1003,12 @@ final notesSyncStatusProvider = StreamProvider<NotesSyncStatus>((ref) {
   if (ref.watch(githubDemoProvider)) {
     return Stream.value(const NotesSyncOff('Demo notes stay on this device'));
   }
-  if (ref.watch(googleConnectedProvider).value != true) {
-    return Stream.value(const NotesSyncOff('Connect Google in Settings → Accounts to sync notes'));
-  }
   return switch (ref.watch(notesSyncSchedulerProvider)) {
     AsyncData(value: final s?) => s.status.stream,
     AsyncData() => Stream.value(
-      const NotesSyncOff('Reconnect Google in Settings → Accounts to allow notes sync'),
+      ref.watch(googleConnectedProvider).value == true
+          ? const NotesSyncOff('Reconnect Google in Settings → Accounts to allow notes sync')
+          : const NotesSyncOff('Turn on GitHub sync or connect Google in Settings → Accounts to sync notes'),
     ),
     AsyncError(:final error) => Stream.value(NotesSyncError('$error')),
     _ => Stream.value(const NotesSyncing()),
@@ -937,19 +1027,26 @@ final configStateProvider = Provider<DriftConfigState?>((ref) {
   return state;
 });
 
-/// Runs config sync while Google is connected with the `drive.appdata`
-/// scope; null otherwise. It waits while the vault is locked.
+/// Runs config sync through Drive (Google connected with the `drive.appdata`
+/// scope) and the GitHub sync repo; null when neither is there. It waits while
+/// the vault is locked.
 final configSyncSchedulerProvider = FutureProvider<ConfigSyncScheduler?>((ref) async {
   final state = ref.watch(configStateProvider);
   final google = ref.watch(googleAuthProvider);
   final registry = ref.watch(githubRegistryProvider);
-  if (state == null || google == null || registry == null) return null;
-  if (ref.watch(googleConnectedProvider).value != true) return null;
+  if (state == null || registry == null) return null;
+  final drive = await ref.watch(_driveSyncProvider.future);
+  if (!ref.mounted) return null;
+  final repo = ref.watch(githubSyncRepoProvider);
   final vault = ref.watch(vaultRepoProvider);
   final local = DriftConfigSyncLocal(ref.watch(databaseProvider), state, registry);
-  if (!await google.hasScope(GoogleAuth.driveAppData) || !ref.mounted) return null;
+  final sides = <(String, ConfigSyncRemote)>[
+    if (drive && google != null) ('Google Drive', DriveConfigRemote(google.client)),
+    if (repo != null) ('GitHub', GitHubConfigRemote(repo)),
+  ];
+  if (sides.isEmpty) return null;
   final scheduler = ConfigSyncScheduler(
-    ConfigSync(local, DriveConfigRemote(google.client), vault),
+    ConfigSync(local, sides.length == 1 ? sides.single.$2 : MultiConfigRemote(sides, vault), vault),
     localChanges: state.edits,
     vaultUnlocked: vault.watchUnlocked(),
   );
@@ -962,15 +1059,19 @@ final configSyncStatusProvider = StreamProvider<ConfigSyncStatus>((ref) {
   if (ref.watch(githubDemoProvider)) {
     return Stream.value(const ConfigSyncOff('Demo settings stay on this device'));
   }
-  if (ref.watch(googleConnectedProvider).value != true) {
-    return Stream.value(const ConfigSyncOff('Connect Google to sync them between your devices'));
+  if (!ref.watch(vaultBackendProvider)) {
+    return Stream.value(
+      const ConfigSyncOff('Turn on GitHub sync or connect Google to sync them between your devices'),
+    );
   }
   if (ref.watch(vaultExistsProvider).value == false) {
     return Stream.value(const ConfigSyncOff('Set up the vault to sync them between your devices'));
   }
   return switch (ref.watch(configSyncSchedulerProvider)) {
     AsyncData(value: final s?) => s.status.stream,
-    AsyncData() => Stream.value(const ConfigSyncOff('Reconnect Google to allow settings sync')),
+    AsyncData() => Stream.value(
+      const ConfigSyncOff('Turn on GitHub sync or reconnect Google to allow settings sync'),
+    ),
     AsyncError(:final error) => Stream.value(ConfigSyncFailed('$error')),
     _ => Stream.value(const ConfigSyncing()),
   };

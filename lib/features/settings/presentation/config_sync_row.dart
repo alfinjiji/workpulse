@@ -36,7 +36,10 @@ class ConfigSyncRow extends ConsumerWidget {
         button('Open vault', () => context.go(AppRoute.vault.path)),
       ),
       ConfigSyncing() => ('Syncing…', const SizedBox.shrink()),
-      ConfigSynced(:final at) => ('Up to date · ${formatCheckedAt(at.toLocal())}', syncNow()),
+      ConfigSynced(:final at, :final warning) => (
+        'Up to date · ${formatCheckedAt(at.toLocal())}${warning == null ? '' : ' · $warning'}',
+        syncNow(),
+      ),
       ConfigSyncFailed(:final message, :final last) => (
         last == null ? message : '$message Last synced: ${formatCheckedAt(last.toLocal())}.',
         syncNow(),

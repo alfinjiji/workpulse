@@ -3,7 +3,9 @@ import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
+import '../failures.dart';
 import '../models/notes.dart';
+import 'multi_sync.dart';
 
 /// One note, sticky or todo as it travels in the sync file. A deleted row stays as
 /// a tombstone ([deleted]) so the delete reaches the other machines.
@@ -258,9 +260,12 @@ abstract interface class NotesSyncRemote {
 
 @immutable
 class NotesSyncReport {
-  const NotesSyncReport({required this.at, this.conflicts = 0});
+  const NotesSyncReport({required this.at, this.conflicts = 0, this.warning});
   final DateTime at;
   final int conflicts;
+
+  /// A backend that was skipped while the others synced.
+  final String? warning;
 }
 
 /// Read the file, merge, write the file, write local. Runs one at a time.
@@ -275,7 +280,16 @@ class NotesSync {
   final String Function() _newId;
   Future<NotesSyncReport>? _running;
 
-  Future<NotesSyncReport> sync() => _running ??= _sync().whenComplete(() => _running = null);
+  Future<NotesSyncReport> sync() => _running ??= _retrying().whenComplete(() => _running = null);
+
+  /// Once more when another device wrote between our read and write.
+  Future<NotesSyncReport> _retrying() async {
+    try {
+      return await _sync();
+    } on ConflictFailure {
+      return _sync();
+    }
+  }
 
   Future<NotesSyncReport> _sync() async {
     final now = _clock();
@@ -309,7 +323,12 @@ class NotesSync {
         for (final l in [...localNotes, ...localStickies, ...localTodos]) l.record.id: l.record.hash,
       },
     );
-    return NotesSyncReport(at: now, conflicts: notes.conflictCopies.length);
+    final remote = _remote;
+    return NotesSyncReport(
+      at: now,
+      conflicts: notes.conflictCopies.length,
+      warning: remote is SyncWarnings ? (remote as SyncWarnings).warning : null,
+    );
   }
 }
 
@@ -330,9 +349,12 @@ final class NotesSyncing extends NotesSyncStatus {
 }
 
 final class NotesSynced extends NotesSyncStatus {
-  const NotesSynced(this.at, {this.conflicts = 0});
+  const NotesSynced(this.at, {this.conflicts = 0, this.warning});
   final DateTime at;
   final int conflicts;
+
+  /// A backend that was skipped while the others synced.
+  final String? warning;
 }
 
 final class NotesSyncError extends NotesSyncStatus {

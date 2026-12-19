@@ -22,7 +22,9 @@ class VaultPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(vaultSessionProvider);
     if (session.unlocked) return const _UnlockedVault();
-    if (ref.watch(googleConnectedProvider).value == false) return const GoogleConnectCard();
+    if (!ref.watch(vaultBackendProvider) && ref.watch(googleConnectedProvider).value == false) {
+      return const GoogleConnectCard();
+    }
     return switch (ref.watch(vaultExistsProvider)) {
       AsyncData(value: false) => const VaultSetupCard(),
       AsyncData() => const VaultUnlockCard(),

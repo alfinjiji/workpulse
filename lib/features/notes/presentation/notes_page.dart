@@ -23,6 +23,7 @@ import 'notes_controller.dart';
 import 'sticky_dialog.dart';
 import 'sticky_view_dialog.dart';
 import 'todo_dialog.dart';
+import 'notes_filter.dart';
 import 'todos_view.dart';
 
 /// The whole note as Markdown, for the clipboard: the title as a heading,
@@ -90,7 +91,7 @@ class NotesPage extends ConsumerStatefulWidget {
 
 class _NotesPageState extends ConsumerState<NotesPage> {
   var _tab = NotesTab.notes;
-  Set<String> _projects = {};
+  Set<String> get _projects => ref.read(notesProjectsProvider);
   String? _selected;
   StickyColor _newColor = StickyColor.yellow;
 
@@ -143,6 +144,7 @@ class _NotesPageState extends ConsumerState<NotesPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(notesProjectsProvider);
     final projects = ref.watch(projectsProvider).value ?? const <Project>[];
     final notes = ref.watch(notesProvider).value ?? const <Note>[];
     final stickies = ref.watch(stickiesProvider).value ?? const <Sticky>[];
@@ -162,11 +164,8 @@ class _NotesPageState extends ConsumerState<NotesPage> {
       projects: filterProjects,
       selected: _projects,
       counts: counts,
-      onToggle: (id) => setState(() {
-        _projects = {..._projects};
-        if (!_projects.remove(id)) _projects.add(id);
-      }),
-      onAll: () => setState(() => _projects = {}),
+      onToggle: ref.read(notesProjectsProvider.notifier).toggle,
+      onAll: () => ref.read(notesProjectsProvider.notifier).set(const {}),
     );
     final VoidCallback onNew = switch (_tab) {
       NotesTab.notes => _newNote,
@@ -199,15 +198,8 @@ class _NotesPageState extends ConsumerState<NotesPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (phone && !phoneEditing)
-              // Sync status across the full width (it can be long), the
-              // project filter under it.
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [const _SyncStatusLine(), const SizedBox(height: 8), filter],
-                ),
-              )
+              // The project is picked in the app bar.
+              const Padding(padding: EdgeInsets.fromLTRB(16, 10, 16, 6), child: _SyncStatusLine())
             else if (!phone)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
@@ -1226,11 +1218,12 @@ class _SyncStatusLine extends ConsumerWidget {
     final scheduler = ref.watch(notesSyncSchedulerProvider).value;
     final (text, color) = switch (status) {
       NotesSyncOff(:final reason) => ('Saved on this device · $reason', AppColors.textMuted),
-      NotesSyncing() => ('Syncing with Google Drive…', AppColors.textMuted),
-      NotesSynced(:final at, :final conflicts) => (
+      NotesSyncing() => ('Syncing…', AppColors.textMuted),
+      NotesSynced(:final at, :final conflicts, :final warning) => (
         'Synced ${formatRelative(at)}'
-            '${conflicts == 0 ? '' : ' · $conflicts conflicting edit${conflicts == 1 ? '' : 's'} kept as a copy'}',
-        conflicts == 0 ? AppColors.textMuted : AppColors.warning,
+            '${conflicts == 0 ? '' : ' · $conflicts conflicting edit${conflicts == 1 ? '' : 's'} kept as a copy'}'
+            '${warning == null ? '' : ' · $warning'}',
+        conflicts == 0 && warning == null ? AppColors.textMuted : AppColors.warning,
       ),
       NotesSyncError(:final message) => ('Not synced: $message', AppColors.dangerText),
     };

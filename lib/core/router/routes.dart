@@ -20,6 +20,7 @@ enum AppRoute {
   // The phone's bottom bar: server profiles, and everything not on the bar.
   servers('/servers', 'Servers', Icons.dns_outlined, inSidebar: false),
   more('/more', 'More', Icons.menu, inSidebar: false),
+  projects('/projects', 'Projects', Icons.folder_outlined, inSidebar: false),
   login('/login', 'Sign in', Icons.login, inSidebar: false);
 
   const AppRoute(

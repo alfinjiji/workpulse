@@ -8,10 +8,10 @@ import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../features/update/presentation/update_banner.dart';
 import '../layout/phone_scope.dart';
-import '../project_colors.dart';
 import '../providers.dart';
 import '../router/routes.dart';
 import '../theme/app_theme.dart';
+import 'phone_project_switcher.dart';
 
 /// The bottom bar's tabs, in order.
 enum PhoneTab {
@@ -170,8 +170,6 @@ class PhoneAppBar extends ConsumerWidget {
   /// The Notes screen's `?view=`.
   final String? view;
 
-  static const _projectScreens = {AppRoute.board, AppRoute.vault};
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final unread = ref.watch(unreadCountProvider);
@@ -206,14 +204,15 @@ class PhoneAppBar extends ConsumerWidget {
               onPressed: () => context.go(phoneParent(r).path),
             ),
           Expanded(
-            child: _projectScreens.contains(r)
-                ? _ProjectTitle(title: title)
-                : Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-                  ),
+            child: switch (PhoneProjectScope.of(r)) {
+              final scope? => PhoneProjectTitle(title: title, scope: scope),
+              null => Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+              ),
+            },
           ),
           if (r == AppRoute.board || r == AppRoute.pulls) const _RefreshButton(),
           IconButton(
@@ -233,87 +232,6 @@ class PhoneAppBar extends ConsumerWidget {
         ],
       ),
     );
-  }
-}
-
-/// "Board" with the selected project under it; tap to switch project.
-class _ProjectTitle extends ConsumerWidget {
-  const _ProjectTitle({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final projects = ref.watch(projectsProvider).value ?? const <Project>[];
-    final groups = ProjectGroup.of(projects);
-    final selected = ref.watch(selectedProjectProvider);
-    final current = groups.where((g) => g.contains(selected)).firstOrNull ?? groups.firstOrNull;
-
-    final text = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          maxLines: 1,
-          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, height: 1.1),
-        ),
-        if (current != null)
-          Row(
-            children: [
-              ProjectSwatch(current.members.first.id),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  current.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                ),
-              ),
-              if (groups.length > 1) const Icon(Icons.arrow_drop_down, size: 18, color: AppColors.textMuted),
-            ],
-          ),
-      ],
-    );
-    if (groups.length < 2) return text;
-    return InkWell(
-      key: const Key('phone.project'),
-      borderRadius: BorderRadius.circular(AppRadii.lg),
-      onTap: () => unawaited(_pick(context, ref, groups, selected)),
-      child: Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: text),
-    );
-  }
-
-  Future<void> _pick(BuildContext context, WidgetRef ref, List<ProjectGroup> groups, String selected) async {
-    final picked = await showModalBottomSheet<ProjectGroup>(
-      context: context,
-      backgroundColor: AppColors.surface,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text('Project', style: AppText.dialogTitle),
-            ),
-            for (final g in groups)
-              ListTile(
-                key: Key('phone.project.${g.members.first.id}'),
-                minTileHeight: 52,
-                leading: ProjectSwatch(g.members.first.id),
-                title: Text(g.name),
-                trailing: g.contains(selected) ? const Icon(Icons.check, color: AppColors.accentSoft) : null,
-                onTap: () => Navigator.pop(context, g),
-              ),
-          ],
-        ),
-      ),
-    );
-    if (picked != null && !picked.contains(selected)) {
-      ref.read(selectedProjectProvider.notifier).select(picked.primary.id);
-    }
   }
 }
 
