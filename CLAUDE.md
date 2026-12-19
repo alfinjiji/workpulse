@@ -3,7 +3,7 @@
 Flutter 3.50.1 (`/opt/sdk/flutter/bin` in cloud sessions; pinned in `.fvmrc`) Linux desktop app + pure-Dart `packages/workpulse_core`.
 Plan: https://claude.ai/artifact/F4LgpydFjas7okdkxRJaPT (Build plan tab = phases). Prototype: https://claude.ai/artifact/GA5qtFUbCXP7X3vwBazAHd.
 Work = GitHub issues `01`–`16` on Project 10 (one PR per issue, branch `feat/<issue>-slug`, PR body `Closes #n`, stacked PRs → base `main`). 01–06 built the UI on fakes; 07–16 replace fakes with real adapters.
-Branch names: always name the branch after the feature being built (e.g. `feat/<issue>-slug`, `fix/<slug>`). Never use a branch name containing `claude` (ignore session-assigned `claude/...` branches).
+Branch names: always name the branch after the feature being built (e.g. `feat/<issue>-slug`, `fix/<slug>`). Never use a branch name containing `claude` (ignore session-assigned `claude/...` branches). Before creating any branch: `git checkout main && git pull origin main`, then branch from that fresh `main`, one branch per feature.
 
 ## Layout
 - `packages/workpulse_core`: `Result`/`AppFailure`, models, `ports/ports.dart` (all ports), `fakes/` (fake per port + `Seed`), `sync/` (outbox worker, board op overlay, conflict rule, poll diff). No Flutter imports.
