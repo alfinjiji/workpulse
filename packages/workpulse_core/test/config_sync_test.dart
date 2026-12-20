@@ -194,6 +194,53 @@ void main() {
     expect(a.names(ConfigKind.repo).keys, unorderedEquals(['me/x', 'me/only-b']));
   });
 
+  group('a delete only reaches what its device knew about', () {
+    test('linked and unlinked on a phone before its first sync: the desktop link stays', () async {
+      a.seed(ConfigKind.repo, 'me/x', {'name': 'x'});
+      await syncA().sync();
+      b.edit(ConfigKind.repo, 'me/x', {'name': 'x', 'boardId': 'B'}, tick());
+      b.delete(ConfigKind.repo, 'me/x', tick());
+      await syncB().sync();
+      await syncA().sync();
+      expect(b.names(ConfigKind.repo).keys, ['me/x']);
+      expect(a.names(ConfigKind.repo).keys, ['me/x']);
+    });
+
+    test('a tombstone an older version wrote over a link of unknown age is undone', () async {
+      a.seed(ConfigKind.repo, 'me/x', {'name': 'x'});
+      await syncA().sync();
+      // An older phone app: its unsynced delete won over the desktop's link.
+      b.delete(ConfigKind.repo, 'me/x', tick());
+      final old = ConfigItem(b.items[ConfigKind.repo]!['me/x']!.record, syncedHash: 'deleted');
+      b.items[ConfigKind.repo]!['me/x'] = old;
+      await syncB().sync();
+      expect(b.names(ConfigKind.repo), isEmpty);
+
+      tick();
+      await syncA().sync();
+      expect(a.names(ConfigKind.repo).keys, ['me/x']);
+      await syncB().sync();
+      expect(b.names(ConfigKind.repo).keys, ['me/x']);
+
+      // Unlinked again: now it travels.
+      b.delete(ConfigKind.repo, 'me/x', tick());
+      await syncB().sync();
+      await syncA().sync();
+      expect(a.names(ConfigKind.repo), isEmpty);
+    });
+
+    test('a delete of a synced item travels, also from before tracking', () async {
+      clock = ConfigSync.repairDeletesBefore.add(const Duration(days: 1));
+      a.seed(ConfigKind.repo, 'me/x', {'name': 'x'});
+      await syncA().sync();
+      await syncB().sync();
+      b.delete(ConfigKind.repo, 'me/x', tick());
+      await syncB().sync();
+      await syncA().sync();
+      expect(a.names(ConfigKind.repo), isEmpty);
+    });
+  });
+
   group('first sync, the same server set up on both devices', () {
     test('the newer profile is kept', () async {
       a.edit(ConfigKind.server, 'a1', server('on A'), tick());

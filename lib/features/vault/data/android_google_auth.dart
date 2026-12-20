@@ -11,6 +11,25 @@ import 'google_auth.dart';
 
 final _log = Logger('google.android');
 
+/// What to tell the user when Android Google sign-in fails.
+String googleSignInError(Object e) {
+  final text = '$e';
+  if (e is GoogleSignInException && e.code == GoogleSignInExceptionCode.canceled) {
+    return 'Google sign-in was cancelled';
+  }
+  // The Google Cloud project has no Android OAuth client for this app's
+  // package and signing key (status 8 UNREGISTERED_ON_API_CONSOLE, or 10).
+  if (text.contains('UNREGISTERED_ON_API_CONSOLE') ||
+      text.contains('DEVELOPER_ERROR') ||
+      text.contains('[10]')) {
+    return "Google sign-in isn't set up for this app yet. In Google Cloud, add an Android OAuth client "
+        'for dev.workpulse.workpulse with the SHA-1 of the key that signed this APK '
+        '(docs/android/README.md, "Google sign-in setup"). Google is optional: the vault, notes '
+        'and settings sync through GitHub without it.';
+  }
+  return 'Google sign-in failed: $text';
+}
+
 /// Gets an access token for [scopes]: for [email] when known, showing the
 /// system account and consent sheet only when [prompt] is set. Null when
 /// access was never granted and [prompt] is false.
@@ -91,7 +110,8 @@ class AndroidGoogleAuth implements GoogleAccount {
       _connected.value = true;
       return const Ok(null);
     } on Object catch (e) {
-      return Err(AuthFailure('Google sign-in failed: $e'));
+      _log.warning('Google sign-in failed: $e');
+      return Err(AuthFailure(googleSignInError(e)));
     }
   }
 

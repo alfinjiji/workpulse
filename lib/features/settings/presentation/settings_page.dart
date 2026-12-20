@@ -504,10 +504,14 @@ class _GoogleRow extends ConsumerWidget {
       );
     }
     final connected = ref.watch(googleConnectedProvider).value ?? false;
+    // With GitHub sync holding the vault, Google is a second copy.
+    final optional = ref.watch(appSettingsProvider.select((s) => s.githubSync));
     return SettingsRow(
-      title: 'Google · Sheets for the vault',
+      title: optional ? 'Google · Sheets for the vault (optional)' : 'Google · Sheets for the vault',
       subtitle: connected
           ? 'Connected · access limited to files WorkPulse creates (drive.file)'
+          : optional
+          ? 'Not needed · GitHub sync already holds your vault, notes and settings; connect to keep a second copy in Google'
           : 'Not connected · the vault is a Google Sheet holding only ciphertext',
       trailing: connected
           ? OutlinedButton(
@@ -523,7 +527,9 @@ class _GoogleRow extends ConsumerWidget {
               onPressed: () async {
                 final r = await google.connect();
                 if (r case Err(:final error) when context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(error.message), duration: const Duration(seconds: 12)),
+                  );
                 }
               },
               child: const Text('Connect'),
