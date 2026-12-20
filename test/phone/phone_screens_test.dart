@@ -130,4 +130,30 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byKey(const Key('merge.confirm')), findsOneWidget);
   });
+
+  testWidgets('stickies, notes and todos are one tap away on every screen', (tester) async {
+    final c = await pumpApp(tester, capabilities: Capabilities.android, size: phone);
+    final router = c.read(routerProvider);
+    for (final (view, from) in [('sticky', '/board'), ('notes', '/vault'), ('todos', '/settings')]) {
+      router.go(from);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('phone.shortcut.$view')));
+      await tester.pumpAndSettle();
+      expect(router.state.uri.toString(), '${AppRoute.notes.path}?view=$view');
+      final button = tester.widget<IconButton>(find.byKey(Key('phone.shortcut.$view')));
+      expect(button.isSelected, isTrue, reason: 'the open view is lit');
+    }
+  });
+
+  testWidgets('the app bar shortcuts fit a small phone with large text', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final c = await pumpApp(tester, capabilities: Capabilities.android, size: const Size(320, 640));
+    for (final location in ['/board', '/pulls', '/notes?view=todos', '/settings']) {
+      c.read(routerProvider).go(location);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: location);
+      expect(find.byKey(const Key('phone.shortcut.sticky')), findsOneWidget);
+    }
+  });
 }

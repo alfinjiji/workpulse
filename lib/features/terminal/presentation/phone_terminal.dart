@@ -9,12 +9,39 @@ import 'terminal_controller.dart';
 import 'terminal_page.dart' show terminalTheme;
 
 /// The terminal on a phone: full screen, a slim bar (red for production),
-/// and a row of keys the soft keyboard lacks.
-class PhoneTerminal extends ConsumerWidget {
+/// and rows of keys the soft keyboard lacks.
+///
+/// It opens read-first: no soft keyboard and no extra keys, so the whole
+/// screen shows output. The keyboard button in the bar brings both up (and
+/// puts them away); tapping the terminal opens just the soft keyboard.
+class PhoneTerminal extends ConsumerStatefulWidget {
   const PhoneTerminal({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PhoneTerminal> createState() => _PhoneTerminalState();
+}
+
+class _PhoneTerminalState extends ConsumerState<PhoneTerminal> {
+  final _focus = FocusNode(debugLabel: 'phone terminal');
+  bool _keys = false;
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _toggleKeys() {
+    setState(() => _keys = !_keys);
+    if (_keys) {
+      _focus.requestFocus();
+    } else {
+      _focus.unfocus();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final tabs = ref.watch(terminalTabsProvider);
     final active = tabs.active;
     if (active == null) {
@@ -46,7 +73,12 @@ class PhoneTerminal extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _PhoneTerminalBar(tab: active, count: tabs.tabs.length),
+            _PhoneTerminalBar(
+              tab: active,
+              count: tabs.tabs.length,
+              keysShown: _keys,
+              onToggleKeys: active.isLive ? _toggleKeys : null,
+            ),
             Expanded(
               child: Container(
                 key: Key('terminal.view.${active.id}'),
@@ -55,13 +87,19 @@ class PhoneTerminal extends ConsumerWidget {
                   active.terminal,
                   key: ValueKey(active.id),
                   theme: terminalTheme,
-                  autofocus: true,
+                  focusNode: _focus,
                   keyboardType: TextInputType.visiblePassword, // no autocorrect or suggestions
                   textStyle: const xt.TerminalStyle(fontFamily: AppFonts.mono, fontSize: 12),
                 ),
               ),
             ),
-            if (active.isLive) ExtraKeys(tab: active),
+            // Slides up from the bottom, so the terminal never jumps behind it.
+            AnimatedSize(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: active.isLive && _keys ? ExtraKeys(tab: active) : const SizedBox(width: double.infinity),
+            ),
           ],
         ),
       ),
@@ -70,10 +108,19 @@ class PhoneTerminal extends ConsumerWidget {
 }
 
 class _PhoneTerminalBar extends ConsumerWidget {
-  const _PhoneTerminalBar({required this.tab, required this.count});
+  const _PhoneTerminalBar({
+    required this.tab,
+    required this.count,
+    required this.keysShown,
+    required this.onToggleKeys,
+  });
 
   final TerminalTab tab;
   final int count;
+  final bool keysShown;
+
+  /// Null while the session is not live: there is nothing to type into.
+  final VoidCallback? onToggleKeys;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -163,6 +210,19 @@ class _PhoneTerminalBar extends ConsumerWidget {
                 onPressed: () => controller.reconnect(tab.id),
                 child: const Text('Reconnect'),
               ),
+            ),
+          if (onToggleKeys != null)
+            IconButton(
+              key: const Key('terminal.keysToggle'),
+              tooltip: keysShown ? 'Hide keyboard' : 'Show keyboard',
+              color: fg,
+              isSelected: keysShown,
+              style: IconButton.styleFrom(
+                backgroundColor: keysShown ? (prod ? AppColors.danger : AppColors.accentBg) : null,
+              ),
+              icon: const Icon(Icons.keyboard_outlined),
+              selectedIcon: Icon(Icons.keyboard_hide_outlined, color: prod ? Colors.white : AppColors.accent),
+              onPressed: onToggleKeys,
             ),
           IconButton(
             key: const Key('terminal.close'),

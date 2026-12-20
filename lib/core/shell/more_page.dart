@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/settings/presentation/settings_page.dart'
+    show SettingsTab, settingsDetailOpenProvider, settingsTabProvider;
 import '../../features/update/presentation/update_tile.dart';
 import '../providers.dart';
 import '../router/routes.dart';
@@ -33,9 +35,9 @@ class MorePage extends ConsumerWidget {
 
     final work = [
       _MoreItem('projects', 'Projects', Icons.folder_outlined, AppRoute.projects.path),
-      _MoreItem('notes', 'Notes', Icons.sticky_note_2_outlined, '${AppRoute.notes.path}?view=notes'),
+      _MoreItem('notes', 'Notes', Icons.description_outlined, '${AppRoute.notes.path}?view=notes'),
       _MoreItem('todos', 'Todos', Icons.check_circle_outline, '${AppRoute.notes.path}?view=todos'),
-      _MoreItem('stickies', 'Stickies', Icons.dashboard_outlined, '${AppRoute.notes.path}?view=sticky'),
+      _MoreItem('stickies', 'Stickies', Icons.sticky_note_2_outlined, '${AppRoute.notes.path}?view=sticky'),
       if (chats) _MoreItem('chats', 'Chats', Icons.forum_outlined, AppRoute.chats.path),
       if (pipelines)
         _MoreItem('deployments', 'Deployments', Icons.rocket_launch_outlined, AppRoute.deployments.path),
@@ -65,7 +67,11 @@ class MorePage extends ConsumerWidget {
           const Icon(Icons.chevron_right, color: AppColors.textFaint),
         ],
       ),
-      onTap: () => context.go(i.location),
+      onTap: () {
+        // Settings opens on its index, not on whichever section was last open.
+        if (i.key == 'settings') ref.read(settingsDetailOpenProvider.notifier).set(false);
+        context.go(i.location);
+      },
     );
 
     return ListView(
@@ -96,7 +102,10 @@ class MorePage extends ConsumerWidget {
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               subtitle: const Text('GitHub', style: TextStyle(color: AppColors.textMuted)),
-              onTap: () => context.go(AppRoute.settings.path),
+              onTap: () {
+                ref.read(settingsTabProvider.notifier).select(SettingsTab.accounts);
+                context.go(AppRoute.settings.path);
+              },
             ),
           ],
         ),
