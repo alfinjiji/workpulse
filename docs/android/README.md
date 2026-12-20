@@ -74,6 +74,11 @@ same Google Cloud project as the desktop client:
    desktop already uses. If the consent screen is in *Testing*, your Google
    account must be a test user.
 
+Until this is done, Connect in Settings → Accounts says Google sign-in isn't set
+up (Android reports `UNREGISTERED_ON_API_CONSOLE` or `DEVELOPER_ERROR`). Google
+is optional: with GitHub sync on, the vault, notes and settings sync through the
+private sync repo.
+
 Nothing to rebuild: the next **Connect Google** on the phone works.
 
 ## Device checklist
