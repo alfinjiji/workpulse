@@ -16,7 +16,7 @@ import '../../vault/presentation/vault_controller.dart';
 import 'deployments_providers.dart';
 
 /// Why This machine is off for a project without a recipe in its clone.
-const kNoLocalRecipe = "No .workpulse/deploy.yml in this project's local clone";
+const kNoLocalClone = 'No local clone of this project: set its folder in Settings → Accounts & projects';
 
 /// Why GitHub-hosted is off for a project whose overflow policy is Never.
 const kHostedNotAllowed = "This project's overflow policy is Never (Settings → Pipelines)";
@@ -173,8 +173,14 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
   /// Why This machine can't be picked; null when it can.
   String? get _laptopReason {
     final r = ref.read(deployRecipeProvider(_id));
-    if (r.isLoading) return 'Reading .workpulse/deploy.yml…';
-    return _recipe == null ? (_recipeError ?? kNoLocalRecipe) : null;
+    final clone = ref.read(deployHasCloneProvider(_id));
+    if (r.isLoading || clone.isLoading) return 'Reading .workpulse/deploy.yml…';
+    if (_recipe != null) return null;
+    if (_recipeError case final e?) return e;
+    // No recipe in the checkout, but the clone is there: the deployer fetches
+    // origin and reads the recipe at the deployed commit, so let its check
+    // (the plan) say whether that commit has one.
+    return clone.value == true ? null : kNoLocalClone;
   }
 
   RunnerHost? get _directHost {
@@ -378,6 +384,7 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
   Widget build(BuildContext context) {
     // Rebuilds once the recipe and hosts are read; the getters read them.
     ref.watch(deployRecipeProvider(_id));
+    ref.watch(deployHasCloneProvider(_id));
     ref.watch(runnerHostsProvider);
     ref.watch(projectsProvider);
     final minutes = ref.watch(actionsMinutesValueProvider);

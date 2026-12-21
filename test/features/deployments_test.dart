@@ -737,6 +737,23 @@ void main() {
       expect(c.read(deploySecretsFocusProvider), isNull, reason: 'taken by the section');
     });
 
+    testWidgets('a clone checked out before the recipe existed can still deploy from this machine', (
+      tester,
+    ) async {
+      // Nothing in the working tree; the deployer reads the recipe at the
+      // fetched commit, so This machine stays open and its check decides.
+      await openDeployments(
+        tester,
+        overrides: [deployRecipeSourceProvider.overrideWithValue(FakeDeployRecipeSource(const {}))],
+      );
+      await openDialog(tester);
+      await tapKey(tester, 'deploy.dialog.runOn.laptop');
+      // The plan was checked against the recipe at the ref: its command and
+      // the secrets it still needs show.
+      expect(find.byKey(const Key('deploy.dialog.laptop.command')), findsOneWidget);
+      expect(find.byKey(const Key('deploy.dialog.laptop.missing')), findsOneWidget);
+    });
+
     testWidgets('a locked vault blocks it; unlocked, Deploy runs it in a Terminal tab', (tester) async {
       final bindings = FakeDeploySecretBindingStore([
         for (final n in ['DATABASE_URL', 'STRIPE_SECRET_KEY', 'SSH_DEPLOY_KEY'])
