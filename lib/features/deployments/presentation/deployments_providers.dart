@@ -119,6 +119,14 @@ final deployRecipeProvider = FutureProvider.family<AppResult<DeployRecipe?>, Str
   return ref.watch(deployRecipeSourceProvider).load(project);
 });
 
+/// Whether the project has a local clone (`Project.localPath`). A clone
+/// whose checkout predates `.workpulse/deploy.yml` can still deploy: the
+/// deployer fetches origin and reads the recipe at the deployed commit.
+final deployHasCloneProvider = FutureProvider.family<bool, String>((ref, projectId) async {
+  final projects = await ref.watch(projectsProvider.future);
+  return projects.where((p) => p.id == projectId).firstOrNull?.localPath != null;
+});
+
 /// Where Settings → Pipelines → deploy secrets should open (project and
 /// environment), set by the Deploy dialog's "Bind vault entry"; the section
 /// takes it once and clears it.
