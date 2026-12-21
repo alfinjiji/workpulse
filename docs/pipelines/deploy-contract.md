@@ -46,7 +46,13 @@ Deployment. WorkPulse reads those back.
   GitHub secret, the `env` entry and the vault binding.
 - **Secrets** never appear in the recipe, the workflow file or logs. On GitHub
   they come from the Environment's secrets. On the laptop, WorkPulse injects
-  the vault entries bound to each name for the chosen environment.
+  what is bound to each name for the chosen environment (Settings → Pipelines →
+  Deploy from this machine — secrets): a vault entry, or a field of a server
+  profile. **Bind a server profile** fills host, SSH user, port and SSH key
+  variables (e.g. `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`) from a server
+  in Servers; the key is read from the profile's vault entry at deploy time, so
+  editing the server updates the deploy. A profile that signs in with a
+  password can't supply a key.
 - **One deploy at a time per environment.** The template sets
   job-level `concurrency: deploy-<environment>` and does not cancel a running
   deploy. It also has `workflow_call`, so a push-to-main job can reuse it

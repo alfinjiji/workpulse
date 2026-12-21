@@ -10,12 +10,13 @@ import '../../../core/widgets/atoms.dart';
 import '../../../core/widgets/settings_row.dart';
 import '../../deployments/presentation/deployments_providers.dart';
 import '../../vault/presentation/vault_controller.dart';
+import 'bind_server_dialog.dart';
 
 /// Settings → Pipelines → "Deploy from this machine — secrets": for each
-/// variable a project's deploy needs, which vault entry supplies it, per
-/// environment. Variable names come from the local clone's
-/// `.workpulse/deploy.yml`, existing bindings, and names added here. Only
-/// vault entry ids are stored; values are never read or shown.
+/// variable a project's deploy needs, which vault entry or server profile
+/// field supplies it, per environment. Variable names come from the local
+/// clone's `.workpulse/deploy.yml`, existing bindings, and names added here.
+/// Only ids are stored; values are never read or shown.
 class DeploySecretsSection extends ConsumerStatefulWidget {
   const DeploySecretsSection({super.key});
 
@@ -82,6 +83,27 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
     }
   }
 
+  Future<void> _bindServer(String projectId, List<String> names) async {
+    final choice = await showBindServerDialog(context, projectId: projectId, environment: _env, names: names);
+    if (choice == null || !mounted) return;
+    final store = ref.read(deploySecretBindingStoreProvider);
+    for (final MapEntry(key: name, value: field) in choice.fields.entries) {
+      final r = await store.bind(
+        DeploySecretBinding.server(
+          projectId: projectId,
+          environment: _env,
+          envVar: name,
+          serverId: choice.serverId,
+          field: field,
+        ),
+      );
+      if (r case Err(:final error) when mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+        return;
+      }
+    }
+  }
+
   Future<void> _unbind(String projectId, String name) async {
     await ref.read(deploySecretBindingStoreProvider).unbind(projectId, _env, name);
   }
@@ -123,6 +145,7 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
       for (final b in ref.watch(deploySecretBindingsProvider(id)).value ?? const <DeploySecretBinding>[])
         if (b.environment == _env) b.envVar: b,
     };
+    final servers = ref.watch(serversProvider).value ?? const <ServerProfile>[];
     final unlocked = ref.watch(vaultSessionProvider).unlocked;
     final entriesValue = ref.watch(vaultEntriesProvider(id));
     final entries = unlocked && entriesValue.hasValue
@@ -193,6 +216,15 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
           _Note(key: const Key('deploySecrets.recipeError'), text: recipeError, error: true),
         if (recipe != null && !recipe.allows(_env))
           _Note(text: "The recipe doesn't deploy to ${_env.name}; these bindings won't be used"),
+        SettingsRow(
+          title: 'Server profile',
+          subtitle: 'Fill host, user and SSH key variables from a server in Servers',
+          trailing: OutlinedButton(
+            key: const Key('deploySecrets.bindServer'),
+            onPressed: names.isEmpty ? null : () => _bindServer(id, names.toList()),
+            child: const Text('Bind a server profile'),
+          ),
+        ),
         if (!unlocked)
           const _Note(text: 'Unlock the vault (Vault screen) to pick entries and check bindings'),
         for (final name in names)
@@ -204,6 +236,7 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
                 ? 'Not in deploy.yml'
                 : 'Added here',
             binding: bindings[name],
+            servers: servers,
             entries: entries,
             onPick: (entryId) => _bind(id, name, entryId),
             onUnbind: bindings.containsKey(name) ? () => _unbind(id, name) : null,
@@ -275,6 +308,7 @@ class _VariableRow extends StatelessWidget {
     required this.name,
     required this.source,
     required this.binding,
+    required this.servers,
     required this.entries,
     required this.onPick,
     required this.onUnbind,
@@ -283,6 +317,7 @@ class _VariableRow extends StatelessWidget {
   final String name;
   final String source;
   final DeploySecretBinding? binding;
+  final List<ServerProfile> servers;
 
   /// The environment's vault entries; null while the vault is locked.
   final List<VaultEntry>? entries;
@@ -292,10 +327,24 @@ class _VariableRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final entries = this.entries;
+    final serverRef = binding?.server;
+    final server = serverRef == null ? null : servers.where((s) => s.id == serverRef.serverId).firstOrNull;
+    // A server binding: its text, and whether it can't be used.
+    final (String? serverText, bool serverBroken) = switch ((serverRef, server)) {
+      (null, _) => (null, false),
+      (_?, null) => ('Server deleted: bind again', true),
+      (final r?, final s?) when r.field == ServerSecretField.key && s.authKind != SshAuthKind.key => (
+        '${s.name} · password login, no key',
+        true,
+      ),
+      (final r?, final s?) => ('${s.name} · ${r.field.label}', false),
+    };
     final bound = binding == null ? null : entries?.where((e) => e.id == binding!.vaultEntryId).firstOrNull;
-    // Bound: the entry exists. Missing: no binding, or its entry was deleted.
-    // Locked: a binding exists but the vault can't be checked.
+    // Bound: the entry (or server) exists. Missing: no binding, or what it
+    // points at is gone. Locked: a vault binding the vault can't check.
     final (label, fg, bg) = switch ((binding, entries)) {
+      _ when serverText != null && !serverBroken => ('Bound', AppColors.successText, AppColors.successBorder),
+      _ when serverText != null => ('Missing', AppColors.dangerText, AppColors.prodBg),
       (_?, null) => ('Locked', AppColors.textMuted, AppColors.navActive),
       (_?, _?) when bound != null => ('Bound', AppColors.successText, AppColors.successBorder),
       _ => ('Missing', AppColors.dangerText, AppColors.prodBg),
@@ -336,6 +385,7 @@ class _VariableRow extends StatelessWidget {
                   style: const TextStyle(fontSize: 13, color: AppColors.text, fontFamily: AppFonts.sans),
                   hint: Text(
                     switch ((binding, entries)) {
+                      _ when serverText != null => serverText,
                       (_, null) => 'Vault locked',
                       (_?, _) => 'Entry deleted: pick another',
                       (null, final l?) when l.isEmpty => 'No entries for this environment',
@@ -344,7 +394,11 @@ class _VariableRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 13,
-                      color: binding != null && entries != null ? AppColors.dangerText : AppColors.textMuted,
+                      color: serverText != null
+                          ? (serverBroken ? AppColors.dangerText : AppColors.text)
+                          : binding != null && entries != null
+                          ? AppColors.dangerText
+                          : AppColors.textMuted,
                     ),
                   ),
                   items: [

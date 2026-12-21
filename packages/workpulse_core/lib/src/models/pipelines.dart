@@ -7,7 +7,10 @@ import '../pipelines/deploy_recipe.dart' show kDeployRecipePath;
 import '../pipelines/host_manage.dart' as manage;
 import '../pipelines/pipeline_settings.dart';
 import '../pipelines/queue.dart';
+import '../failures.dart';
+import '../result.dart';
 import 'github.dart';
+import 'servers.dart';
 import 'vault.dart';
 
 // --- JSON helpers -------------------------------------------------------------
@@ -1115,9 +1118,36 @@ class PublishTarget {
   int get hashCode => Object.hash(kind, image, package, track, bundleId, secret);
 }
 
-/// Which vault entry supplies [envVar] when [projectId] deploys to
-/// [environment] from this machine. Only the entry's id is kept (like
-/// `ServerProfile.vaultRef`); the value is read from the vault at deploy time.
+/// A server profile field that can supply a deploy variable.
+enum ServerSecretField {
+  host('host'),
+  user('SSH user'),
+  port('port'),
+  key('SSH key');
+
+  const ServerSecretField(this.label);
+  final String label;
+
+  static ServerSecretField? parse(String v) => values.where((f) => f.name == v).firstOrNull;
+
+  /// The field a variable named [envVar] most likely wants; null when the
+  /// name doesn't say (`DEPLOY_HOST` → host, `DEPLOY_SSH_KEY` → key).
+  static ServerSecretField? guess(String envVar) {
+    final n = envVar.toUpperCase();
+    if (n.contains('SSH_KEY') || n.contains('PRIVATE_KEY') || n.endsWith('_KEY') && n.contains('DEPLOY')) {
+      return key;
+    }
+    if (n.endsWith('PORT')) return port;
+    if (n.endsWith('USER') || n.endsWith('USERNAME')) return user;
+    if (n.endsWith('HOST') || n.endsWith('HOSTNAME') || n.endsWith('SERVER')) return host;
+    return null;
+  }
+}
+
+/// What supplies [envVar] when [projectId] deploys to [environment] from
+/// this machine: a vault entry, or a field of a server profile (Servers).
+/// Only ids are kept (like `ServerProfile.vaultRef`); values are read at
+/// deploy time, so editing the entry or the server updates the deploy.
 @immutable
 class DeploySecretBinding {
   const DeploySecretBinding({
@@ -1126,6 +1156,35 @@ class DeploySecretBinding {
     required this.envVar,
     required this.vaultEntryId,
   });
+
+  /// Binds [envVar] to [field] of the server profile [serverId].
+  DeploySecretBinding.server({
+    required String projectId,
+    required VaultEnv environment,
+    required String envVar,
+    required String serverId,
+    required ServerSecretField field,
+  }) : this(
+         projectId: projectId,
+         environment: environment,
+         envVar: envVar,
+         vaultEntryId: '$serverPrefix$serverId/${field.name}',
+       );
+
+  /// Marks a server binding in [vaultEntryId] (stored in the same column).
+  static const serverPrefix = 'server:';
+
+  /// The server profile and field this binding reads; null for a vault entry.
+  ({String serverId, ServerSecretField field})? get server => parseServerSource(vaultEntryId);
+
+  static ({String serverId, ServerSecretField field})? parseServerSource(String source) {
+    if (!source.startsWith(serverPrefix)) return null;
+    final rest = source.substring(serverPrefix.length);
+    final slash = rest.lastIndexOf('/');
+    if (slash <= 0) return null;
+    final field = ServerSecretField.parse(rest.substring(slash + 1));
+    return field == null ? null : (serverId: rest.substring(0, slash), field: field);
+  }
 
   final String projectId;
 
@@ -1149,6 +1208,29 @@ class DeploySecretBinding {
 
   @override
   String toString() => 'DeploySecretBinding($projectId/${environment.name}/$envVar → $vaultEntryId)';
+}
+
+/// What a server binding for [envVar] reads from [server] (null: deleted):
+/// the value itself, or for the SSH key the vault entry holding it.
+AppResult<({String? value, String? vaultEntryId})> resolveServerBinding(
+  String envVar,
+  ServerProfile? server,
+  ServerSecretField field,
+) {
+  if (server == null) {
+    return Err(
+      VaultFailure('The server profile bound to $envVar was deleted: bind it again in Settings → Pipelines'),
+    );
+  }
+  return switch (field) {
+    ServerSecretField.host => Ok((value: server.host, vaultEntryId: null)),
+    ServerSecretField.user => Ok((value: server.user, vaultEntryId: null)),
+    ServerSecretField.port => Ok((value: '${server.port}', vaultEntryId: null)),
+    ServerSecretField.key when server.authKind != SshAuthKind.key => Err(
+      VaultFailure('${server.name} signs in with a password, so it has no SSH key for $envVar'),
+    ),
+    ServerSecretField.key => Ok((value: null, vaultEntryId: server.vaultRef)),
+  };
 }
 
 // --- Runner hosts (wp-agent status.json) ----------------------------------------
@@ -1859,7 +1941,7 @@ class LocalDeployPlan {
   String? get blocker {
     final missing = missingBindings;
     if (missing.isNotEmpty) {
-      return 'No vault entry is bound to ${missing.join(', ')} for ${environment.name} '
+      return 'Nothing is bound to ${missing.join(', ')} for ${environment.name} '
           '(Settings → Pipelines → Deploy from this machine — secrets)';
     }
     if (needsVault && vaultLocked) return 'Unlock the vault to deploy from this machine';

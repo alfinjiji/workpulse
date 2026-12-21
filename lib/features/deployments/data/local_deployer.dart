@@ -164,7 +164,22 @@ class GitLocalDeployer implements LocalDeployer {
       return const Err(VaultFailure('Unlock the vault to deploy without GitHub Actions'));
     }
     final secrets = <String, String>{};
-    for (final MapEntry(key: name, value: entryId) in plan.bindings.entries) {
+    List<ServerProfile>? servers;
+    for (final MapEntry(key: name, value: source) in plan.bindings.entries) {
+      var entryId = source;
+      if (DeploySecretBinding.parseServerSource(source) case (:final serverId, :final field)) {
+        servers ??= await _servers?.watchServers().first ?? const <ServerProfile>[];
+        final server = servers.where((s) => s.id == serverId).firstOrNull;
+        switch (resolveServerBinding(name, server, field)) {
+          case Err(:final error):
+            return Err(error);
+          case Ok(value: (value: final v?, vaultEntryId: _)):
+            secrets[name] = v;
+            continue;
+          case Ok(value: (value: _, vaultEntryId: final id)):
+            entryId = id ?? '';
+        }
+      }
       switch (await _vault.reveal(entryId)) {
         case Ok(:final value):
           secrets[name] = value;

@@ -123,16 +123,18 @@ environments: [staging]
 env: [API_KEY]
 ''';
 
-  GitLocalDeployer deployer({String path = '', DateTime Function()? clock}) => GitLocalDeployer(
-    client: gh.client,
-    db: db,
-    vault: vault,
-    bindings: bindings,
-    terminals: ProcessLauncher(),
-    project: (id) async => Project(id: id, name: id, localPath: path.isEmpty ? clone : path),
-    tempRoot: worktrees,
-    clock: clock,
-  );
+  GitLocalDeployer deployer({String path = '', DateTime Function()? clock, ServerRepo? servers}) =>
+      GitLocalDeployer(
+        client: gh.client,
+        db: db,
+        vault: vault,
+        bindings: bindings,
+        servers: servers,
+        terminals: ProcessLauncher(),
+        project: (id) async => Project(id: id, name: id, localPath: path.isEmpty ? clone : path),
+        tempRoot: worktrees,
+        clock: clock,
+      );
 
   setUpAll(() async {
     tmp = await Directory.systemTemp.createTemp('wp-local-deploy-');
@@ -215,7 +217,7 @@ env: [API_KEY]
     expect(unbound.missingBindings, ['API_KEY']);
     final f = (await deployer().run(unbound)).errorOrNull;
     expect(f, isA<VaultFailure>());
-    expect(f!.message, contains('No vault entry is bound to API_KEY for staging'));
+    expect(f!.message, contains('Nothing is bound to API_KEY for staging'));
 
     bindings = bound;
     vault.lock();
@@ -262,6 +264,82 @@ env: [API_KEY]
     expect(await git(['worktree', 'list'], clone), isNot(contains('workpulse-deploy-')));
     // Done, so the project can deploy again.
     expect((await d.run(plan)).isOk, isTrue);
+  });
+
+  group('server profile bindings', () {
+    late FakeServerRepo servers;
+    late String keyEntry;
+
+    setUp(() async {
+      servers = FakeServerRepo();
+      keyEntry = (await vault.add(
+        'sandbox',
+        const NewSecret(env: VaultEnv.staging, label: 'SSH key', kind: SecretKind.sshKey, secret: secret),
+      )).valueOrNull!.id;
+      await servers.save(
+        ServerProfile(
+          id: 'sandbox-box',
+          projectId: 'sandbox',
+          name: 'box',
+          env: VaultEnv.staging,
+          host: 'box.example.com',
+          user: 'deploy',
+          authKind: SshAuthKind.key,
+          vaultRef: keyEntry,
+        ),
+      );
+      await servers.save(
+        const ServerProfile(
+          id: 'sandbox-pw',
+          projectId: 'sandbox',
+          name: 'pw-box',
+          env: VaultEnv.staging,
+          host: 'pw.example.com',
+          user: 'root',
+          authKind: SshAuthKind.password,
+          vaultRef: 'pw-entry',
+        ),
+      );
+    });
+
+    Future<AppResult<LocalDeployRun>> runWith(String serverId, ServerSecretField field) async {
+      await bindings.bind(
+        DeploySecretBinding.server(
+          projectId: 'sandbox',
+          environment: VaultEnv.staging,
+          envVar: 'API_KEY',
+          serverId: serverId,
+          field: field,
+        ),
+      );
+      final d = deployer(servers: servers);
+      final plan = (await d.plan(project, VaultEnv.staging, ref: 'main')).valueOrNull!;
+      expect(plan.canStart, isTrue);
+      return d.run(plan);
+    }
+
+    test("the SSH key comes from the server's vault entry, masked", () async {
+      final run = (await runWith('sandbox-box', ServerSecretField.key)).valueOrNull!;
+      final out = (await run.output.toList()).join('\n');
+      expect(await run.exitCode, 0);
+      expect(out, contains('key=***'));
+      expect(out, isNot(contains(secret)));
+    });
+
+    test('host, user and port come from the profile itself', () async {
+      final run = (await runWith('sandbox-box', ServerSecretField.host)).valueOrNull!;
+      await run.output.toList();
+      expect(await run.exitCode, 0);
+    });
+
+    test('a deleted server or a password login refuses to start', () async {
+      final gone = (await runWith('nope', ServerSecretField.host)).errorOrNull;
+      expect(gone, isA<VaultFailure>());
+      expect(gone!.message, contains('deleted'));
+      final pw = (await runWith('sandbox-pw', ServerSecretField.key)).errorOrNull;
+      expect(pw!.message, contains('signs in with a password'));
+      expect(gh.requests, isEmpty, reason: 'nothing recorded on GitHub');
+    });
   });
 
   test('failure: a non-zero exit sets the failure status', () async {
