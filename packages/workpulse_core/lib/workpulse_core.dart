@@ -39,6 +39,7 @@ export 'src/models/vault.dart';
 export 'src/notify/notification_policy.dart';
 export 'src/notify/notification_rules.dart';
 export 'src/pipelines/capacity.dart';
+export 'src/pipelines/deploy_dispatch.dart';
 export 'src/pipelines/deploy_recipe.dart';
 export 'src/pipelines/overflow.dart';
 export 'src/pipelines/pipeline_settings.dart';
