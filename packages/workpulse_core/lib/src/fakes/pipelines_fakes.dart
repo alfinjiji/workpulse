@@ -504,6 +504,9 @@ AppFailure? checkDeploySecretBinding(DeploySecretBinding b) {
     return UnknownFailure('"${b.envVar}" is not a valid variable name (A-Z, 0-9, _)');
   }
   if (b.vaultEntryId.isEmpty) return const UnknownFailure('Pick a vault entry');
+  if (b.vaultEntryId.startsWith(DeploySecretBinding.serverPrefix) && b.server == null) {
+    return const UnknownFailure('Pick a server profile and a field');
+  }
   return null;
 }
 

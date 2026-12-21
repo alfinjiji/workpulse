@@ -92,6 +92,31 @@ void main() {
       expect(statusOf(tester, 'SSH_DEPLOY_KEY'), 'Missing');
     });
 
+    testWidgets('Bind a server profile fills the key variable from a server in Servers', (tester) async {
+      final (_, bindings, _) = await open(tester);
+      await pickEnv(tester, 'prod');
+      await tester.ensureVisible(find.byKey(const Key('deploySecrets.bindServer')));
+      await tester.tap(find.byKey(const Key('deploySecrets.bindServer')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('bindServer.dialog')), findsOneWidget);
+      // The project's prod server comes first; the field is guessed from the name.
+      expect(find.textContaining('api-1 · deploy@api-1.nestofar.com'), findsOneWidget);
+      expect(find.text('Bind 1 variable'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('bindServer.save')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('bindServer.dialog')), findsNothing);
+      expect(statusOf(tester, 'SSH_DEPLOY_KEY'), 'Bound');
+      expect(find.text('api-1 · SSH key'), findsOneWidget);
+      final saved = await tester.runAsync(() => bindings.watch('nestofar').first);
+      final key = saved!.where((b) => b.envVar == 'SSH_DEPLOY_KEY' && b.environment == VaultEnv.prod).single;
+      expect(key.server, (serverId: 'nestofar-api-1', field: ServerSecretField.key));
+      // Variables left as is keep their vault entries.
+      expect(statusOf(tester, 'DATABASE_URL'), 'Bound');
+    });
+
     testWidgets('a deleted vault entry shows Missing', (tester) async {
       final (c, _, vault) = await open(tester);
       await tester.runAsync(() => vault.delete('nestofar-mysql-prod'));
