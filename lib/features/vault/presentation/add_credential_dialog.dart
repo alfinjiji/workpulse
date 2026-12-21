@@ -2,28 +2,39 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../../core/layout/phone_scope.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import 'vault_ui.dart';
 
-/// "+ Add credential": pops with the new [VaultEntry].
+/// "+ Add credential" (pops with the new [VaultEntry]), or, given [entry]
+/// and its decrypted [secret], "Edit credential" (pops with the updated
+/// entry). An edit keeps the entry's id, so deploy-secret bindings and
+/// server profiles that point at it keep working; its project stays fixed.
 class AddCredentialDialog extends ConsumerStatefulWidget {
-  const AddCredentialDialog({super.key, required this.initialProject});
+  const AddCredentialDialog({super.key, required this.initialProject}) : entry = null, secret = null;
+
+  const AddCredentialDialog.edit({super.key, required VaultEntry this.entry, required String this.secret})
+    : initialProject = '';
+
   final String initialProject;
+  final VaultEntry? entry;
+  final String? secret;
 
   @override
   ConsumerState<AddCredentialDialog> createState() => _AddCredentialDialogState();
 }
 
 class _AddCredentialDialogState extends ConsumerState<AddCredentialDialog> {
-  late String _project = widget.initialProject;
-  VaultEnv _env = VaultEnv.dev;
-  SecretKind _kind = SecretKind.password;
-  final _label = TextEditingController();
-  final _user = TextEditingController();
-  final _secret = TextEditingController();
-  final _notes = TextEditingController();
+  late final VaultEntry? _editing = widget.entry;
+  late String _project = _editing?.projectId ?? widget.initialProject;
+  late VaultEnv _env = _editing?.env ?? VaultEnv.dev;
+  late SecretKind _kind = _editing?.kind ?? SecretKind.password;
+  late final _label = TextEditingController(text: _editing?.label);
+  late final _user = TextEditingController(text: _editing?.username);
+  late final _secret = TextEditingController(text: widget.secret);
+  late final _notes = TextEditingController(text: _editing?.notes);
   bool _show = false;
   bool _busy = false;
   String? _error;
@@ -58,20 +69,23 @@ class _AddCredentialDialogState extends ConsumerState<AddCredentialDialog> {
       _error = null;
     });
     String? opt(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
-    final r = await ref
-        .read(vaultRepoProvider)
-        .add(
-          _project,
-          NewSecret(
-            env: _env,
-            label: _label.text.trim(),
-            kind: _kind,
-            secret: _secret.text,
-            username: opt(_user),
-            notes: opt(_notes),
-            hint: _kind == SecretKind.url ? _secret.text.trim() : null,
-          ),
-        );
+    final editing = _editing;
+    final secret = NewSecret(
+      env: _env,
+      label: _label.text.trim(),
+      kind: _kind,
+      secret: _secret.text,
+      username: opt(_user),
+      notes: opt(_notes),
+      hint: switch (_kind) {
+        SecretKind.url => _secret.text.trim(),
+        // An unchanged secret keeps its preview (a key prefix or fingerprint).
+        _ when editing != null && editing.kind == _kind && _secret.text == widget.secret => editing.hint,
+        _ => null,
+      },
+    );
+    final repo = ref.read(vaultRepoProvider);
+    final r = editing == null ? await repo.add(_project, secret) : await repo.update(editing.id, secret);
     if (!mounted) return;
     switch (r) {
       case Ok(:final value):
@@ -87,26 +101,31 @@ class _AddCredentialDialogState extends ConsumerState<AddCredentialDialog> {
   @override
   Widget build(BuildContext context) {
     final projects = ref.watch(projectsProvider).value ?? const <Project>[];
+    final editing = _editing != null;
     final canSave = _label.text.trim().isNotEmpty && _secret.text.isNotEmpty && !_busy;
     final multiline = _kind == SecretKind.sshKey || _kind == SecretKind.note;
 
-    Widget half(Widget a, Widget b) => Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: a),
-        const SizedBox(width: 16),
-        Expanded(child: b),
-      ],
-    );
+    // A phone stacks the paired fields: side by side they don't fit.
+    final phone = MediaQuery.sizeOf(context).width < kPhoneBreakpoint;
+    Widget half(Widget a, Widget b) => phone
+        ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [a, const SizedBox(height: 16), b])
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: a),
+              const SizedBox(width: 16),
+              Expanded(child: b),
+            ],
+          );
     Widget field(String label, Widget child) =>
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [FieldLabel(label), child]);
 
     return AppDialog(
-      title: 'Add credential',
+      title: editing ? 'Edit credential' : 'Add credential',
       subtitle: Text.rich(
         TextSpan(
           children: [
-            const TextSpan(text: 'to the '),
+            TextSpan(text: editing ? 'in the ' : 'to the '),
             TextSpan(
               text: _project,
               style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textBody),
@@ -125,8 +144,14 @@ class _AddCredentialDialogState extends ConsumerState<AddCredentialDialog> {
               DropdownButtonFormField<String>(
                 initialValue: _project,
                 dropdownColor: AppColors.surface,
-                items: [for (final p in projects) DropdownMenuItem(value: p.id, child: Text(p.label))],
-                onChanged: (v) => setState(() => _project = v ?? _project),
+                items: [
+                  for (final p in projects) DropdownMenuItem(value: p.id, child: Text(p.label)),
+                  // A local-only or unlinked project still shows its own tab.
+                  if (!projects.any((p) => p.id == _project))
+                    DropdownMenuItem(value: _project, child: Text(_project)),
+                ],
+                // Entries can't move between tabs: the project is fixed on edit.
+                onChanged: editing ? null : (v) => setState(() => _project = v ?? _project),
               ),
             ),
             field(
@@ -230,7 +255,7 @@ class _AddCredentialDialogState extends ConsumerState<AddCredentialDialog> {
             ),
           ],
           const SizedBox(height: 16),
-          field('Notes (optional)', TextField(controller: _notes)),
+          field('Notes (optional)', TextField(key: const Key('credential.notes'), controller: _notes)),
           if (_error != null) ...[
             const SizedBox(height: 12),
             Text(_error!, style: const TextStyle(fontSize: 13, color: AppColors.dangerText)),
@@ -243,7 +268,9 @@ class _AddCredentialDialogState extends ConsumerState<AddCredentialDialog> {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Encrypted on this device, then saved as a new row in the $_project tab of your Sheet.',
+              editing
+                  ? 'Encrypted on this device, then saved over this row in the $_project tab of your Sheet.'
+                  : 'Encrypted on this device, then saved as a new row in the $_project tab of your Sheet.',
               style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
             ),
           ),
@@ -253,7 +280,13 @@ class _AddCredentialDialogState extends ConsumerState<AddCredentialDialog> {
           FilledButton(
             key: const Key('credential.save'),
             onPressed: canSave ? _save : null,
-            child: Text(_busy ? 'Saving…' : 'Save to vault'),
+            child: Text(
+              _busy
+                  ? 'Saving…'
+                  : editing
+                  ? 'Save changes'
+                  : 'Save to vault',
+            ),
           ),
         ],
       ),

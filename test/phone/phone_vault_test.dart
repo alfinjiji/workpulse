@@ -118,4 +118,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(await keyring.read(SecureKeys.vaultDeviceKey), isNull);
   });
+
+  testWidgets('phone: Edit in a row menu saves over the entry', (tester) async {
+    final c = await pumpApp(
+      tester,
+      size: phone,
+      capabilities: Capabilities.android,
+      overrides: [
+        deviceAuthProvider.overrideWithValue(FakeDeviceAuth()),
+        androidWindowProvider.overrideWithValue(RecordingWindow()),
+      ],
+    );
+    await openVault(tester);
+    await unlockWithPassphrase(tester);
+    await tester.tap(find.byTooltip('More for MySQL primary'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('vault.edit.nestofar-mysql-prod')));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit credential'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('credential.username')), 'nest_admin');
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('credential.save')));
+    await tester.tap(find.byKey(const Key('credential.save')));
+    await tester.pumpAndSettle();
+    final entries = (await tester.runAsync(() => c.read(vaultRepoProvider).list('nestofar')))!.valueOrNull!;
+    expect(entries.firstWhere((e) => e.id == 'nestofar-mysql-prod').username, 'nest_admin');
+  });
 }

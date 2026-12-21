@@ -331,6 +331,29 @@ class _UnlockedVaultState extends ConsumerState<_UnlockedVault> {
     );
   }
 
+  Future<void> _edit(VaultEntry e) async {
+    _touch();
+    // The dialog opens on the decrypted secret, so a label-only edit keeps it.
+    final r = await ref.read(vaultRepoProvider).reveal(e.id);
+    if (!mounted) return;
+    final secret = r.valueOrNull;
+    if (secret == null) {
+      final message = r.errorOrNull?.message ?? "Couldn't open ${e.label}";
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      return;
+    }
+    final updated = await showDialog<VaultEntry>(
+      context: context,
+      builder: (_) => AddCredentialDialog.edit(entry: e, secret: secret),
+    );
+    if (updated == null || !mounted) return;
+    // A shown secret would be stale now.
+    setState(() => _revealed.remove(e.id));
+    ref.invalidate(vaultEntriesProvider(updated.projectId));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Saved changes to "${updated.label}"')));
+  }
+
   Future<void> _add() async {
     _touch();
     final added = await showDialog<VaultEntry>(
@@ -682,8 +705,9 @@ class _UnlockedVaultState extends ConsumerState<_UnlockedVault> {
               PopupMenuButton<String>(
                 tooltip: 'More for ${e.label}',
                 icon: const Icon(Icons.more_vert, size: 20, color: AppColors.textSecondary),
-                onSelected: (_) => _delete(e),
+                onSelected: (v) => v == 'edit' ? _edit(e) : _delete(e),
                 itemBuilder: (_) => [
+                  PopupMenuItem(key: Key('vault.edit.${e.id}'), value: 'edit', child: const Text('Edit')),
                   PopupMenuItem(
                     key: Key('vault.delete.${e.id}'),
                     value: 'delete',
@@ -809,6 +833,17 @@ class _UnlockedVaultState extends ConsumerState<_UnlockedVault> {
           SizedBox(
             width: 40,
             child: IconButton(
+              key: Key('vault.edit.${e.id}'),
+              tooltip: 'Edit ${e.label}',
+              iconSize: 16,
+              color: AppColors.textSecondary,
+              onPressed: () => _edit(e),
+              icon: const Icon(Icons.edit_outlined),
+            ),
+          ),
+          SizedBox(
+            width: 40,
+            child: IconButton(
               key: Key('vault.delete.${e.id}'),
               tooltip: 'Delete ${e.label}',
               iconSize: 16,
@@ -847,7 +882,7 @@ class _HeaderRow extends StatelessWidget {
           Expanded(flex: 2, child: h('Username')),
           Expanded(flex: 4, child: h('Secret')),
           SizedBox(width: 70, child: h('Updated')),
-          const SizedBox(width: 40),
+          const SizedBox(width: 80),
         ],
       ),
     );
