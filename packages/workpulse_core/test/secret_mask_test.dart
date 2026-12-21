@@ -29,4 +29,43 @@ void main() {
     expect(maskSecrets('password=hunter2'), 'password=***');
     expect(maskSecrets('{"token":"abc123"}'), '{"token":"***"}');
   });
+
+  group('key material', () {
+    test('masks a whole PEM private key block', () {
+      const key =
+          '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ\n-----END OPENSSH PRIVATE KEY-----';
+      final out = maskSecrets('error parsing key:\n$key\nat line 3');
+      expect(out, isNot(contains('b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ')));
+      expect(out, 'error parsing key:\n***\nat line 3');
+    });
+
+    test('masks a PEM block cut before its END line', () {
+      final out = maskSecrets('-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA1234567890');
+      expect(out, '***');
+    });
+
+    test('keeps public keys and certificates', () {
+      const cert = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----';
+      expect(maskSecrets(cert), cert);
+    });
+
+    const tokens = {
+      'recovery key': 'WPRK1-q8m2Vx0aZt5bN3cK7eR1yU9iO4pL6sD2fG8hJ0kM1nB',
+      'Google access token': 'ya29.a0AfB_byC1234567890abcdefghijklmnop',
+      'Google refresh token': '1//0gAbCdEfGhIjKlMnOpQrStUvWxYz',
+      'AWS key id': 'AKIAIOSFODNN7EXAMPLE',
+      'Slack token': 'xoxb-1234567890-abcdefghij',
+    };
+    tokens.forEach((what, secret) {
+      test('masks a $what', () {
+        final out = maskSecrets('saw $secret in the output');
+        expect(out, 'saw *** in the output');
+      });
+    });
+
+    test('leaves paths with double slashes alone', () {
+      const line = 'opened https://example.com/a and file:///tmp/1//x';
+      expect(maskSecrets(line), line);
+    });
+  });
 }

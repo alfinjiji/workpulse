@@ -108,4 +108,28 @@ void main() {
     expect(back.salt, p.salt);
     expect((back.memoryKiB, back.iterations, back.parallelism), (65536, 3, 1));
   });
+
+  test('kdf params from synced storage are bounded', () {
+    Map<String, Object?> j({Object? salt, Object? m = 65536, Object? t = 3, Object? p = 1}) => {
+      'alg': 'argon2id',
+      'salt': salt ?? base64.encode(Uint8List(16)),
+      'm': m,
+      't': t,
+      'p': p,
+    };
+    expect(KdfParams.fromJson(j()).memoryKiB, 65536);
+    expect(KdfParams.fromJson(j(m: 64, t: 1)).iterations, 1); // fast test settings
+    for (final bad in [
+      j(m: 4 * 1024 * 1024), // 4 GiB: would exhaust memory on unlock
+      j(t: 100000),
+      j(p: 0),
+      j(p: 64),
+      j(m: 4),
+      j(salt: base64.encode(Uint8List(4))),
+      j(m: '65536'),
+      {...j(), 'alg': 'scrypt'},
+    ]) {
+      expect(() => KdfParams.fromJson(bad), throwsFormatException, reason: '$bad');
+    }
+  });
 }
