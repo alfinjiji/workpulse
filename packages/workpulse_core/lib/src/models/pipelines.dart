@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:meta/meta.dart';
 
 import '../pipelines/capacity.dart';
@@ -303,6 +305,83 @@ class WorkflowJob {
   static List<WorkflowJob> listFromJson(Map<String, Object?> j) => [
     for (final r in _list(j['jobs'])) WorkflowJob.fromJson(_map(r)),
   ];
+}
+
+/// How serious a [JobAnnotation] is.
+enum AnnotationLevel {
+  notice,
+  warning,
+  failure;
+
+  static AnnotationLevel parse(Object? v) => switch (v) {
+    'failure' => failure,
+    'warning' => warning,
+    _ => notice,
+  };
+}
+
+/// A message GitHub attached to a job (its check run's annotations): why
+/// it didn't start (billing, no runner), `::error::` lines, deprecations.
+@immutable
+class JobAnnotation {
+  const JobAnnotation({required this.level, required this.message, this.title, this.path, this.line});
+  final AnnotationLevel level;
+  final String message;
+  final String? title;
+
+  /// The file it points at (`.github` for runner and billing notices).
+  final String? path;
+  final int? line;
+
+  factory JobAnnotation.fromJson(Map<String, Object?> j) => JobAnnotation(
+    level: AnnotationLevel.parse(j['annotation_level']),
+    message: _string(j['message']) ?? '',
+    title: switch (_string(j['title'])) {
+      final t? when t.trim().isNotEmpty => t,
+      _ => null,
+    },
+    path: _string(j['path']),
+    line: _int(j['start_line']),
+  );
+
+  /// `GET …/check-runs/{job_id}/annotations` (a list).
+  static List<JobAnnotation> listFromJson(Object? j) => [
+    for (final a in _list(j)) JobAnnotation.fromJson(_map(a)),
+  ];
+
+  /// GitHub refused to run it for the account's billing (failed payment or
+  /// spending limit): no runner, hosted or not, picks it up until fixed.
+  bool get isBillingBlock {
+    final m = message.toLowerCase();
+    return m.contains('spending limit') || m.contains('payments have failed') || m.contains('billing');
+  }
+}
+
+/// A job that ended without ever running a step: GitHub refused it
+/// (billing, a disallowed runner) or no runner took it before it was
+/// cancelled. Its annotations say why.
+bool jobNeverStarted(WorkflowJob job) =>
+    job.status == RunStatus.completed &&
+    job.steps.isEmpty &&
+    job.runnerName == null &&
+    (job.conclusion == RunConclusion.failure || job.conclusion == RunConclusion.cancelled);
+
+final _logStamp = RegExp(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z ');
+
+/// The readable tail of a raw job log (`GET …/actions/jobs/{id}/logs`):
+/// timestamps stripped, `##[group]` shown as a step header, `##[endgroup]`
+/// dropped, only the last [maxLines] lines (with how many were cut).
+({List<String> lines, int cut}) readableJobLog(String raw, {int maxLines = 500}) {
+  final out = <String>[];
+  for (var line in const LineSplitter().convert(raw)) {
+    if (line.startsWith('\uFEFF')) line = line.substring(1);
+    line = line.replaceFirst(_logStamp, '');
+    if (line.startsWith('##[endgroup]')) continue;
+    if (line.startsWith('##[group]')) line = '▸ ${line.substring(9)}';
+    out.add(line);
+  }
+  final cut = out.length > maxLines ? out.length - maxLines : 0;
+  return (lines: cut == 0 ? out : out.sublist(cut), cut: cut);
 }
 
 /// A deployment's latest status `state` on GitHub.

@@ -140,6 +140,34 @@ class GitHubActionsProvider implements CiProvider {
     return Ok(WorkflowJob.listFromJson(r.valueOrNull!));
   }
 
+  @override
+  Future<AppResult<List<JobAnnotation>>> jobAnnotations(String projectId, int jobId) async {
+    final repo = await _repo(projectId);
+    if (repo case Err(:final error)) return Err(error);
+    // A job's id is its check run's id.
+    final r = await client.get(
+      '/repos/${repo.valueOrNull!.fullName}/check-runs/$jobId/annotations?per_page=50',
+    );
+    return switch (r) {
+      Ok(value: final List<Object?> v) => Ok(JobAnnotation.listFromJson(v)),
+      Ok() => const Err(UnknownFailure('Unexpected GitHub response')),
+      Err(:final error) => Err(error),
+    };
+  }
+
+  @override
+  Future<AppResult<String?>> jobLog(String projectId, int jobId) async {
+    final repo = await _repo(projectId);
+    if (repo case Err(:final error)) return Err(error);
+    final r = await client.getText('/repos/${repo.valueOrNull!.fullName}/actions/jobs/$jobId/logs');
+    return switch (r) {
+      Ok(:final value) => Ok(value),
+      // No log yet (queued, or a job that never ran).
+      Err(error: NotFoundFailure()) => const Ok(null),
+      Err(:final error) => Err(error),
+    };
+  }
+
   // --- Writes -------------------------------------------------------------------
 
   @override

@@ -12,6 +12,7 @@ import '../../../core/widgets/atoms.dart';
 import '../../../core/widgets/phone_widgets.dart';
 import 'deploy_widgets.dart';
 import 'deployments_providers.dart';
+import 'run_details.dart';
 
 /// Deployments on a phone: the runs of the pipeline projects synced from the
 /// desktop, a run's jobs and steps, re-run and cancel (each asks first).
@@ -193,11 +194,9 @@ class _RunDetail extends ConsumerStatefulWidget {
 }
 
 class _RunDetailState extends ConsumerState<_RunDetail> {
-  late Future<AppResult<List<WorkflowJob>>> _jobs = _load();
+  /// Bumped after an action, so the jobs are read again.
+  var _reload = 0;
   bool _busy = false;
-
-  Future<AppResult<List<WorkflowJob>>> _load() =>
-      ref.read(ciProviderProvider).jobs(widget.projectId, widget.run.id);
 
   /// The run as last polled (it moves on while the detail is open).
   WorkflowRun get _run =>
@@ -246,7 +245,7 @@ class _RunDetailState extends ConsumerState<_RunDetail> {
     unawaited(ci.refresh(widget.projectId));
     setState(() {
       _busy = false;
-      _jobs = _load();
+      _reload++;
     });
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(r.errorOrNull?.message ?? done)));
   }
@@ -344,76 +343,9 @@ class _RunDetailState extends ConsumerState<_RunDetail> {
           ],
         ),
         const PhoneSectionTitle('Jobs'),
-        FutureBuilder(
-          future: _jobs,
-          builder: (context, snap) => switch (snap.data) {
-            null => const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-            Err(:final error) => Text(error.message, style: const TextStyle(color: AppColors.dangerText)),
-            Ok(:final value) when value.isEmpty => const Text(
-              'No jobs yet.',
-              style: TextStyle(color: AppColors.textMuted),
-            ),
-            Ok(:final value) => Column(children: [for (final j in value) _JobTile(job: j)]),
-          },
-        ),
+        // Jobs, steps, why a job didn't start, and logs (same as desktop).
+        RunJobsView(key: ValueKey('jobs.$_reload'), projectId: widget.projectId, run: run),
       ],
-    );
-  }
-}
-
-class _JobTile extends StatelessWidget {
-  const _JobTile({required this.job});
-
-  final WorkflowJob job;
-
-  static (IconData, Color) _icon(RunStatus s, RunConclusion? c) => switch ((s, c)) {
-    (RunStatus.completed, RunConclusion.success) => (Icons.check_circle, AppColors.success),
-    (RunStatus.completed, RunConclusion.failure || RunConclusion.timedOut) => (
-      Icons.cancel,
-      AppColors.danger,
-    ),
-    (RunStatus.completed, RunConclusion.skipped || RunConclusion.cancelled) => (
-      Icons.remove_circle_outline,
-      AppColors.idle,
-    ),
-    (RunStatus.completed, _) => (Icons.circle_outlined, AppColors.idle),
-    (RunStatus.inProgress, _) => (Icons.timelapse, AppColors.accent),
-    _ => (Icons.schedule, AppColors.warning),
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final (icon, color) = _icon(job.status, job.conclusion);
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      color: AppColors.surface,
-      child: ExpansionTile(
-        key: Key('deploy.job.${job.id}'),
-        leading: Icon(icon, color: color, size: 20),
-        title: Text(job.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-        subtitle: job.runnerName == null
-            ? null
-            : Text('on ${job.runnerName}', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
-        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-        children: [
-          for (final s in job.steps)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  Icon(_icon(s.status, s.conclusion).$1, size: 16, color: _icon(s.status, s.conclusion).$2),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(s.name, style: const TextStyle(fontSize: 13, color: AppColors.textBody)),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
     );
   }
 }

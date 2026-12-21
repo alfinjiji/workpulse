@@ -60,6 +60,36 @@ class FakeCiProvider implements CiProvider {
     return Ok(Seed.jobs(run));
   }
 
+  /// Annotations by job id (default: none).
+  final annotations = <int, List<JobAnnotation>>{};
+
+  /// Logs by job id (default: a few lines per step of a started job).
+  final logs = <int, String?>{};
+
+  @override
+  Future<AppResult<List<JobAnnotation>>> jobAnnotations(String projectId, int jobId) async {
+    await Future<void>.delayed(latency);
+    return Ok(annotations[jobId] ?? const []);
+  }
+
+  @override
+  Future<AppResult<String?>> jobLog(String projectId, int jobId) async {
+    await Future<void>.delayed(latency);
+    if (logs.containsKey(jobId)) return Ok(logs[jobId]);
+    for (final run in _runsOf(projectId).value) {
+      for (final job in Seed.jobs(run)) {
+        if (job.id != jobId) continue;
+        if (job.steps.isEmpty || job.startedAt == null) return const Ok(null);
+        return Ok(
+          [
+            for (final s in job.steps) ...['##[group]${s.name}', '${s.name}: ok', '##[endgroup]'],
+          ].map((l) => '2026-01-01T00:00:00.0000000Z $l').join('\n'),
+        );
+      }
+    }
+    return const Err(NotFoundFailure('Job not found'));
+  }
+
   /// Refs [refHead] doesn't know (no such branch, tag or commit).
   final unknownRefs = <String>{'nope'};
 
