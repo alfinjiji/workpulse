@@ -29,14 +29,31 @@ class KdfParams {
     'p': parallelism,
   };
 
+  /// Highest cost accepted from stored settings. The settings sit in synced
+  /// storage (the vault Sheet, the sync repo), so a tampered copy must not be
+  /// able to make unlocking allocate gigabytes or run for hours.
+  static const maxMemoryKiB = 1024 * 1024; // 1 GiB
+  static const maxIterations = 32;
+  static const maxParallelism = 16;
+  static const minSaltBytes = 16;
+
+  /// Reads stored settings; throws [FormatException] for anything outside
+  /// the bounds above.
   static KdfParams fromJson(Map<String, Object?> j) {
     if (j['alg'] != 'argon2id') throw const FormatException('Unknown KDF');
-    return KdfParams(
-      salt: base64.decode(j['salt']! as String),
-      memoryKiB: j['m']! as int,
-      iterations: j['t']! as int,
-      parallelism: j['p']! as int,
-    );
+    final salt = j['salt'];
+    final m = j['m'];
+    final t = j['t'];
+    final p = j['p'];
+    if (salt is! String || m is! int || t is! int || p is! int) {
+      throw const FormatException('Malformed KDF settings');
+    }
+    final bytes = base64.decode(salt);
+    if (bytes.length < minSaltBytes) throw const FormatException('KDF salt is too short');
+    if (p < 1 || p > maxParallelism) throw const FormatException('KDF parallelism out of range');
+    if (t < 1 || t > maxIterations) throw const FormatException('KDF iterations out of range');
+    if (m < 8 * p || m > maxMemoryKiB) throw const FormatException('KDF memory out of range');
+    return KdfParams(salt: bytes, memoryKiB: m, iterations: t, parallelism: p);
   }
 }
 
