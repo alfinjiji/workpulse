@@ -204,11 +204,22 @@ class GitHubActionsProvider implements CiProvider {
     if (info case Err(:final error)) return Err(_writeError(error, what, rr));
     final (:defaultBranch, :private) = info.valueOrNull!;
 
+    // Send only the inputs the repo's deploy.yml declares: a hand-written
+    // workflow without the contract's environment/ref inputs rejects them.
+    final plan = planDeployDispatch(
+      workflowYaml: await _workflowFile(rr, deployWorkflow, defaultBranch),
+      environment: environment,
+      ref: ref,
+      defaultBranch: defaultBranch,
+      file: deployWorkflow,
+    );
+    if (plan case Err(:final error)) return Err(UnknownFailure('$what: ${error.message}'));
+    final DeployDispatch(:workflowRef, :inputs) = plan.valueOrNull!;
+
     Future<AppResult<int?>> dispatch() async {
       final r = await client.post('/repos/${rr.fullName}/actions/workflows/$deployWorkflow/dispatches', {
-        // The workflow file comes from the default branch; it checks out inputs.ref.
-        'ref': defaultBranch,
-        'inputs': {'environment': environment.name, 'ref': ref.trim()},
+        'ref': workflowRef,
+        'inputs': inputs,
         'return_run_details': true,
       });
       return switch (r) {
@@ -231,6 +242,22 @@ class GitHubActionsProvider implements CiProvider {
     });
     await refresh(projectId);
     return r;
+  }
+
+  /// The text of [workflow] on [ref], or null when it can't be read (then
+  /// the dispatch assumes the deploy contract and GitHub has the last word).
+  Future<String?> _workflowFile(RepoRef rr, String workflow, String ref) async {
+    final r = await client.get(
+      '/repos/${rr.fullName}/contents/.github/workflows/$workflow?ref=${Uri.encodeQueryComponent(ref)}',
+    );
+    if (r case Ok(value: {'content': final String c, 'encoding': 'base64'})) {
+      try {
+        return utf8.decode(base64.decode(c.replaceAll(RegExp(r'\s'), '')));
+      } on FormatException {
+        return null;
+      }
+    }
+    return null;
   }
 
   @override

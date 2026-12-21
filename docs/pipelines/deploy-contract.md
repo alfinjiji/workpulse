@@ -73,6 +73,14 @@ WorkPulse dispatches the same workflow through the API
 (`POST /repos/{owner}/{repo}/actions/workflows/deploy.yml/dispatches`), from
 the repo's default branch with `inputs.environment` and `inputs.ref`.
 
+A hand-written `deploy.yml` that doesn't declare those inputs still works:
+WorkPulse reads the workflow first and sends only the inputs it declares
+(`planDeployDispatch` in `packages/workpulse_core/lib/src/pipelines/deploy_dispatch.dart`).
+Without a `ref` input the workflow runs from the chosen branch or tag (not a
+bare commit). Without an `environment` input it may only deploy to the
+environment its jobs name (`environment: production` → prod); any other is
+refused before anything is sent.
+
 **Run on GitHub-hosted** (Deploy dialog, or a run's *Re-run on GitHub-hosted*;
 only when the project's overflow policy isn't *Never*) switches the runner
 variable for that one run: it reads `RUNS_ON_DEPLOY` (`RUNS_ON` for CI runs),
