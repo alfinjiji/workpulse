@@ -254,11 +254,47 @@ void main() {
       expect(find.text('feat/58-multipart'), findsOneWidget);
       expect(find.text(runs[0].shortSha), findsOneWidget);
 
-      await tapKey(tester, 'deploy.run.${runs[0].id}.open');
+      // Details: the popup opens the run on GitHub too.
+      await tapKey(tester, 'deploy.run.${runs[0].id}.details');
+      expect(find.byKey(const Key('run.details')), findsOneWidget);
+      await tapKey(tester, 'run.details.github');
       expect(links.opened, [runs[0].htmlUrl]);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
 
       final deploy = tester.widget<FilledButton>(find.byKey(const Key('deploy.deploy')));
       expect(deploy.onPressed, isNotNull);
+    });
+
+    testWidgets('details: why a job never ran (billing), its steps and its log', (tester) async {
+      final ci = FakeCiProvider();
+      final run = Seed.runs('nestofar').firstWhere((r) => r.isFailed && !r.isActive);
+      final jobId = run.id * 10 + 1;
+      ci.annotations[jobId] = const [
+        JobAnnotation(
+          level: AnnotationLevel.failure,
+          message:
+              'The job was not started because recent account payments have failed or your spending limit '
+              'needs to be increased.',
+        ),
+      ];
+      await openDeployments(tester, overrides: [ciProviderProvider.overrideWithValue(ci)]);
+      await tapKey(tester, 'deploy.run.${run.id}.details');
+      expect(find.byKey(const Key('run.details')), findsOneWidget);
+      expect(find.byKey(const Key('run.billing')), findsOneWidget);
+      // The failed job opens on its own: GitHub's reason and its steps.
+      expect(find.byKey(Key('run.job.$jobId')), findsOneWidget);
+      expect(find.textContaining('payments have failed'), findsNWidgets(2)); // banner + job
+      expect(find.text('Run checks'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(Key('run.job.$jobId.log')));
+      await tapKey(tester, 'run.job.$jobId.log');
+      final box = find.byKey(Key('run.job.$jobId.logBox'));
+      expect(box, findsOneWidget);
+      expect(
+        find.descendant(of: box, matching: find.textContaining('▸ Run checks\nRun checks: ok')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('picking a project shows its runs', (tester) async {

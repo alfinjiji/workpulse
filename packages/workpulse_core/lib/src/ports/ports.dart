@@ -437,6 +437,14 @@ abstract interface class CiProvider {
   /// The jobs of one run (with steps and the runner that took each).
   Future<AppResult<List<WorkflowJob>>> jobs(String projectId, int runId);
 
+  /// What GitHub attached to a job: why it didn't start (billing, no
+  /// runner), `::error::` lines, warnings.
+  Future<AppResult<List<JobAnnotation>>> jobAnnotations(String projectId, int jobId);
+
+  /// A job's raw log; Ok(null) while GitHub has none for it yet (a job that
+  /// is still queued or never started).
+  Future<AppResult<String?>> jobLog(String projectId, int jobId);
+
   /// The repo's default branch (what the Deploy dialog starts with).
   Future<AppResult<String>> defaultBranch(String projectId);
 
