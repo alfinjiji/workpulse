@@ -21,7 +21,6 @@ import '../../update/presentation/update_check.dart';
 import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
-import '../../../core/widgets/phone_widgets.dart';
 import '../../../core/widgets/settings_row.dart';
 import '../../projects/presentation/link_repo_dialog.dart';
 import '../../projects/presentation/project_dialogs.dart';
@@ -30,6 +29,7 @@ import '../../servers/presentation/server_menu.dart';
 import 'agents_settings_section.dart';
 import 'config_sync_row.dart';
 import 'deploy_secrets_section.dart';
+import 'phone_settings.dart';
 import 'project_pipeline_dialog.dart';
 import 'queue_policy_section.dart';
 import 'runner_hosts_section.dart';
@@ -48,16 +48,38 @@ enum SettingsTab {
 
   const SettingsTab(this.label);
   final String label;
+
+  /// For a phone's app bar, where the full label would be cut off.
+  String get shortLabel => switch (this) {
+    accounts => 'Accounts',
+    docker => 'Docker',
+    _ => label,
+  };
 }
 
 class SettingsTabController extends Notifier<SettingsTab> {
   @override
   SettingsTab build() => SettingsTab.accounts;
 
-  void select(SettingsTab t) => state = t;
+  /// Picks [t]; on a phone this also opens it over the index, so a link from
+  /// another screen ("Settings → Notifications") lands on the section.
+  void select(SettingsTab t) {
+    state = t;
+    ref.read(settingsDetailOpenProvider.notifier).set(true);
+  }
 }
 
 final settingsTabProvider = NotifierProvider<SettingsTabController, SettingsTab>(SettingsTabController.new);
+
+/// Phone only: whether the selected section is open, or the index shows.
+class SettingsDetailOpen extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool open) => state = open;
+}
+
+final settingsDetailOpenProvider = NotifierProvider<SettingsDetailOpen, bool>(SettingsDetailOpen.new);
 
 /// Tabbed settings: Accounts, Servers, Vault, Docker & startup, Pipelines
 /// (when the preview is on), Notifications, Updates. Everything here is
@@ -96,33 +118,8 @@ class SettingsPage extends ConsumerWidget {
     };
 
     if (isPhone(context)) {
-      // Phone: the sections as a row of chips, then the section full width.
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          PhoneChipBar(
-            key: const Key('settings.tabs'),
-            children: [
-              for (final t in tabs)
-                PhoneChip(
-                  key: Key('settings.tab.${t.name}'),
-                  label: t == SettingsTab.accounts ? 'Accounts' : t.label,
-                  selected: t == tab,
-                  dot: t == SettingsTab.updates && hasUpdate ? AppColors.accent : null,
-                  onTap: () => ref.read(settingsTabProvider.notifier).select(t),
-                ),
-            ],
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: ListView(
-              key: const Key('settings.body'),
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-              children: [body],
-            ),
-          ),
-        ],
-      );
+      final open = ref.watch(settingsDetailOpenProvider) && tabs.contains(selected);
+      return PhoneSettings(tabs: tabs.toList(), open: open ? tab : null, body: body);
     }
 
     return Column(
@@ -383,6 +380,7 @@ class _ProjectColors extends ConsumerWidget {
               subtitle: picked.containsKey(p.id)
                   ? AppColors.projectPaletteNames[picked[p.id]!.clamp(0, AppColors.projectPalette.length - 1)]
                   : 'Automatic',
+              compact: true,
               trailing: PopupMenuButton<int>(
                 key: Key('settings.colorPicker.${p.id}'),
                 tooltip: 'Colour for ${p.name}',
@@ -567,6 +565,7 @@ class _Servers extends ConsumerWidget {
               if (s.hostKeyFingerprint != null) 'host key pinned',
               if (s.startupCommand != null) 'runs: ${s.startupCommand}',
             ].join(' · '),
+            compact: true,
             trailing: ServerMenu(s),
           ),
         SettingsRow(

@@ -109,8 +109,13 @@ void main() {
     expect(auth.asked.single, contains('api-1.nestofar.com'));
     expect(find.byKey(const Key('phone.nav')), findsNothing, reason: 'the terminal is full screen');
     expect(find.text('PROD'), findsOneWidget);
-    expect(find.byKey(const Key('terminal.extraKeys')), findsOneWidget);
+    expect(find.byKey(const Key('terminal.extraKeys')), findsNothing, reason: 'the shell opens unobstructed');
     expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const Key('terminal.keysToggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('terminal.extraKeys')), findsOneWidget);
+    expect(find.byTooltip('Hide keyboard'), findsOneWidget);
 
     final tab = c.read(terminalTabsProvider).active!;
     await tester.tap(find.byKey(const Key('terminal.key.Ctrl')));
@@ -119,6 +124,10 @@ void main() {
     expect(tab.applyCtrl('c'), '\x03');
     expect(tab.ctrl.value, isFalse, reason: 'one key only');
     expect(tab.applyCtrl('c'), 'c');
+
+    await tester.tap(find.byKey(const Key('terminal.keysToggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('terminal.extraKeys')), findsNothing);
 
     await tester.tap(find.byKey(const Key('phone.back')));
     await tester.pumpAndSettle();

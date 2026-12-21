@@ -6,6 +6,9 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
+import '../../features/notes/presentation/notes_controller.dart';
+import '../../features/settings/presentation/settings_page.dart'
+    show settingsDetailOpenProvider, settingsTabProvider;
 import '../../features/update/presentation/update_banner.dart';
 import '../layout/phone_scope.dart';
 import '../providers.dart';
@@ -174,8 +177,12 @@ class PhoneAppBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final unread = ref.watch(unreadCountProvider);
     final r = route;
+    final settingsSection = r == AppRoute.settings && ref.watch(settingsDetailOpenProvider)
+        ? ref.watch(settingsTabProvider)
+        : null;
     final title = switch (r) {
       null => 'WorkPulse',
+      AppRoute.settings when settingsSection != null => settingsSection.shortLabel,
       AppRoute.notes => switch (view) {
         'todos' => 'Todos',
         'sticky' => 'Stickies',
@@ -201,7 +208,10 @@ class PhoneAppBar extends ConsumerWidget {
               key: const Key('phone.back'),
               tooltip: 'Back',
               icon: const Icon(Icons.arrow_back),
-              onPressed: () => context.go(phoneParent(r).path),
+              // Same as the system back: an open section or note closes first.
+              onPressed: () {
+                if (!PhoneBackHandler.handle()) context.go(phoneParent(r).path);
+              },
             ),
           Expanded(
             child: switch (PhoneProjectScope.of(r)) {
@@ -215,8 +225,10 @@ class PhoneAppBar extends ConsumerWidget {
             },
           ),
           if (r == AppRoute.board || r == AppRoute.pulls) const _RefreshButton(),
+          _NotesShortcuts(current: r == AppRoute.notes ? (view ?? 'notes') : null),
           IconButton(
             key: const Key('phone.bell'),
+            visualDensity: VisualDensity.compact,
             tooltip: unread == 1 ? '1 unread notification' : '$unread unread notifications',
             onPressed: () => context.go(AppRoute.notifications.path),
             icon: Badge(
@@ -231,6 +243,63 @@ class PhoneAppBar extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Stickies, notes and todos from any screen, like the desktop title bar:
+/// each opens its page, the open one is lit, and counts ride as badges.
+class _NotesShortcuts extends ConsumerWidget {
+  const _NotesShortcuts({required this.current});
+
+  /// The Notes screen's view when it is the one showing, else null.
+  final String? current;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final stickies = ref.watch(stickiesProvider.select((s) => s.value?.length ?? 0));
+    final todos = ref.watch(todosProvider.select((t) => t.value?.where((x) => !x.done).length ?? 0));
+
+    Widget item(String view, String label, IconData icon, IconData selectedIcon, int count, String tooltip) {
+      final on = current == view;
+      return IconButton(
+        key: Key('phone.shortcut.$view'),
+        tooltip: tooltip,
+        visualDensity: VisualDensity.compact,
+        isSelected: on,
+        style: IconButton.styleFrom(backgroundColor: on ? AppColors.accentBg : null),
+        onPressed: on ? null : () => context.go('${AppRoute.notes.path}?view=$view'),
+        icon: Badge(
+          isLabelVisible: count > 0,
+          label: Text(count > 99 ? '99+' : '$count'),
+          backgroundColor: AppColors.avatar,
+          textColor: AppColors.text,
+          child: Icon(on ? selectedIcon : icon, color: on ? AppColors.accent : AppColors.textSecondary),
+        ),
+      );
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        item(
+          'sticky',
+          'Stickies',
+          Icons.sticky_note_2_outlined,
+          Icons.sticky_note_2,
+          stickies,
+          stickies == 1 ? 'Sticky notes, 1' : 'Sticky notes, $stickies',
+        ),
+        item('notes', 'Notes', Icons.description_outlined, Icons.description, 0, 'Notes'),
+        item(
+          'todos',
+          'Todos',
+          Icons.check_circle_outline,
+          Icons.check_circle,
+          todos,
+          todos == 1 ? 'Todos, 1 open' : 'Todos, $todos open',
+        ),
+      ],
     );
   }
 }
@@ -267,6 +336,7 @@ class _RefreshButtonState extends ConsumerState<_RefreshButton> {
   Widget build(BuildContext context) => IconButton(
     key: const Key('phone.refresh'),
     tooltip: 'Refresh from GitHub',
+    visualDensity: VisualDensity.compact,
     onPressed: _busy ? null : _refresh,
     icon: _busy
         ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
