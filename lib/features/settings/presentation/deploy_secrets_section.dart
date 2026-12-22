@@ -7,6 +7,7 @@ import 'package:workpulse_core/workpulse_core.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
+import '../../../core/widgets/markdown_view.dart';
 import '../../../core/widgets/settings_row.dart';
 import '../../deployments/presentation/deployments_providers.dart';
 import '../../vault/presentation/vault_controller.dart';
@@ -268,11 +269,18 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
           SizedBox(
             width: 220,
             child: Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Text(
-                name,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.mono.copyWith(fontSize: 13, fontWeight: FontWeight.w600),
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      name,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.mono.copyWith(fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  _VariableInfo(name: name, where: 'value'),
+                ],
               ),
             ),
           ),
@@ -292,7 +300,8 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
               style: AppText.mono.copyWith(fontSize: 13),
               decoration: InputDecoration(
                 isDense: true,
-                hintText: key ? 'Paste the private key (PEM)' : 'Value',
+                hintText: deployVariableHelp(name).placeholder,
+                hintStyle: AppText.mono.copyWith(fontSize: 12, color: AppColors.textFaint),
               ),
               onChanged: (_) => setState(() {}),
             ),
@@ -563,8 +572,18 @@ class _VariableRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(name, style: AppText.mono.copyWith(fontSize: 13, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 3),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.mono.copyWith(fontSize: 13, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    _VariableInfo(name: name, where: 'var'),
+                  ],
+                ),
                 Text(source, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
               ],
             ),
@@ -696,4 +715,46 @@ class _PasteEnvDialogState extends State<_PasteEnvDialog> {
       ],
     ),
   );
+}
+
+/// ⓘ beside a deploy variable: what it is on hover, how to get it on click.
+class _VariableInfo extends StatelessWidget {
+  const _VariableInfo({required this.name, required this.where});
+
+  final String name;
+
+  /// Which row it is in, for its key (`deploySecrets.info.var.NAME`).
+  final String where;
+
+  @override
+  Widget build(BuildContext context) {
+    final help = deployVariableHelp(name);
+    return IconButton(
+      key: Key('deploySecrets.info.$where.$name'),
+      tooltip: help.summary.replaceAll('`', ''),
+      icon: const Icon(Icons.info_outline, size: 15, color: AppColors.textMuted),
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+      onPressed: () => showDialog<void>(
+        context: context,
+        builder: (context) => AppDialog(
+          key: const Key('deploySecrets.info.dialog'),
+          title: name,
+          subtitle: Text(
+            help.summary.replaceAll('`', ''),
+            style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+          ),
+          width: 620,
+          body: SelectionArea(child: MarkdownView(help.howTo)),
+          footer: Row(
+            children: [
+              const Spacer(),
+              FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Got it')),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

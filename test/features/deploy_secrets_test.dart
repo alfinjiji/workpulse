@@ -164,6 +164,27 @@ void main() {
       );
     });
 
+    testWidgets('each variable has a placeholder and an info button that says how to get it', (tester) async {
+      await open(tester);
+      final field = tester.widget<TextField>(find.byKey(const Key('deploySecrets.value.SSH_DEPLOY_KEY')));
+      expect(field.decoration!.hintText, contains('PRIVATE KEY'));
+      final info = find.byKey(const Key('deploySecrets.info.var.SSH_DEPLOY_KEY'));
+      expect(tester.widget<IconButton>(info).tooltip, contains('never the .pub file'));
+      expect(find.byKey(const Key('deploySecrets.info.value.SSH_DEPLOY_KEY')), findsOneWidget);
+      await tester.ensureVisible(info);
+      await tester.tap(info);
+      await tester.pump(const Duration(milliseconds: 400));
+      final dialog = find.byKey(const Key('deploySecrets.info.dialog'));
+      expect(dialog, findsOneWidget);
+      expect(
+        find.descendant(of: dialog, matching: find.textContaining('ssh-keygen -t ed25519')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Got it'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(dialog, findsNothing);
+    });
+
     testWidgets('Paste .env fills only the missing variables', (tester) async {
       await open(tester);
       await tester.ensureVisible(find.byKey(const Key('deploySecrets.pasteEnv')));
