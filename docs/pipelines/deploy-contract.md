@@ -120,8 +120,12 @@ The Deploy dialog's **This machine** runs the recipe on the laptop running
 WorkPulse (picked by default when no runner host that may take the deploy is
 online). WorkPulse:
 
-1. resolves the ref (fetching it from `origin`) and reads
-   `.workpulse/deploy.yml` **at that commit**, not from the working copy;
+1. fetches the ref from `origin` and reads `.workpulse/deploy.yml` **at that
+   commit**, not from the working copy. The clone's checked-out branch and
+   local changes never matter, so there's no need to pull first. A branch or
+   tag that can't be fetched is refused (offline, no access, or not pushed)
+   rather than deploying a local copy that may be behind; only an exact
+   commit SHA may come from the clone then;
 2. checks that every name in `env` has a vault entry bound for the
    environment (Settings → Pipelines → *Deploy from this machine — secrets*)
    and that the vault is unlocked;
