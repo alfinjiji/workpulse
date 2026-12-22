@@ -65,6 +65,7 @@ flutter:
     - packages/workpulse_core/lib/src/agents/
     - packages/workpulse_core/lib/src/crypto/
     - packages/workpulse_core/lib/src/fakes/
+    - packages/workpulse_core/lib/src/hosted/
     - packages/workpulse_core/lib/src/local/
     - packages/workpulse_core/lib/src/logging/
     - packages/workpulse_core/lib/src/models/
