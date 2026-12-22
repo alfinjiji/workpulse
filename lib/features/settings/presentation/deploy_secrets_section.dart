@@ -623,7 +623,7 @@ class _VariableRow extends StatelessWidget {
     // Bound: the entry (or server) exists. Missing: no binding, or what it
     // points at is gone. Locked: a vault binding the vault can't check.
     final (label, fg, bg) = switch ((binding, entries)) {
-      _ when wrongEntry => ('Wrong entry', AppColors.dangerText, AppColors.prodBg),
+      _ when wrongEntry => ('Wrong', AppColors.dangerText, AppColors.prodBg),
       _ when serverText != null && !serverBroken => ('Bound', AppColors.successText, AppColors.successBorder),
       _ when serverText != null => ('Missing', AppColors.dangerText, AppColors.prodBg),
       (_?, null) => ('Locked', AppColors.textMuted, AppColors.navActive),

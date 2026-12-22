@@ -282,7 +282,7 @@ void main() {
       expect(find.byKey(const Key('server.host')), findsOneWidget);
     });
 
-    testWidgets('a host bound to an SSH key entry says Wrong entry', (tester) async {
+    testWidgets('a host bound to an SSH key entry says Wrong', (tester) async {
       const recipe = 'version: 1\ncommand: ./deploy.sh\nenvironments: [prod]\nenv: [DEPLOY_HOST]\n';
       final (_, bindings, _) = await open(tester, recipes: {'nestofar': recipe});
       await tester.runAsync(
@@ -296,7 +296,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(statusOf(tester, 'DEPLOY_HOST'), 'Wrong entry');
+      expect(statusOf(tester, 'DEPLOY_HOST'), 'Wrong');
       expect(find.byKey(const Key('deploySecrets.wrong.DEPLOY_HOST')), findsOneWidget);
     });
 

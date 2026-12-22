@@ -157,6 +157,33 @@ void main() {
     expect((await a.create('again')).errorOrNull, isA<ConflictFailure>());
   });
 
+  test('an entry reads straight after unlock, without listing its project first', () async {
+    final a = repo();
+    await a.create('pass phrase');
+    final e = (await a.add('shop', _stripe)).valueOrNull!;
+    // Another app start: unlock, then a deploy reads the bound entry at once.
+    final b = repo();
+    await b.unlock('pass phrase');
+    expect((await b.reveal(e.id)).valueOrNull, _stripe.secret);
+    final c = repo();
+    await c.unlock('pass phrase');
+    expect(
+      (await c.update(
+        e.id,
+        const NewSecret(
+          env: VaultEnv.prod,
+          label: 'Stripe live key',
+          kind: SecretKind.apiKey,
+          secret: 'sk_new',
+        ),
+      )).isOk,
+      isTrue,
+      reason: 'update and delete find it too',
+    );
+    expect((await c.reveal('shop/nope')).errorOrNull, isA<NotFoundFailure>());
+    expect((await c.reveal('nope')).errorOrNull, isA<NotFoundFailure>());
+  });
+
   test('rows round-trip through cells', () {
     const r = VaultRow(
       id: 'x',
