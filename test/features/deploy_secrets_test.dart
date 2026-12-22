@@ -46,7 +46,9 @@ void main() {
     }
 
     Future<void> pickEnv(WidgetTester tester, String env) async {
-      await tester.ensureVisible(find.text(env).last);
+      // Mid-screen: at the top edge the title bar would take the tap.
+      await Scrollable.ensureVisible(tester.element(find.text(env).last), alignment: 0.5);
+      await tester.pumpAndSettle();
       await tester.tap(find.text(env).last);
       await tester.pumpAndSettle();
     }
@@ -118,6 +120,83 @@ void main() {
       expect(statusOf(tester, 'DATABASE_URL'), 'Bound');
     });
 
+    testWidgets('missing values are typed, saved to the vault and bound', (tester) async {
+      final (_, bindings, vault) = await open(tester);
+      // staging binds nothing: all three are missing; the key looks like a server.
+      expect(find.byKey(const Key('deploySecrets.missing')), findsOneWidget);
+      expect(find.textContaining('SSH_DEPLOY_KEY look like a server connection'), findsOneWidget);
+      final save = find.byKey(const Key('deploySecrets.saveValues'));
+      expect(tester.widget<FilledButton>(save).onPressed, isNull, reason: 'nothing typed');
+
+      for (final (name, value) in [
+        ('DATABASE_URL', 'postgres://app@db/nest'),
+        ('STRIPE_SECRET_KEY', 'sk_test_123456789'),
+      ]) {
+        final field = find.byKey(Key('deploySecrets.value.$name'));
+        await tester.ensureVisible(field);
+        await tester.enterText(field, value);
+        await tester.pump();
+      }
+      expect(find.text('Save 2 to vault and bind'), findsOneWidget);
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Saved 2 values to the vault and bound'), findsOneWidget);
+      expect(statusOf(tester, 'DATABASE_URL'), 'Bound');
+      expect(statusOf(tester, 'STRIPE_SECRET_KEY'), 'Bound');
+      expect(statusOf(tester, 'SSH_DEPLOY_KEY'), 'Missing');
+      expect(find.byKey(const Key('deploySecrets.value.DATABASE_URL')), findsNothing, reason: 'bound now');
+
+      final entries = (await tester.runAsync(() => vault.list('nestofar', env: VaultEnv.staging)))!
+          .valueOrNull!;
+      final db = entries.singleWhere((e) => e.label == 'DATABASE_URL');
+      expect(db.kind, SecretKind.url);
+      expect((await tester.runAsync(() => vault.reveal(db.id)))!.valueOrNull, 'postgres://app@db/nest');
+      expect(entries.singleWhere((e) => e.label == 'STRIPE_SECRET_KEY').kind, SecretKind.apiKey);
+      final saved = (await tester.runAsync(() => bindings.watch('nestofar').first))!;
+      expect(
+        saved
+            .singleWhere((b) => b.envVar == 'DATABASE_URL' && b.environment == VaultEnv.staging)
+            .vaultEntryId,
+        db.id,
+      );
+    });
+
+    testWidgets('Paste .env fills only the missing variables', (tester) async {
+      await open(tester);
+      await tester.ensureVisible(find.byKey(const Key('deploySecrets.pasteEnv')));
+      await tester.tap(find.byKey(const Key('deploySecrets.pasteEnv')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.enterText(
+        find.byKey(const Key('deploySecrets.pasteEnv.text')),
+        '# prod\nDATABASE_URL="postgres://x"\nAPP_NAME=Nest\n',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('deploySecrets.pasteEnv.fill')));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Filled 1 of 3 from the pasted .env; ignored 1 name'), findsOneWidget);
+      final field = tester.widget<TextField>(find.byKey(const Key('deploySecrets.value.DATABASE_URL')));
+      expect(field.controller!.text, 'postgres://x');
+      expect(field.obscureText, isTrue, reason: 'values stay hidden');
+      expect(find.text('Save 1 to vault and bind'), findsOneWidget);
+    });
+
+    testWidgets('locked vault: values can\'t be typed or saved', (tester) async {
+      await open(tester, unlock: false);
+      expect(find.textContaining('Unlock the vault (Vault screen) to save values'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('deploySecrets.value.DATABASE_URL'))).enabled,
+        isFalse,
+      );
+      expect(
+        tester.widget<OutlinedButton>(find.byKey(const Key('deploySecrets.pasteEnv'))).onPressed,
+        isNull,
+      );
+    });
+
     testWidgets('the recipe line says where the recipe was read', (tester) async {
       await open(tester, source: _GitHubLike());
       expect(
@@ -140,7 +219,7 @@ void main() {
     testWidgets('locked vault: bindings show Locked, pickers are disabled', (tester) async {
       await open(tester, unlock: false);
       await pickEnv(tester, 'prod');
-      expect(find.textContaining('Unlock the vault'), findsOneWidget);
+      expect(find.textContaining('Unlock the vault (Vault screen) to pick entries'), findsOneWidget);
       expect(statusOf(tester, 'DATABASE_URL'), 'Locked');
       expect(statusOf(tester, 'SSH_DEPLOY_KEY'), 'Missing');
       final picker = tester.widget<DropdownButton<String>>(

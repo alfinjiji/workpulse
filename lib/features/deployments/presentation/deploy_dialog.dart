@@ -878,7 +878,7 @@ class _LaptopCheck extends StatelessWidget {
         if (p.missingBindings case final missing when missing.isNotEmpty) ...[
           const SizedBox(height: 6),
           Text(
-            'No vault entry bound for ${p.environment.name}:',
+            'Nothing bound for ${p.environment.name}:',
             key: const Key('deploy.dialog.laptop.missing'),
             style: danger,
           ),
@@ -898,7 +898,7 @@ class _LaptopCheck extends StatelessWidget {
               key: const Key('deploy.dialog.laptop.bind'),
               onPressed: onBind,
               icon: const Icon(Icons.link, size: 16),
-              label: const Text('Bind vault entry'),
+              label: const Text('Set values'),
             ),
           ),
         ] else if (p.needsVault && p.vaultLocked) ...[

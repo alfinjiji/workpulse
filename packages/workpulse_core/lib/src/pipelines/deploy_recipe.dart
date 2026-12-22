@@ -44,3 +44,13 @@ Object? _plain(YamlNode node) => switch (node) {
   YamlMap(:final nodes) => {for (final e in nodes.entries) '${(e.key as YamlNode).value}': _plain(e.value)},
   _ => node.value,
 };
+
+/// The repo file [command] starts with (`./scripts/deploy.sh "$DEPLOY_ENV"`
+/// → `scripts/deploy.sh`, also after `bash ` or `sh `); null when it starts
+/// with anything else (`make deploy`, an absolute path).
+String? recipeCommandFile(String command) {
+  final m = RegExp(r'''^\s*(?:(?:ba)?sh\s+)?\./([^\s;&|"'<>]+)''').firstMatch(command);
+  final path = m?.group(1);
+  if (path == null || path.split('/').contains('..')) return null;
+  return path;
+}

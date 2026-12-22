@@ -52,7 +52,12 @@ Deployment. WorkPulse reads those back.
   variables (e.g. `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`) from a server
   in Servers; the key is read from the profile's vault entry at deploy time, so
   editing the server updates the deploy. A profile that signs in with a
-  password can't supply a key.
+  password can't supply a key. **Set missing values** lists the variables with
+  nothing bound: type each value or **Paste .env**, then **Save to vault and
+  bind** stores each as a vault entry labelled with the variable name and binds
+  it. The Deploy dialog's **Set values** opens this list. List only what the
+  deploy command itself needs: settings the server already has (its `.env`)
+  don't belong in `env`.
 - **One deploy at a time per environment.** The template sets
   job-level `concurrency: deploy-<environment>` and does not cancel a running
   deploy. It also has `workflow_call`, so a push-to-main job can reuse it
