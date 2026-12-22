@@ -205,6 +205,53 @@ void main() {
     expect(r.errorOrNull?.message, 'Still running: beta');
   });
 
+  group('hosted apps', () {
+    const app = Project(
+      id: 'social-connector',
+      name: 'social-connector',
+      localPath: '/w/s',
+      composeFile: '/w/s/compose.yaml',
+    );
+
+    void seedApp() {
+      engine.seed('social-connector', [
+        const ContainerInfo(
+          id: 's-1',
+          name: 's-app-1',
+          service: 'app',
+          image: 'busybox',
+          project: 'social-connector',
+          state: ContainerState.exited,
+        ),
+      ]);
+      engine.setProjectRunning('social-connector', true);
+    }
+
+    test('stopOthers leaves them running', () async {
+      make(running: {'beta'});
+      seedApp();
+      await svc.activate(a);
+      expect((await svc.stopOthers()).isOk, isTrue);
+      expect(await running(), {'alpha', 'social-connector'});
+    });
+
+    test('switching away from one does not down it', () async {
+      make(projects: [a, app]);
+      seedApp();
+      await svc.activate(app);
+      expect((await svc.activate(a)).isOk, isTrue);
+      expect(compose.calls, isNot(contains('down social-connector')));
+      expect(await running(), {'alpha', 'social-connector'});
+    });
+
+    test('Down on the hosted project itself still stops it', () async {
+      make(projects: [a, app]);
+      await svc.activate(app);
+      await svc.stopActive();
+      expect(compose.calls, contains('down social-connector'));
+    });
+  });
+
   group('recover', () {
     test('picks up a stack that is still running', () async {
       store.values[ProjectSwitchService.activeKey] = 'alpha';

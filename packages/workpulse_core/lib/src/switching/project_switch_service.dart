@@ -7,6 +7,7 @@ import '../models/docker.dart';
 import '../models/project.dart';
 import '../ports/ports.dart';
 import '../result.dart';
+import 'hosted_apps.dart';
 
 /// Keeps exactly one project's compose stacks running: one repo's, or every
 /// repo of a combined project (frontend + backend run together).
@@ -20,6 +21,10 @@ import '../result.dart';
 /// A stack counts as started when every one of its containers is running.
 /// A failed `down` leaves the old project failed (degraded) and never starts
 /// the new one, so two stacks are never up at once.
+///
+/// Stacks of [hostedComposeProjects] are the exception: switching and
+/// [stopOthers] leave them running. [stopActive] still downs them, because
+/// there the user asked for that project.
 class ProjectSwitchService implements ProjectSwitcher {
   ProjectSwitchService({
     required this._compose,
@@ -87,7 +92,7 @@ class ProjectSwitchService implements ProjectSwitcher {
   /// few times and reports what is still running instead of claiming success.
   @override
   Future<AppResult<void>> stopOthers() async {
-    final keep = {for (final o in _owners) ...o.composeProjects};
+    final keep = {...hostedComposeProjects, for (final o in _owners) ...o.composeProjects};
     Future<List<String>> strays() async =>
         (await _engine.watchRunningProjects().first).where((n) => !keep.contains(n)).toList();
 
@@ -188,6 +193,14 @@ class ProjectSwitchService implements ProjectSwitcher {
     ];
   }
 
+  /// [p] with only the folders switching may stop; null when there are none.
+  static Project? _withoutHosted(Project p) {
+    if (!p.composeProjects.any(hostedComposeProjects.contains)) return p;
+    final rest = p.stacks.where((s) => !hostedComposeProjects.contains(s.name)).toList();
+    final left = p.copyWith(stacks: rest);
+    return left.hasLocalStack ? left : null;
+  }
+
   Future<AppResult<void>> _activate(Project next) async {
     if (!next.hasLocalStack) {
       return Err(NotFoundFailure('${next.name} has no local compose file'));
@@ -208,11 +221,14 @@ class ProjectSwitchService implements ProjectSwitcher {
     // Down whatever is up and not part of the new project.
     for (final from in [..._owners]) {
       if (ids.contains(from.id)) continue;
-      final down = await _down(from, to: next);
-      if (down case Err(:final error)) {
-        await _store.delete(switchKey);
-        _state.value = SwitchFailed(project: from, failure: error);
-        return down;
+      final stoppable = _withoutHosted(from);
+      if (stoppable != null) {
+        final down = await _down(stoppable, to: next);
+        if (down case Err(:final error)) {
+          await _store.delete(switchKey);
+          _state.value = SwitchFailed(project: from, failure: error);
+          return down;
+        }
       }
       _owners = _owners.where((o) => o != from).toList();
     }

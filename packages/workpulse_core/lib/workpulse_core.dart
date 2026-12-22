@@ -45,6 +45,7 @@ export 'src/pipelines/host_probe.dart';
 export 'src/pipelines/queue.dart';
 export 'src/ports/ports.dart';
 export 'src/result.dart';
+export 'src/switching/hosted_apps.dart';
 export 'src/switching/project_switch_service.dart';
 export 'src/sync/board_sync.dart';
 export 'src/sync/config_sync.dart';

@@ -16,7 +16,11 @@ Future<AppFailure?> startProject(BuildContext context, WidgetRef ref, Project pr
   final runningGroup = current is SwitchActive
       ? (projects.where((p) => p.id == current.project.id).firstOrNull ?? current.project).groupId
       : null;
-  if (current is SwitchActive && runningGroup != project.groupId) {
+  // Nothing to warn about when only hosted apps are up: they keep running.
+  final stops =
+      current is SwitchActive &&
+      current.stack.any((p) => p.composeProjects.any((n) => !hostedComposeProjects.contains(n)));
+  if (current is SwitchActive && stops && runningGroup != project.groupId) {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => SwitchWarningDialog(from: current.project, to: project),
