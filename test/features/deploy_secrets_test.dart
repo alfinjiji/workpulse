@@ -22,6 +22,7 @@ void main() {
     Future<(ProviderContainer, FakeDeploySecretBindingStore, FakeVaultRepo)> open(
       WidgetTester tester, {
       Map<String, String>? recipes,
+      DeployRecipeSource? source,
       bool unlock = true,
     }) async {
       final settings = MemorySettingsStore()..values[AppSettingsController.key] = {'pipelinesEnabled': true};
@@ -32,7 +33,7 @@ void main() {
         settings: settings,
         overrides: [
           deploySecretBindingStoreProvider.overrideWithValue(bindings),
-          deployRecipeSourceProvider.overrideWithValue(FakeDeployRecipeSource(recipes)),
+          deployRecipeSourceProvider.overrideWithValue(source ?? FakeDeployRecipeSource(recipes)),
           vaultRepoProvider.overrideWithValue(vault),
         ],
       );
@@ -196,6 +197,14 @@ void main() {
       );
     });
 
+    testWidgets('the recipe line says where the recipe was read', (tester) async {
+      await open(tester, source: _GitHubLike());
+      expect(
+        find.textContaining('alfinjiji/nestofar-be on GitHub (default branch) · 3 variable(s)'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('a deleted vault entry shows Missing', (tester) async {
       final (c, _, vault) = await open(tester);
       await tester.runAsync(() => vault.delete('nestofar-mysql-prod'));
@@ -268,4 +277,14 @@ void main() {
       expect(r.error.message, contains('"command"'));
     });
   });
+}
+
+/// The seeded recipes, as if read from GitHub's default branch.
+class _GitHubLike implements DeployRecipeSource {
+  final _fake = FakeDeployRecipeSource();
+  @override
+  Future<AppResult<DeployRecipe?>> load(Project project) async => switch (await _fake.load(project)) {
+    Ok(value: final r?) => Ok(r.withOrigin('alfinjiji/nestofar-be on GitHub (default branch)')),
+    final other => other,
+  };
 }

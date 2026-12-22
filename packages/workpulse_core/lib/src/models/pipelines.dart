@@ -854,7 +854,23 @@ class DeployRecipe {
     this.checks = const [],
     this.publish = const [],
     this.schemaVersion = latestVersion,
+    this.origin,
   });
+
+  /// Where it was read from, for display (`owner/repo on GitHub (main)`, a
+  /// local path); null when unknown. Not part of the file.
+  final String? origin;
+
+  /// This recipe, read from [where].
+  DeployRecipe withOrigin(String where) => DeployRecipe(
+    command: command,
+    environments: environments,
+    env: env,
+    checks: checks,
+    publish: publish,
+    schemaVersion: schemaVersion,
+    origin: where,
+  );
 
   /// The newest schema version this app writes.
   static const latestVersion = 2;
