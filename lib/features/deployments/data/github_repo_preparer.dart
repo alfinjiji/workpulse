@@ -27,13 +27,31 @@ class GitHubRepoPreparer implements RepoPreparer {
       _ => 'main',
     };
     final files = <String, String>{};
+    // Every workflow too: an existing deploy (an SSH step) may be in any of them.
+    final paths = {...kPrepareProbeFiles, ...await _workflows(repo, branch)};
     await Future.wait([
-      for (final path in kPrepareProbeFiles)
+      for (final path in paths)
         _file(repo, path, branch).then((text) {
           if (text != null) files[path] = text;
         }),
     ]);
     return Ok(proposeRecipe(repo, files));
+  }
+
+  /// The workflow files on [ref] (at most 20).
+  Future<List<String>> _workflows(RepoRef repo, String ref) async {
+    final r = await _gh.get(
+      '/repos/${repo.fullName}/contents/$kWorkflowsDir?ref=${Uri.encodeQueryComponent(ref)}',
+    );
+    if (r case Ok(value: final List<Object?> l)) {
+      return [
+        for (final e in l)
+          if (e case {'type': 'file', 'path': final String path}
+              when path.endsWith('.yml') || path.endsWith('.yaml'))
+            path,
+      ].take(20).toList();
+    }
+    return const [];
   }
 
   Future<String?> _file(RepoRef repo, String path, String ref) async {
@@ -85,9 +103,15 @@ class GitHubRepoPreparer implements RepoPreparer {
 
     final recipe = await _put(repo, kDeployRecipePath, proposal.recipeYaml, 'Add WorkPulse deploy recipe');
     if (recipe case Err(:final error)) return Err(error);
-    // Writing workflows needs the `workflow` scope, which WorkPulse doesn't ask for.
-    final workflow = await _put(repo, kDeployWorkflowPath, proposal.workflowYaml, 'Add deploy workflow');
-    final workflowAdded = workflow.isOk;
+    for (final MapEntry(key: path, value: text) in proposal.files.entries) {
+      final r = await _put(repo, path, text, 'Add $path for WorkPulse');
+      if (r case Err(:final error)) return Err(error);
+    }
+    // Writing workflows needs the `workflow` scope, which WorkPulse doesn't ask
+    // for. A workflow that already deploys is kept.
+    final workflowAdded =
+        proposal.writeWorkflow &&
+        (await _put(repo, kDeployWorkflowPath, proposal.workflowYaml, 'Add deploy workflow')).isOk;
 
     final existing = await _gh.get(
       '/repos/$repo/pulls?head=${proposal.repo.owner}:$kPrepareBranch&state=open',
@@ -144,8 +168,11 @@ String prBody(RepoProposal p, {required bool workflowAdded}) {
       '- Checks: ${p.recipe.checks.isEmpty ? 'none' : p.recipe.checks.map((c) => '`${c.run}`').join(', ')}',
     )
     ..writeln('- Deploy: `${p.recipe.command}`')
-    ..writeln('- Secret names: ${p.recipe.env.isEmpty ? 'none' : p.recipe.env.map((e) => '`$e`').join(', ')}')
-    ..writeln();
+    ..writeln(
+      '- Secret names: ${p.recipe.env.isEmpty ? 'none' : p.recipe.env.map((e) => '`$e`').join(', ')}',
+    );
+  if (p.files.isNotEmpty) b.writeln('- Adds: ${p.files.keys.map((f) => '`$f`').join(', ')}');
+  b.writeln();
   if (p.notes.isNotEmpty) {
     b.writeln('Check before merging:');
     for (final n in p.notes) {
@@ -157,7 +184,7 @@ String prBody(RepoProposal p, {required bool workflowAdded}) {
     'After merging: create the GitHub Environments `staging` and `prod` with these secrets, and bind ',
   );
   b.writeln('the same names to vault entries in WorkPulse (Settings → Pipelines → deploy secrets).');
-  if (!workflowAdded) {
+  if (!workflowAdded && p.writeWorkflow) {
     b
       ..writeln()
       ..writeln(

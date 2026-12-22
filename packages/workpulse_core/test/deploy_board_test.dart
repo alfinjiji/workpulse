@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:workpulse_core/workpulse_core.dart';
@@ -213,11 +214,12 @@ publish:
       expect(p.detected, ['Makefile', 'Dockerfile']);
       expect(p.recipe.checks.map((c) => c.run), ['make lint', 'make test', 'make build']);
       expect(p.recipe.command, r'make deploy ENV="$DEPLOY_ENV"');
-      expect(p.recipe.env, ['DATABASE_URL', 'API_KEY']);
+      // App settings from .env.example are not secret names, only a note.
+      expect(p.recipe.env, isEmpty);
+      expect(p.notes, anyElement(contains('.env.example has 2 app settings; they were not added')));
       expect(p.recipe.publish.map((t) => t.label), ['GitHub release', 'ghcr.io/me/app']);
       expect(parseDeployRecipe(p.recipeYaml).toJson(), p.recipe.toJson());
       final wf = p.workflowYaml;
-      expect(wf, contains(r'DATABASE_URL: ${{ secrets.DATABASE_URL }}'));
       expect(wf, contains('run: "make deploy ENV=\\"\$DEPLOY_ENV\\""'));
       expect(wf, contains("RUNS_ON_DEPLOY || '\"ubuntu-24.04\"'"));
     });
@@ -245,6 +247,10 @@ publish:
       expect(p.recipe.publish.map((t) => t.kind), [PublishKind.githubRelease, PublishKind.play]);
       expect(p.recipe.publish.last.package, 'com.me.app');
       expect(p.notes, anyElement(contains('No deploy target')));
+      // Never a command that runs a missing script: a stub that says what to do.
+      expect(p.recipe.command, r'bash ./scripts/deploy.sh "$DEPLOY_ENV"');
+      expect(p.files[kDeployScriptPath], contains('is a stub'));
+      expect(p.writeWorkflow, isTrue);
       expect(parseDeployRecipe(p.recipeYaml).publish.last.secret, 'PLAY_SERVICE_ACCOUNT_JSON');
     });
 
@@ -259,6 +265,93 @@ publish:
       expect(p.recipe.environments, [VaultEnv.prod]);
       expect(p.recipe.checks.map((c) => c.run), ['go vet ./...', 'go test ./...', 'go build ./...']);
       expect(p.recipe.schemaVersion, 2);
+    });
+  });
+
+  group('prepare repo: an SSH deploy workflow', () {
+    const repo = RepoRef('alfinjiji', 'nestofar-be');
+    // As in alfinjiji/nestofar-be before WorkPulse.
+    const workflow = r'''
+name: Deploy Backend to Production
+on:
+  push:
+    branches: [main]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy on production server
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.SSH_PORT || 22 }}
+          script: |
+            set -e
+            cd ~/nestofar/nestofar-be
+            git reset --hard origin/main
+            make deploy
+''';
+
+    test('needs only the connection secrets and runs the same server steps', () async {
+      final p = proposeRecipe(repo, {
+        'Makefile': 'test:\n\tx\nbuild:\n\ty\n',
+        '.env.example': 'APP_KEY=\nDB_PASSWORD=\n',
+        '.github/workflows/deploy-production.yml': workflow,
+      });
+      expect(p.detected, contains('SSH deploy in .github/workflows/deploy-production.yml'));
+      expect(p.recipe.env, ['SSH_HOST', 'SSH_USER', 'SSH_PRIVATE_KEY', 'SSH_PORT']);
+      expect(p.recipe.environments, [VaultEnv.prod]);
+      expect(p.recipe.command, r'bash ./scripts/deploy.sh "$DEPLOY_ENV"');
+      expect(p.writeWorkflow, isTrue, reason: 'deploy.yml is not the SSH workflow');
+
+      final script = p.files[kDeployScriptPath]!;
+      expect(script, contains(r'port="${SSH_PORT:-22}"'));
+      expect(
+        script,
+        contains(
+          r'"$SSH_USER@$SSH_HOST" '
+          "'bash -s' <<'REMOTE'",
+        ),
+      );
+      expect(
+        script,
+        contains('main() {\nset -e\ncd ~/nestofar/nestofar-be\ngit reset --hard origin/main\nmake deploy\n}'),
+      );
+      // It is valid bash.
+      final dir = await Directory.systemTemp.createTemp('wp-prepare-');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/deploy.sh')..writeAsStringSync(script);
+      final check = await Process.run('bash', ['-n', file.path]);
+      expect(check.exitCode, 0, reason: '${check.stderr}');
+    });
+
+    test('a deploy.yml that already deploys over SSH is kept', () {
+      final p = proposeRecipe(repo, {kDeployWorkflowPath: workflow});
+      expect(p.writeWorkflow, isFalse);
+      expect(p.notes, anyElement(contains('already deploys over SSH; it is kept')));
+    });
+
+    test('an SSH step without secret-based connection details is ignored', () {
+      final p = proposeRecipe(repo, {
+        '.github/workflows/x.yml': workflow.replaceAll(r'${{ secrets.SSH_HOST }}', '1.2.3.4'),
+      });
+      expect(findSshDeploy({'.github/workflows/x.yml': workflow}), isNotNull);
+      expect(p.recipe.env, isEmpty);
+      expect(p.files[kDeployScriptPath], contains('is a stub'));
+    });
+
+    test('GitHub expressions in the server steps are a note', () {
+      final p = proposeRecipe(repo, {
+        '.github/workflows/x.yml': workflow.replaceAll('make deploy', r'make deploy TAG=${{ github.sha }}'),
+      });
+      expect(p.notes, anyElement(contains('use GitHub expressions')));
     });
   });
 

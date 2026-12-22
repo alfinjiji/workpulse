@@ -145,7 +145,8 @@ class _PrepareRepoDialogState extends ConsumerState<PrepareRepoDialog> {
           ],
           const FieldLabel('The pull request adds'),
           _FileLine(path: kDeployRecipePath, replaces: p.hasRecipe),
-          _FileLine(path: kDeployWorkflowPath, replaces: p.hasWorkflow),
+          for (final f in p.files.keys) _FileLine(key: Key('prepare.file.$f'), path: f, replaces: false),
+          if (p.writeWorkflow) _FileLine(path: kDeployWorkflowPath, replaces: p.hasWorkflow),
           const SizedBox(height: 14),
           const FieldLabel(kDeployRecipePath),
           TextField(
@@ -233,7 +234,7 @@ class _PrepareRepoDialogState extends ConsumerState<PrepareRepoDialog> {
 }
 
 class _FileLine extends StatelessWidget {
-  const _FileLine({required this.path, required this.replaces});
+  const _FileLine({super.key, required this.path, required this.replaces});
 
   final String path;
   final bool replaces;

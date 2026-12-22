@@ -9,6 +9,13 @@ import 'deploy_recipe.dart';
 /// Where the repo's GitHub deploy workflow lives.
 const kDeployWorkflowPath = '.github/workflows/deploy.yml';
 
+/// Where the repo's GitHub workflows live; [proposeRecipe] also reads every
+/// workflow file in it (`.github/workflows/<name>.yml` keys).
+const kWorkflowsDir = '.github/workflows';
+
+/// Where Prepare puts a generated deploy script.
+const kDeployScriptPath = 'scripts/deploy.sh';
+
 /// The files [proposeRecipe] reads, relative to the repo root.
 const kPrepareProbeFiles = [
   'Makefile',
@@ -40,6 +47,8 @@ class RepoProposal {
     this.notes = const [],
     this.hasRecipe = false,
     this.hasWorkflow = false,
+    this.writeWorkflow = true,
+    this.files = const {},
   });
 
   final RepoRef repo;
@@ -55,6 +64,13 @@ class RepoProposal {
   final bool hasRecipe;
   final bool hasWorkflow;
 
+  /// Whether the PR adds (or replaces) [kDeployWorkflowPath]. False when
+  /// that file is already a working deploy (an SSH deploy), which is kept.
+  final bool writeWorkflow;
+
+  /// More files the PR adds, path → text (a generated [kDeployScriptPath]).
+  final Map<String, String> files;
+
   String get recipeYaml => renderRecipeYaml(recipe);
   String get workflowYaml => renderDeployWorkflow(recipe);
 
@@ -65,6 +81,8 @@ class RepoProposal {
     notes: notes,
     hasRecipe: hasRecipe,
     hasWorkflow: hasWorkflow,
+    writeWorkflow: writeWorkflow,
+    files: files,
   );
 }
 
@@ -194,13 +212,43 @@ RepoProposal proposeRecipe(RepoRef repo, Map<String, String> files) {
     publish.add(PublishTarget(kind: PublishKind.docker, image: 'ghcr.io/${repo.fullName.toLowerCase()}'));
   }
 
+  // `.env.example` holds the app's own settings. A deploy usually doesn't
+  // pass them (the server keeps its own .env), so they aren't secret names.
   final env = <String>[];
   if (files['.env.example'] case final text?) {
-    for (final m in RegExp(r'^\s*(?:export\s+)?([A-Z_][A-Z0-9_]*)\s*=', multiLine: true).allMatches(text)) {
-      if (!env.contains(m.group(1))) env.add(m.group(1)!);
+    final names = RegExp(
+      r'^\s*(?:export\s+)?([A-Z_][A-Z0-9_]*)\s*=',
+      multiLine: true,
+    ).allMatches(text).length;
+    if (names > 0) {
+      notes.add(
+        '.env.example has $names app settings; they were not added to "env". List only what the deploy '
+        'command itself needs: settings the server keeps in its own .env stay there.',
+      );
     }
-    if (env.isNotEmpty) {
-      notes.add('Secret names come from .env.example; drop the ones the deploy does not need.');
+  }
+
+  final extra = <String, String>{};
+  var writeWorkflow = true;
+  final ssh = findSshDeploy(files);
+  if (ssh != null) {
+    detected.add('SSH deploy in ${ssh.file}');
+    env.addAll(ssh.secretNames);
+    if (command == null) {
+      // `bash`: a file added through the GitHub API isn't executable.
+      command = 'bash ./$kDeployScriptPath "\$DEPLOY_ENV"';
+      extra[kDeployScriptPath] = renderSshDeployScript(ssh);
+      notes.add(
+        '$kDeployScriptPath runs the server steps of ${ssh.file} over SSH from this machine. Keep the two '
+        'in step, or move the steps to one script that both run.',
+      );
+      if (ssh.script.contains(r'${{')) {
+        notes.add('The server steps use GitHub expressions (\${{ … }}); replace them in $kDeployScriptPath.');
+      }
+    }
+    if (ssh.file == kDeployWorkflowPath) {
+      writeWorkflow = false;
+      notes.add('${ssh.file} already deploys over SSH; it is kept as it is.');
     }
   }
 
@@ -211,6 +259,7 @@ RepoProposal proposeRecipe(RepoRef repo, Map<String, String> files) {
       notes: [...notes, 'Kept the current recipe and added what was missing.'],
       hasRecipe: true,
       hasWorkflow: files.containsKey(kDeployWorkflowPath),
+      writeWorkflow: writeWorkflow,
       recipe: DeployRecipe(
         command: existing.command,
         environments: existing.environments,
@@ -222,8 +271,14 @@ RepoProposal proposeRecipe(RepoRef repo, Map<String, String> files) {
   }
 
   if (command == null) {
-    command = r'./scripts/deploy.sh "$DEPLOY_ENV"';
-    notes.add('No deploy target was found: add scripts/deploy.sh (or a Makefile "deploy" target).');
+    // Never point at a script that isn't there: add one that says what to do.
+    // `bash`: a file added through the GitHub API isn't executable.
+    command = 'bash ./$kDeployScriptPath "\$DEPLOY_ENV"';
+    extra[kDeployScriptPath] = _stubDeployScript;
+    notes.add(
+      'No deploy target was found: $kDeployScriptPath is a stub that fails until you write the deploy '
+      'steps (or use a Makefile "deploy" target).',
+    );
   }
   if (checks.isEmpty) notes.add('No checks were found: add at least one before deploying without GitHub CI.');
   return RepoProposal(
@@ -231,15 +286,136 @@ RepoProposal proposeRecipe(RepoRef repo, Map<String, String> files) {
     detected: detected,
     notes: notes,
     hasWorkflow: files.containsKey(kDeployWorkflowPath),
+    writeWorkflow: writeWorkflow,
+    files: extra,
     recipe: DeployRecipe(
       command: command,
-      environments: const [VaultEnv.staging, VaultEnv.prod],
+      // An SSH deploy of main has one server: prod.
+      environments: ssh != null ? const [VaultEnv.prod] : const [VaultEnv.staging, VaultEnv.prod],
       env: env,
       checks: checks,
       publish: publish,
     ),
   );
 }
+
+/// A GitHub workflow step that deploys over SSH (`appleboy/ssh-action`).
+@immutable
+class SshDeploy {
+  const SshDeploy({
+    required this.file,
+    required this.host,
+    required this.user,
+    required this.key,
+    required this.script,
+    this.port,
+    this.portDefault = '22',
+  });
+
+  /// The workflow file it is in.
+  final String file;
+
+  /// The secret names it reads (`SSH_HOST` …); [port] may be absent.
+  final String host;
+  final String user;
+  final String key;
+  final String? port;
+
+  /// The port when [port] is unset (`secrets.SSH_PORT || 22`).
+  final String portDefault;
+
+  /// The commands it runs on the server.
+  final String script;
+
+  List<String> get secretNames => [host, user, key, ?port];
+}
+
+final _secretRef = RegExp(r'\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)\s*(?:\|\|\s*([^}\s]+))?\s*\}\}');
+
+/// The first SSH deploy step in the workflow files of [files]
+/// ([kDeployWorkflowPath] first); null when there is none, or its
+/// connection doesn't come from secrets.
+SshDeploy? findSshDeploy(Map<String, String> files) {
+  final workflows = [
+    for (final path in files.keys)
+      if (path.startsWith('$kWorkflowsDir/') && (path.endsWith('.yml') || path.endsWith('.yaml'))) path,
+  ]..sort((a, b) => a == kDeployWorkflowPath ? -1 : (b == kDeployWorkflowPath ? 1 : a.compareTo(b)));
+  for (final path in workflows) {
+    final jobs = _yamlMap(_yamlMap(files[path])['jobs']);
+    for (final job in jobs.values) {
+      final steps = _yamlMap(job)['steps'];
+      if (steps is! List) continue;
+      for (final step in steps) {
+        final st = _yamlMap(step);
+        final uses = st['uses'];
+        if (uses is! String || !uses.startsWith('appleboy/ssh-action')) continue;
+        final w = _yamlMap(st['with']);
+        String? secret(String k) => switch (w[k]) {
+          final String v => _secretRef.firstMatch(v)?.group(1),
+          _ => null,
+        };
+        final (host, user, key, script) = (secret('host'), secret('username'), secret('key'), w['script']);
+        if (host == null || user == null || key == null || script is! String) continue;
+        final port = switch (w['port']) {
+          final String v => _secretRef.firstMatch(v),
+          _ => null,
+        };
+        return SshDeploy(
+          file: path,
+          host: host,
+          user: user,
+          key: key,
+          port: port?.group(1),
+          portDefault: port?.group(2) ?? (w['port'] is int ? '${w['port']}' : '22'),
+          script: script,
+        );
+      }
+    }
+  }
+  return null;
+}
+
+/// A `scripts/deploy.sh` that runs [d]'s server steps over SSH with the
+/// same secret names, for WorkPulse "This machine". The steps go in a
+/// function so the server's bash reads them all before running any.
+String renderSshDeployScript(SshDeploy d) {
+  final port = d.port == null ? d.portDefault : '\${${d.port}:-${d.portDefault}}';
+  return '''
+#!/usr/bin/env bash
+# Generated by WorkPulse → Prepare from ${d.file}: the same server steps, run
+# over SSH from this machine (WorkPulse → Deploy → This machine). Keep them in
+# step with ${d.file}. WorkPulse sets DEPLOY_ENV, DEPLOY_REF and the SSH
+# values bound in Settings → Pipelines (Bind a server profile fills them).
+set -euo pipefail
+
+: "\${${d.host}:?bind ${d.host} (Settings → Pipelines → Deploy secrets)}"
+: "\${${d.user}:?bind ${d.user}}"
+: "\${${d.key}:?bind ${d.key} to the server SSH key}"
+port="$port"
+
+tmp=\$(mktemp -d)
+trap 'rm -rf "\$tmp"' EXIT
+printf '%s\\n' "\$${d.key}" >"\$tmp/id"
+chmod 600 "\$tmp/id"
+
+ssh -i "\$tmp/id" -p "\$port" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new \\
+  "\$${d.user}@\$${d.host}" 'bash -s' <<'REMOTE'
+main() {
+${d.script.trimRight()}
+}
+main
+REMOTE
+''';
+}
+
+const _stubDeployScript = r'''
+#!/usr/bin/env bash
+# Generated by WorkPulse → Prepare: write this repo's deploy steps here. It runs
+# from the repo root with DEPLOY_ENV (staging or prod) and DEPLOY_REF set, and
+# the variables listed in .workpulse/deploy.yml "env".
+echo "scripts/deploy.sh is a stub: write the deploy steps for $DEPLOY_ENV first" >&2
+exit 1
+''';
 
 Map<Object?, Object?> _yamlMap(Object? v) {
   try {
