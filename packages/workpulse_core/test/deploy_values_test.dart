@@ -60,4 +60,22 @@ APP_NAME=override
     expect(deployVariableHelp('SENTRY_AUTH_TOKEN').placeholder, 'Token or API key');
     expect(deployVariableHelp('FOO').howTo, contains(r'`$FOO`'));
   });
+
+  test('checkDeployValue catches a value bound to the wrong thing, never quoting it', () {
+    const pem = '-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\nBBBB\n-----END OPENSSH PRIVATE KEY-----\n';
+    expect(checkDeployValue('DEPLOY_HOST', pem), startsWith('DEPLOY_HOST is bound to an SSH private key'));
+    expect(checkDeployValue('DEPLOY_HOST', pem), isNot(contains('AAAA')));
+    expect(checkDeployValue('SSH_USER', pem), contains('not a user name'));
+    expect(checkDeployValue('DEPLOY_HOST', 'a\nb'), contains('holds 2 lines'));
+    expect(checkDeployValue('DEPLOY_HOST', 'ubuntu@1.2.3.4'), contains('no user@'));
+    expect(checkDeployValue('SSH_PORT', '22a'), contains('not a port number'));
+    expect(checkDeployValue('DEPLOY_SSH_KEY', 'ssh-ed25519 AAAA me'), contains('public key (.pub)'));
+    expect(checkDeployValue('SSH_PRIVATE_KEY', 'hunter2'), contains("doesn't look like a private key"));
+    // Right values, and names that say nothing, pass.
+    expect(checkDeployValue('DEPLOY_HOST', ' 203.0.113.10\n'), isNull);
+    expect(checkDeployValue('SSH_USER', 'ubuntu'), isNull);
+    expect(checkDeployValue('SSH_PORT', '2222'), isNull);
+    expect(checkDeployValue('DEPLOY_SSH_KEY', pem), isNull);
+    expect(checkDeployValue('API_KEY', 'x\ny'), isNull);
+  });
 }

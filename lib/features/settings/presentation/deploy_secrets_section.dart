@@ -611,9 +611,19 @@ class _VariableRow extends StatelessWidget {
       (final r?, final s?) => ('${s.name} · ${r.field.label}', false),
     };
     final bound = binding == null ? null : entries?.where((e) => e.id == binding!.vaultEntryId).firstOrNull;
+    // A host, user or port bound to an SSH key entry (an easy pick to get
+    // wrong: the server's entry is its key).
+    final wrongEntry =
+        bound?.kind == SecretKind.sshKey &&
+        const [
+          ServerSecretField.host,
+          ServerSecretField.user,
+          ServerSecretField.port,
+        ].contains(ServerSecretField.guess(name));
     // Bound: the entry (or server) exists. Missing: no binding, or what it
     // points at is gone. Locked: a vault binding the vault can't check.
     final (label, fg, bg) = switch ((binding, entries)) {
+      _ when wrongEntry => ('Wrong entry', AppColors.dangerText, AppColors.prodBg),
       _ when serverText != null && !serverBroken => ('Bound', AppColors.successText, AppColors.successBorder),
       _ when serverText != null => ('Missing', AppColors.dangerText, AppColors.prodBg),
       (_?, null) => ('Locked', AppColors.textMuted, AppColors.navActive),
@@ -641,7 +651,16 @@ class _VariableRow extends StatelessWidget {
                     _VariableInfo(name: name, where: 'var'),
                   ],
                 ),
-                Text(source, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                Text(
+                  wrongEntry
+                      ? 'Bound to an SSH key: it needs the server ${ServerSecretField.guess(name)!.label}'
+                      : source,
+                  key: wrongEntry ? Key('deploySecrets.wrong.$name') : null,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: wrongEntry ? AppColors.dangerText : AppColors.textMuted,
+                  ),
+                ),
               ],
             ),
           ),
@@ -696,7 +715,7 @@ class _VariableRow extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           SizedBox(
-            width: 72,
+            width: 88,
             child: Align(
               alignment: Alignment.centerLeft,
               child: StatusPill(key: Key('deploySecrets.status.$name'), label: label, fg: fg, bg: bg),

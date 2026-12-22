@@ -271,6 +271,45 @@ env: [API_KEY]
     expect((await deployer().plan(project, VaultEnv.staging, ref: 'main')).isOk, isTrue);
   });
 
+  test('a host bound to the SSH key entry is refused before anything starts', () async {
+    await git(['checkout', '-q', '-b', 'host-check'], clone);
+    await File('$clone/.workpulse/deploy.yml')
+        .writeAsString('version: 2\ncommand: echo hi\nenvironments: [staging]\nenv: [DEPLOY_HOST]\n');
+    await git(['-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-qam', 'host'], clone);
+    await git(['push', '-q', 'origin', 'host-check'], clone);
+    await git(['checkout', '-q', 'main'], clone);
+    addTearDown(() async {
+      await git(['push', '-q', 'origin', '--delete', 'host-check'], clone);
+      await git(['branch', '-q', '-D', 'host-check'], clone);
+    });
+    final key = (await vault.add(
+      'sandbox',
+      const NewSecret(
+        env: VaultEnv.staging,
+        label: 'server key',
+        kind: SecretKind.sshKey,
+        secret: '-----BEGIN OPENSSH PRIVATE KEY-----\nabc\ndef\n-----END OPENSSH PRIVATE KEY-----\n',
+      ),
+    )).valueOrNull!;
+    await bindings.bind(
+      DeploySecretBinding(
+        projectId: 'sandbox',
+        environment: VaultEnv.staging,
+        envVar: 'DEPLOY_HOST',
+        vaultEntryId: key.id,
+      ),
+    );
+    final plan = (await deployer().plan(project, VaultEnv.staging, ref: 'host-check')).valueOrNull!;
+    final f = (await deployer().run(plan)).errorOrNull;
+    expect(
+      f!.message,
+      startsWith('DEPLOY_HOST is bound to an SSH private key, not a host name or IP address.'),
+    );
+    expect(f.message, isNot(contains('abc')), reason: 'never the value');
+    expect(gh.requests, isEmpty, reason: 'nothing recorded on GitHub');
+    expect(await rows(), isEmpty);
+  });
+
   test('a missing binding or a locked vault blocks the start with a clear message', () async {
     final bound = bindings;
     bindings = FakeDeploySecretBindingStore(const []);

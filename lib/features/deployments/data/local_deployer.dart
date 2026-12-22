@@ -225,6 +225,11 @@ class GitLocalDeployer implements LocalDeployer {
           return Err(VaultFailure("Couldn't read the vault entry bound to $name: ${error.message}"));
       }
     }
+    // A host bound to the key entry (and the like) would only fail inside
+    // the deploy, with the value masked: say which binding is wrong now.
+    for (final MapEntry(key: name, value: v) in secrets.entries) {
+      if (checkDeployValue(name, v) case final why?) return Err(UnknownFailure(why));
+    }
     return Ok(secrets);
   }
 
