@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse/core/providers.dart';
+import 'package:workpulse/core/router/router.dart';
+import 'package:workpulse/core/router/routes.dart';
 import 'package:workpulse/features/deployments/presentation/deploy_dialog.dart';
+import 'package:workpulse/features/deployments/presentation/running_deploys.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../helpers/pump_app.dart';
@@ -11,6 +16,7 @@ Future<ProviderContainer> openBoard(
   WidgetTester tester, {
   FakeReleaseBoardSource? board,
   RepoPreparer? preparer,
+  List<dynamic> overrides = const [],
 }) async {
   final c = await pumpApp(
     tester,
@@ -19,6 +25,7 @@ Future<ProviderContainer> openBoard(
       runnerHostRepoProvider.overrideWithValue(FakeRunnerHostRepo(hosts: const [])),
       releaseBoardSourceProvider.overrideWithValue(board ?? FakeReleaseBoardSource()),
       if (preparer != null) repoPreparerProvider.overrideWithValue(preparer),
+      ...overrides,
     ],
   );
   await tester.tap(find.byKey(const Key('nav.deployments')));
@@ -179,5 +186,132 @@ jobs:
       DeployTarget.host,
     );
     expect(defaultTargetWithoutMinutes(minutes: some, laptopAvailable: true, hostAvailable: true), isNull);
+  });
+
+  group('a deploy that is still running', () {
+    testWidgets('on GitHub Actions: View deploy opens its run; prod Cancel asks first; Deploy comes back', (
+      tester,
+    ) async {
+      final ci = FakeCiProvider();
+      final run = Seed.runs('nestofar').firstWhere((r) => r.isActive);
+      final started = DateTime.now().subtract(const Duration(minutes: 3));
+      Deployment deploy(DeploymentState state) => Deployment(
+        id: 900,
+        sha: 'abcdef1234567890abcdef1234567890abcdef12',
+        ref: 'main',
+        environment: 'production',
+        creator: 'alfinjiji',
+        state: state,
+        source: DeploySource.hosted,
+        createdAt: started,
+        updatedAt: started,
+        logUrl: Uri.parse('https://github.com/alfinjiji/nestofar/actions/runs/${run.id}'),
+      );
+      ci.setDeployments('nestofar', [deploy(DeploymentState.inProgress), ...ci.deploymentsOf('nestofar')]);
+      await openBoard(tester, overrides: [ciProviderProvider.overrideWithValue(ci)]);
+
+      expect(find.byKey(const Key('board.row.nestofar.deploy')), findsNothing);
+      final view = find.byKey(const Key('board.row.nestofar.view'));
+      expect(view, findsOneWidget);
+      expect(find.byKey(const Key('board.row.nestofar.prod.deploying')), findsOneWidget);
+      expect(inRow('nestofar', find.text('abcdef1')), findsOneWidget, reason: 'the commit going out');
+      expect(inRow('nestofar', find.textContaining('deploying · 3m')), findsOneWidget);
+      expect(inRow('nestofar', find.textContaining('prod · 3m')), findsOneWidget);
+
+      await tester.ensureVisible(view);
+      await tester.tap(view);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('run.details')), findsOneWidget);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+
+      // Cancel on prod asks first; Keep running leaves it alone.
+      await tester.tap(find.byKey(const Key('board.row.nestofar.cancel')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('deploy.cancel.confirm')), findsOneWidget);
+      await tester.tap(find.text('Keep running'));
+      await tester.pumpAndSettle();
+      expect(ci.deploymentsOf('nestofar').first.state, DeploymentState.inProgress);
+      await tester.tap(find.byKey(const Key('board.row.nestofar.cancel')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('deploy.cancel.ok')));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(find.text('Stopping the prod deploy of nestofar…'), findsOneWidget);
+
+      // GitHub reports it finished: the row offers Deploy again.
+      ci.setDeployments('nestofar', [
+        deploy(DeploymentState.failure),
+        ...ci.deploymentsOf('nestofar').skip(1),
+      ]);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('board.row.nestofar.view')), findsNothing);
+      expect(find.byKey(const Key('board.row.nestofar.deploy')), findsOneWidget);
+    });
+
+    testWidgets(
+      'from this machine: View deploy opens its Terminal tab; the same env is blocked; a toast when it ends',
+      (tester) async {
+        final deployer = FakeLocalDeployer(
+          recipes: {'nestofar': 'version: 1\ncommand: ./deploy.sh\nenvironments: [staging, prod]\n'},
+        )..hold = true;
+        final c = await openBoard(tester, overrides: [localDeployerProvider.overrideWithValue(deployer)]);
+        final pipeline = Seed.pipelineProjects.firstWhere((p) => p.projectId == 'nestofar');
+        final run = await tester.runAsync(() async {
+          final plan = (await deployer.plan(pipeline, VaultEnv.staging, ref: 'main')).valueOrNull!;
+          return (await deployer.run(plan, runChecks: false)).valueOrNull!;
+        });
+        unawaited(c.read(runningDeploysProvider.notifier).startLocal(run!, label: 'nestofar'));
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('board.row.nestofar.staging.deploying')), findsOneWidget);
+        expect(find.byKey(const Key('board.row.nestofar.cancel')), findsOneWidget);
+        final view = find.byKey(const Key('board.row.nestofar.view'));
+        await tester.ensureVisible(view);
+        await tester.tap(view);
+        await tester.pumpAndSettle();
+        expect(c.read(routerProvider).state.uri.path, AppRoute.terminal.path);
+        expect(find.text('deploy · staging · nestofar'), findsOneWidget);
+
+        // Back on the board, the Deploy dialog refuses another staging deploy.
+        await tester.tap(find.byKey(const Key('nav.deployments')));
+        await tester.pumpAndSettle();
+        expect(c.read(activeDeployProvider(('nestofar', VaultEnv.staging)))?.isLocal, isTrue);
+        expect(c.read(activeDeployProvider(('nestofar', VaultEnv.prod))), isNull, reason: 'prod is free');
+        await tester.tap(find.byKey(const Key('deploy.deploy')));
+        await tester.pumpAndSettle();
+        final dialog = find.byKey(const Key('deploy.dialog'));
+        expect(dialog, findsOneWidget);
+        if (find.byKey(const Key('deploy.dialog.env')).evaluate().isNotEmpty) {
+          await tester.tap(
+            find.descendant(of: find.byKey(const Key('deploy.dialog.env')), matching: find.text('staging')),
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(find.byKey(const Key('deploy.dialog.running')), findsOneWidget);
+        expect(
+          tester.widget<FilledButton>(find.byKey(const Key('deploy.dialog.submit'))).onPressed,
+          isNull,
+          reason: 'one staging deploy at a time',
+        );
+        await tester.tap(find.byKey(const Key('deploy.dialog.running.view')));
+        await tester.pumpAndSettle();
+        expect(c.read(routerProvider).state.uri.path, AppRoute.terminal.path);
+
+        deployer.finish(0);
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('deploy.ended')),
+            matching: find.text('nestofar deployed to staging'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('board.row.nestofar.view')), findsNothing);
+      },
+    );
   });
 }

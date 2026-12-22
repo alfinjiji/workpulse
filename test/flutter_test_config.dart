@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:workpulse/core/widgets/agent_avatar.dart';
+import 'package:workpulse/features/deployments/presentation/running_deploys.dart';
 
 /// Loads the app's bundled fonts so widget tests lay out text the way the
 /// app does (the default test font is much wider than Inter), and stops the
@@ -20,5 +21,7 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   await load('JetBrainsMono', 'assets/fonts/JetBrainsMono.ttf');
   // The thinking ring spins forever; pumpAndSettle would never settle.
   AgentAvatar.animate = false;
+  // A running deploy's elapsed time ticks every second: same reason.
+  ElapsedText.tick = false;
   await testMain();
 }
