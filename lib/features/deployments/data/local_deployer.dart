@@ -71,6 +71,9 @@ class GitLocalDeployer implements LocalDeployer {
   /// Project id → the id of its running deploy (or `''` while starting).
   final _active = <String, String>{};
 
+  /// One deploy at a time per project and environment.
+  static String _slot(LocalDeployPlan plan) => '${plan.projectId}/${plan.environment.name}';
+
   String _expand(String path) => path == '~' || path.startsWith('~/') ? _home + path.substring(1) : path;
 
   // --- plan ---------------------------------------------------------------------
@@ -181,16 +184,16 @@ class GitLocalDeployer implements LocalDeployer {
     RunnerHost? host,
   }) async {
     if (plan.blocker case final b?) return Err(VaultFailure(b));
-    if (_active.containsKey(plan.projectId)) {
-      return const Err(ConflictFailure('A deploy of this project is already running'));
+    if (_active.containsKey(_slot(plan))) {
+      return Err(ConflictFailure('A ${plan.environment.name} deploy of this project is already running'));
     }
-    _active[plan.projectId] = '';
+    _active[_slot(plan)] = '';
     try {
       final r = host == null ? await _start(plan, runChecks) : await _startOnHost(plan, host, runChecks);
-      if (r.isErr) _active.remove(plan.projectId);
+      if (r.isErr) _active.remove(_slot(plan));
       return r;
     } on Object catch (e, st) {
-      _active.remove(plan.projectId);
+      _active.remove(_slot(plan));
       _log.warning('Deploy failed to start', e, st);
       return Err(UnknownFailure("Couldn't start the deploy: $e"));
     }
@@ -260,7 +263,7 @@ class GitLocalDeployer implements LocalDeployer {
     final id = _newId();
     final clone = _expand(plan.localPath);
     final worktree = p.join(_tempRoot.path, 'workpulse-deploy-$id');
-    _active[plan.projectId] = id;
+    _active[_slot(plan)] = id;
     await _insertRow(id, plan, worktree);
 
     Future<AppResult<LocalDeployRun>> fail(AppFailure f) async {
@@ -371,7 +374,7 @@ class GitLocalDeployer implements LocalDeployer {
       }
       await _removeWorktree(clone, worktree);
       await _finishRow(id, run._cancelled ? LocalDeployStatus.cancelled : LocalDeployStatus.failed, 1);
-      if (_active[plan.projectId] == id) _active.remove(plan.projectId);
+      if (_active[_slot(plan)] == id) _active.remove(_slot(plan));
       run._end(run._cancelled ? 130 : 1);
       return;
     }
@@ -386,7 +389,7 @@ class GitLocalDeployer implements LocalDeployer {
         run._line('Deploy failed to start: ${error.message}');
         await _removeWorktree(clone, worktree);
         await _finishRow(id, LocalDeployStatus.failed, null);
-        if (_active[plan.projectId] == id) _active.remove(plan.projectId);
+        if (_active[_slot(plan)] == id) _active.remove(_slot(plan));
         run._end(1);
       case Ok(:final value):
         await _follow(run, value, id, clone, worktree);
@@ -405,7 +408,7 @@ class GitLocalDeployer implements LocalDeployer {
     if (created case Err(:final error)) return Err(error);
     final depId = created.valueOrNull!;
     run._recorded(depId, recipe.command);
-    await (_db.update(_db.localDeployRuns)..where((r) => r.id.equals(_active[plan.projectId] ?? ''))).write(
+    await (_db.update(_db.localDeployRuns)..where((r) => r.id.equals(_active[_slot(plan)] ?? ''))).write(
       LocalDeployRunsCompanion(githubDeploymentId: Value(depId)),
     );
     await _setStatus(plan.repo, depId, 'in_progress', 'Running on ${Platform.localHostname}');
@@ -526,7 +529,7 @@ class GitLocalDeployer implements LocalDeployer {
     } on Object catch (e, st) {
       _log.warning('Deploy ${plan.projectId}: finishing failed', e, st);
     } finally {
-      if (_active[plan.projectId] == id) _active.remove(plan.projectId);
+      if (_active[_slot(plan)] == id) _active.remove(_slot(plan));
       onRecorded?.call(plan.projectId);
       run._end(code == 0 && run._cancelled ? 130 : code);
     }
@@ -567,7 +570,7 @@ class GitLocalDeployer implements LocalDeployer {
     if (tar == null) return Err(UnknownFailure("Couldn't pack ${plan.ref} (${plan.shortSha}) from $clone"));
 
     final id = _newId();
-    _active[plan.projectId] = id;
+    _active[_slot(plan)] = id;
     await _insertRow(id, plan, null);
     final run = _LocalRun(plan, secrets.values.toList(), where: host.name);
     unawaited(_runOnHost(run, plan, host, server, ssh, tar, secrets, runChecks, id));
@@ -591,7 +594,7 @@ class GitLocalDeployer implements LocalDeployer {
     if (created case Err(:final error)) {
       run._line(error.message);
       await _finishRow(id, LocalDeployStatus.failed, null);
-      if (_active[plan.projectId] == id) _active.remove(plan.projectId);
+      if (_active[_slot(plan)] == id) _active.remove(_slot(plan));
       run._end(1);
       return;
     }

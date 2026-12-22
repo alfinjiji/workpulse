@@ -12,9 +12,9 @@ import '../../../core/widgets/atoms.dart';
 import '../../../core/widgets/status_dot.dart';
 import '../../settings/presentation/bind_server_dialog.dart';
 import '../../settings/presentation/settings_page.dart';
-import '../../terminal/presentation/terminal_controller.dart';
 import '../../vault/presentation/vault_controller.dart';
 import 'deployments_providers.dart';
+import 'running_deploys.dart';
 
 /// Why This machine is off for a project without a recipe in its clone.
 const kNoLocalClone = 'No local clone of this project: set its folder in Settings → Accounts & projects';
@@ -307,7 +307,8 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
       _ref.text.trim().isNotEmpty &&
       !_refUnknown &&
       (!_direct || (!_planning && _planKeyDone == _plannedKey && (_plan?.valueOrNull?.canStart ?? false))) &&
-      (!_needsTypedProd || _confirm.text.trim() == 'prod');
+      (!_needsTypedProd || _confirm.text.trim() == 'prod') &&
+      ref.read(activeDeployProvider((_id, _env))) == null;
 
   /// What a check of This machine depends on; a new key checks again.
   String _planKey(bool unlocked, List<DeploySecretBinding> bindings) =>
@@ -352,10 +353,13 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
       final run = await ref
           .read(localDeployerProvider)
           .run(_plan!.valueOrNull!, runChecks: !_checksPassed, host: host);
-      if (run case Ok(:final value)) unawaited(ref.read(terminalTabsProvider.notifier).openDeploy(value));
+      if (run case Ok(:final value)) {
+        unawaited(ref.read(runningDeploysProvider.notifier).startLocal(value, label: _name));
+      }
       r = run;
     } else {
       r = await _ci.dispatchDeploy(_id, _env, ref: _ref.text.trim(), runOn: target);
+      if (r.isOk) ref.read(runningDeploysProvider.notifier).watchDispatch(_id, _env, label: _name);
     }
     if (!mounted) return;
     switch (r) {
@@ -408,6 +412,8 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
     }
   }
 
+  String get _name => widget.projectName ?? widget.project.repo.name;
+
   void _openVault() {
     final router = GoRouter.maybeOf(context);
     Navigator.of(context).pop();
@@ -441,7 +447,8 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
       }
     }
     final prod = _env == VaultEnv.prod;
-    final name = widget.projectName ?? widget.project.repo.name;
+    final name = _name;
+    final running = ref.watch(activeDeployProvider((_id, _env)));
     return Semantics(
       key: const Key('deploy.dialog'),
       scopesRoute: true,
@@ -509,6 +516,10 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
                   style: const TextStyle(fontSize: 12, color: AppColors.textFaint),
                 ),
               ),
+            if (running != null && !_busy) ...[
+              const SizedBox(height: 12),
+              _RunningBanner(deploy: running, name: name),
+            ],
             const SizedBox(height: 18),
             const FieldLabel('Ref'),
             TextField(
@@ -689,6 +700,52 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
       ),
     );
   }
+}
+
+/// A deploy to the chosen environment hasn't finished: another can't start
+/// until it does.
+class _RunningBanner extends ConsumerWidget {
+  const _RunningBanner({required this.deploy, required this.name});
+
+  final ActiveDeploy deploy;
+  final String name;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Container(
+    key: const Key('deploy.dialog.running'),
+    padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+    decoration: BoxDecoration(
+      color: AppColors.navActive,
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: AppColors.border),
+    ),
+    child: Row(
+      children: [
+        const Icon(Icons.hourglass_top, size: 16, color: AppColors.textMuted),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            'A ${deploy.environment.name} deploy of $name is still running '
+            '(${deploy.isLocal ? 'from this machine' : 'on GitHub'}, started ${formatRelative(deploy.startedAt)}). '
+            'Another can start once it ends.',
+            style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+          ),
+        ),
+        const SizedBox(width: 8),
+        TextButton(
+          key: const Key('deploy.dialog.running.view'),
+          onPressed: () {
+            final view = ref.read(runningDeploysProvider.notifier).view;
+            final nav = Navigator.of(context);
+            final outer = nav.context;
+            nav.pop();
+            unawaited(view(outer, deploy));
+          },
+          child: const Text('View deploy'),
+        ),
+      ],
+    ),
+  );
 }
 
 /// The chosen ref's head commit and CI state, or why there is none.

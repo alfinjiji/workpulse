@@ -628,6 +628,19 @@ class FakeLocalDeployer implements LocalDeployer {
 
   /// The exit code the next deploys finish with.
   int exitCode = 0;
+
+  /// When true, runs keep running until [finish] or their cancel.
+  bool hold = false;
+
+  /// Every run started, oldest first.
+  final runs = <FakeLocalDeployRun>[];
+
+  /// Ends every held run still running with [code].
+  void finish([int? code]) {
+    for (final r in runs) {
+      r._finish(code ?? exitCode, (code ?? exitCode) == 0 ? 'Done.' : 'Failed.');
+    }
+  }
   final _running = <String>{};
   var _nextDeployment = 7000;
 
@@ -681,7 +694,8 @@ class FakeLocalDeployer implements LocalDeployer {
     if (host != null && host.serverId == null) {
       return const Err(NotFoundFailure('This host has no server profile'));
     }
-    if (!_running.add(plan.projectId)) return const Err(ConflictFailure('A deploy is already running'));
+    final slot = '${plan.projectId}/${plan.environment.name}';
+    if (!_running.add(slot)) return const Err(ConflictFailure('A deploy is already running'));
     lastRun = (runChecks: runChecks, hostId: host?.id);
     final run = FakeLocalDeployRun._(plan, _nextDeployment++);
     final where = host == null ? 'this machine' : host.name;
@@ -705,9 +719,12 @@ class FakeLocalDeployer implements LocalDeployer {
         ..add('\$ ${plan.recipe.command}')
         ..add('Deploying with ${plan.recipe.env.length} secret(s)…');
     }
-    unawaited(run.exitCode.whenComplete(() => _running.remove(plan.projectId)));
+    unawaited(run.exitCode.whenComplete(() => _running.remove(slot)));
+    runs.add(run);
     final code = failed ? 1 : exitCode;
-    unawaited(Future<void>.delayed(latency).then((_) => run._finish(code, code == 0 ? 'Done.' : 'Failed.')));
+    if (!hold || failed) {
+      unawaited(Future<void>.delayed(latency).then((_) => run._finish(code, code == 0 ? 'Done.' : 'Failed.')));
+    }
     return Ok(run);
   }
 

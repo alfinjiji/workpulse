@@ -13,6 +13,7 @@ import 'deploy_widgets.dart';
 import 'deployments_page.dart';
 import 'deployments_providers.dart';
 import 'prepare_repo_dialog.dart';
+import 'running_deploys.dart';
 
 /// How often the board reads GitHub again while it is shown.
 const kBoardRefreshEvery = Duration(minutes: 5);
@@ -435,6 +436,9 @@ class _Cells extends ConsumerWidget {
     ];
     final releaseStatus = s.publish.where((p) => p.target.kind == PublishKind.githubRelease).firstOrNull;
     final link = ref.read(linkOpenerProvider);
+    final running = ref.watch(activeDeploysProvider(id));
+    final staging = running.where((d) => d.environment == VaultEnv.staging).firstOrNull;
+    final prod = running.where((d) => d.environment == VaultEnv.prod).firstOrNull;
     Widget cell(int i, Widget child) => Expanded(
       flex: _flex[i],
       child: Align(alignment: Alignment.centerLeft, child: child),
@@ -478,8 +482,25 @@ class _Cells extends ConsumerWidget {
       child: Row(
         children: [
           cell(1, checks),
-          cell(2, _EnvCell(key: Key('board.row.$id.staging'), version: s.staging)),
-          cell(3, _EnvCell(key: Key('board.row.$id.prod'), version: s.prod, behind: s.prodBehind)),
+          cell(
+            2,
+            _EnvCell(
+              key: Key('board.row.$id.staging'),
+              version: s.staging,
+              active: staging,
+              tags: s.tagsBySha,
+            ),
+          ),
+          cell(
+            3,
+            _EnvCell(
+              key: Key('board.row.$id.prod'),
+              version: s.prod,
+              behind: s.prodBehind,
+              active: prod,
+              tags: s.tagsBySha,
+            ),
+          ),
           cell(
             4,
             s.release == null
@@ -498,11 +519,13 @@ class _Cells extends ConsumerWidget {
           cell(6, _PublishList(key: Key('board.row.$id.store'), statuses: store)),
           cell(
             7,
-            OutlinedButton(
-              key: Key('board.row.$id.deploy'),
-              onPressed: () => deployFromBoard(context, ref, project),
-              child: const Text('Deploy'),
-            ),
+            running.isEmpty
+                ? OutlinedButton(
+                    key: Key('board.row.$id.deploy'),
+                    onPressed: () => deployFromBoard(context, ref, project),
+                    child: const Text('Deploy'),
+                  )
+                : _Deploying(id: id, name: project.name, deploy: running.first),
           ),
         ],
       ),
@@ -534,15 +557,110 @@ Future<void> deployFromBoard(BuildContext context, WidgetRef ref, Project projec
   if (context.mounted) ref.invalidate(boardRowProvider(project.id));
 }
 
-/// What an environment runs: version, state and where it ran.
-class _EnvCell extends StatelessWidget {
-  const _EnvCell({super.key, required this.version, this.behind = false});
+/// A row's action while a deploy runs: View deploy, how long it has run,
+/// and Cancel.
+class _Deploying extends ConsumerWidget {
+  const _Deploying({required this.id, required this.name, required this.deploy});
+
+  final String id;
+  final String name;
+  final ActiveDeploy deploy;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Tooltip(
+        message: deploy.isLocal
+            ? 'Open its Terminal tab'
+            : deploy.actionsRunId != null
+            ? 'Open the GitHub Actions run'
+            : "Open GitHub's log",
+        child: OutlinedButton(
+          key: Key('board.row.$id.view'),
+          onPressed: () => ref.read(runningDeploysProvider.notifier).view(context, deploy),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.play_circle_outline, size: 15, color: AppColors.textStrong),
+              SizedBox(width: 8),
+              Flexible(child: Text('View deploy', maxLines: 1, overflow: TextOverflow.ellipsis)),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 2),
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: ElapsedText(
+              deploy.startedAt,
+              key: Key('board.row.$id.elapsed'),
+              prefix: '${deploy.environment.name} · ',
+              style: const TextStyle(fontSize: 11, color: AppColors.textFaint),
+            ),
+          ),
+          if (deploy.canCancel)
+            TextButton(
+              key: Key('board.row.$id.cancel'),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                minimumSize: const Size(0, 24),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                foregroundColor: AppColors.dangerText,
+                textStyle: const TextStyle(fontSize: 11),
+              ),
+              onPressed: () => confirmCancelDeploy(context, ref, deploy, name),
+              child: const Text('Cancel'),
+            ),
+        ],
+      ),
+    ],
+  );
+}
+
+/// What an environment runs: version, state and where it ran. While a
+/// deploy to it runs: the commit going out and for how long; a click opens it.
+class _EnvCell extends ConsumerWidget {
+  const _EnvCell({super.key, required this.version, this.behind = false, this.active, this.tags = const {}});
 
   final EnvVersion? version;
   final bool behind;
+  final ActiveDeploy? active;
+  final Map<String, String> tags;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (active case final a?) {
+      final sha = a.sha ?? version?.sha ?? '';
+      final (_, colors) = deploymentLook(DeploymentState.inProgress);
+      return InkWell(
+        key: Key('${(key! as ValueKey<String>).value}.deploying'),
+        borderRadius: BorderRadius.circular(6),
+        onTap: () => ref.read(runningDeploysProvider.notifier).view(context, a),
+        child: Tooltip(
+          message: a.isLocal ? 'Deploying from this machine: open its Terminal tab' : 'Deploying: open it',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _Version(
+                tags[sha] ?? (sha.length > 7 ? sha.substring(0, 7) : (sha.isEmpty ? '…' : sha)),
+                colors: colors,
+              ),
+              const SizedBox(height: 3),
+              ElapsedText(
+                a.startedAt,
+                prefix: 'deploying · ',
+                style: TextStyle(fontSize: 11, color: colors.fg, decoration: TextDecoration.underline),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final v = version;
     if (v == null) return const Text('—', style: TextStyle(color: AppColors.textFaint));
     final (label, colors) = deploymentLook(v.state);
