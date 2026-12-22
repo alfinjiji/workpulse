@@ -171,3 +171,38 @@ don't belong here: only add what the deploy command itself uses.''',
     ),
   };
 }
+
+/// Why [value] can't be what a server variable named [name] needs (host,
+/// user, port or SSH key, guessed like [ServerSecretField.guess]); null
+/// when it looks right or the name says nothing. Never quotes the value.
+String? checkDeployValue(String name, String value) {
+  final v = value.trim();
+  final field = ServerSecretField.guess(name);
+  if (field == null) return null;
+  final privateKey = v.contains('PRIVATE KEY-----');
+  const fix =
+      'Fix it in Settings → Pipelines → Deploy from this machine — secrets: unbind it, then use Bind a '
+      'server profile, or pick or type the right value';
+  switch (field) {
+    case ServerSecretField.host || ServerSecretField.user || ServerSecretField.port:
+      final what = switch (field) {
+        ServerSecretField.host => 'a host name or IP address',
+        ServerSecretField.user => 'a user name',
+        _ => 'a port number',
+      };
+      if (privateKey) return '$name is bound to an SSH private key, not $what. $fix';
+      if (v.isEmpty) return '$name is empty: it needs $what. $fix';
+      if (v.contains('\n')) return '$name holds ${v.split('\n').length} lines, not $what. $fix';
+      if (field == ServerSecretField.port && int.tryParse(v) == null) return '$name is not $what. $fix';
+      if (field == ServerSecretField.host && (v.contains(' ') || v.contains('://') || v.contains('@'))) {
+        return '$name should be only $what (no user@, ssh:// or spaces). $fix';
+      }
+      return null;
+    case ServerSecretField.key:
+      if (v.startsWith('ssh-') || v.startsWith('ecdsa-')) {
+        return '$name holds a public key (.pub): it needs the private key. $fix';
+      }
+      if (!privateKey) return "$name doesn't look like a private key (-----BEGIN … PRIVATE KEY-----). $fix";
+      return null;
+  }
+}
