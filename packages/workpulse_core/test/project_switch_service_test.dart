@@ -81,6 +81,7 @@ void main() {
     Set<String> running = const {},
     List<Project> projects = const [a, b, noStack],
     FakeDockerEngine? base,
+    Future<Set<String>> Function()? hosted,
   }) {
     engine = _engine(running: running, engine: base);
     compose = _Compose(engine);
@@ -90,6 +91,7 @@ void main() {
       store: store,
       projects: () async => projects,
       startTimeout: () => const Duration(milliseconds: 50),
+      hosted: hosted,
     );
   }
 
@@ -250,6 +252,13 @@ void main() {
       await svc.stopActive();
       expect(compose.calls, contains('down social-connector'));
     });
+  });
+
+  test('an installed hosted app is also left running', () async {
+    make(running: {'beta'}, hosted: () async => {'beta'});
+    await svc.activate(a);
+    expect((await svc.stopOthers()).isOk, isTrue);
+    expect(await running(), {'alpha', 'beta'});
   });
 
   group('recover', () {

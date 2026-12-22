@@ -3,6 +3,8 @@ import 'dart:typed_data';
 import '../agents/workflow_engine.dart';
 import '../crypto/crypto_box.dart';
 import '../failures.dart';
+import '../hosted/manifest.dart';
+import '../hosted/models.dart';
 import '../models/agents.dart';
 import '../models/cleanup.dart';
 import '../models/docker.dart';
@@ -699,4 +701,30 @@ abstract interface class AgentChatRepo {
 
   /// Marks [threadId] as waiting on the user (a gate, a question, a block).
   Future<AppResult<void>> flag(String threadId);
+}
+
+/// Installs and runs hosted apps: long-running compose projects that keep
+/// going whatever project is active.
+abstract interface class HostedAppRepo {
+  /// Lines from the running command, for the details panel. Never secrets.
+  Stream<String> get output;
+
+  /// Reads [kHostedManifestPath] in [folder].
+  Future<AppResult<HostedAppManifest>> manifest(String folder);
+
+  Future<List<HostedCheck>> check(HostedAppManifest manifest, String folder);
+
+  /// Writes settings and secret files, then starts the app. [secrets] maps a
+  /// secret file name to its value. Files that already exist in `generated`,
+  /// and settings or secrets not given, are left as they are.
+  Future<AppResult<void>> install(
+    HostedAppManifest manifest,
+    HostedInstall install, {
+    Map<String, String> secrets,
+  });
+
+  Future<HostedStatus> status(HostedAppManifest manifest, HostedInstall install);
+  Future<AppResult<void>> start(HostedAppManifest manifest, HostedInstall install);
+  Future<AppResult<void>> stop(HostedAppManifest manifest, HostedInstall install);
+  Future<AppResult<void>> restart(HostedAppManifest manifest, HostedInstall install);
 }
