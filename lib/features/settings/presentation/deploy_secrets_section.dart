@@ -199,12 +199,14 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
           title: 'Recipe',
           subtitle: switch (recipe) {
             _ when recipeError != null => "Couldn't read the recipe",
-            _ when recipeResult.isLoading => 'Reading ${project.localPath ?? 'the local clone'}…',
+            _ when recipeResult.isLoading => 'Reading $kDeployRecipePath…',
             final r? =>
-              '${project.localPath}/$kDeployRecipePath · ${r.env.length} variable(s) · '
+              '${r.origin ?? '${project.localPath}/$kDeployRecipePath'} · ${r.env.length} variable(s) · '
                   'deploys to ${r.environments.map((e) => e.name).join(', ')}',
-            null when project.localPath == null => 'No local clone: add the variables by hand below',
-            null => 'No $kDeployRecipePath in ${project.localPath}: add the variables by hand below',
+            null when project.localPath == null =>
+              'No $kDeployRecipePath on GitHub and no local clone: add the variables by hand below',
+            null =>
+              'No $kDeployRecipePath on GitHub or in ${project.localPath}: add the variables by hand below',
           },
           trailing: OutlinedButton(
             key: const Key('deploySecrets.reload'),

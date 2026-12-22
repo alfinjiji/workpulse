@@ -584,9 +584,10 @@ abstract interface class DeploySecretBindingStore {
 /// Reads a project's `.workpulse/deploy.yml` from its local clone
 /// ([Project.localPath]).
 abstract interface class DeployRecipeSource {
-  /// Ok(null) when the project has no local clone or the clone has no
-  /// recipe; an [UnknownFailure] naming the file and the problem when the
-  /// recipe can't be read or parsed.
+  /// Ok(null) when no recipe is found (on GitHub's default branch, or in
+  /// the local clone); an [UnknownFailure] naming the file and the problem
+  /// when the recipe can't be read or parsed. [DeployRecipe.origin] says
+  /// where it was read.
   Future<AppResult<DeployRecipe?>> load(Project project);
 }
 
