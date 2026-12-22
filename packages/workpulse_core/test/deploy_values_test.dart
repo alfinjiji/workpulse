@@ -46,4 +46,18 @@ APP_NAME=override
     expect(recipeCommandFile('echo hi; exec ./step.sh'), isNull, reason: 'only the first command');
     expect(recipeCommandFile('./../outside.sh'), isNull);
   });
+
+  test('deployVariableHelp says what each server variable is and how to get it', () {
+    expect(deployVariableHelp('DEPLOY_HOST').placeholder, contains('203.0.113.10'));
+    expect(deployVariableHelp('SSH_USER').summary, contains('before @'));
+    expect(deployVariableHelp('SSH_PORT').placeholder, contains('22'));
+    final key = deployVariableHelp('DEPLOY_SSH_KEY');
+    expect(key.placeholder, contains('PRIVATE KEY'));
+    expect(key.howTo, contains('ssh-keygen -t ed25519'));
+    expect(key.howTo, contains('ssh-copy-id'));
+    expect(key.howTo, contains('Never the\n`.pub` file'));
+    expect(deployVariableHelp('SSH_PRIVATE_KEY').howTo, key.howTo);
+    expect(deployVariableHelp('SENTRY_AUTH_TOKEN').placeholder, 'Token or API key');
+    expect(deployVariableHelp('FOO').howTo, contains(r'`$FOO`'));
+  });
 }

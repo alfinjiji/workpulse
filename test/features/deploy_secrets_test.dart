@@ -164,6 +164,27 @@ void main() {
       );
     });
 
+    testWidgets('each variable has a placeholder and an info button that says how to get it', (tester) async {
+      await open(tester);
+      final field = tester.widget<TextField>(find.byKey(const Key('deploySecrets.value.SSH_DEPLOY_KEY')));
+      expect(field.decoration!.hintText, contains('PRIVATE KEY'));
+      final info = find.byKey(const Key('deploySecrets.info.var.SSH_DEPLOY_KEY'));
+      expect(tester.widget<IconButton>(info).tooltip, contains('never the .pub file'));
+      expect(find.byKey(const Key('deploySecrets.info.value.SSH_DEPLOY_KEY')), findsOneWidget);
+      await tester.ensureVisible(info);
+      await tester.tap(info);
+      await tester.pump(const Duration(milliseconds: 400));
+      final dialog = find.byKey(const Key('deploySecrets.info.dialog'));
+      expect(dialog, findsOneWidget);
+      expect(
+        find.descendant(of: dialog, matching: find.textContaining('ssh-keygen -t ed25519')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Got it'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(dialog, findsNothing);
+    });
+
     testWidgets('Paste .env fills only the missing variables', (tester) async {
       await open(tester);
       await tester.ensureVisible(find.byKey(const Key('deploySecrets.pasteEnv')));
@@ -226,6 +247,39 @@ void main() {
         find.byKey(const Key('deploySecrets.pick.DATABASE_URL')),
       );
       expect(picker.onChanged, isNull);
+    });
+
+    testWidgets('a prod-only recipe: a fixed prod label; old bindings are listed apart to remove', (
+      tester,
+    ) async {
+      const recipe = 'version: 1\ncommand: ./scripts/deploy.sh\nenvironments: [prod]\nenv: [SSH_HOST]\n';
+      final (_, bindings, _) = await open(tester, recipes: {'nestofar': recipe});
+      expect(find.byKey(const Key('deploySecrets.env.fixed')), findsOneWidget);
+      expect(find.textContaining('deploys to prod'), findsOneWidget);
+      // The seed binds DATABASE_URL and STRIPE_SECRET_KEY for prod: no longer in the recipe.
+      expect(find.byKey(const Key('deploySecrets.stale')), findsOneWidget);
+      expect(find.textContaining("2 bindings for prod the deploy doesn't use any more"), findsOneWidget);
+      expect(find.byKey(const Key('deploySecrets.missing')), findsOneWidget);
+      expect(find.byKey(const Key('deploySecrets.value.SSH_HOST')), findsOneWidget);
+      expect(find.byKey(const Key('deploySecrets.value.DATABASE_URL')), findsNothing);
+
+      await tester.ensureVisible(find.byKey(const Key('deploySecrets.removeStale')));
+      await tester.tap(find.byKey(const Key('deploySecrets.removeStale')));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('deploySecrets.stale')), findsNothing);
+      final left = (await tester.runAsync(() => bindings.watch('nestofar').first))!;
+      expect(left.where((b) => b.environment == VaultEnv.prod).map((b) => b.envVar), isEmpty);
+    });
+
+    testWidgets('Bind a server profile can add a server on the spot', (tester) async {
+      await open(tester);
+      await tester.ensureVisible(find.byKey(const Key('deploySecrets.bindServer')));
+      await tester.tap(find.byKey(const Key('deploySecrets.bindServer')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const Key('bindServer.addServer')));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('server.host')), findsOneWidget);
     });
 
     testWidgets('a broken recipe shows its error; variables can be added by hand', (tester) async {

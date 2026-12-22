@@ -5,6 +5,7 @@ import 'package:workpulse_core/workpulse_core.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
+import '../../servers/presentation/add_server_dialog.dart';
 
 /// What "Bind a server profile" chose: the server and, per variable, the
 /// field that supplies it.
@@ -55,6 +56,16 @@ class _BindServerDialogState extends ConsumerState<BindServerDialog> {
     });
   }
 
+  /// Adds a server profile (host, user, port, key: the key goes to the
+  /// vault) and picks it.
+  Future<void> _addServer() async {
+    final saved = await showDialog<ServerProfile>(
+      context: context,
+      builder: (_) => AddServerDialog(projectId: widget.projectId),
+    );
+    if (saved != null && mounted) setState(() => _serverId = saved.id);
+  }
+
   @override
   Widget build(BuildContext context) {
     final servers = _ordered(ref.watch(serversProvider).value ?? const <ServerProfile>[]);
@@ -62,7 +73,7 @@ class _BindServerDialogState extends ConsumerState<BindServerDialog> {
     final chosen = {for (final MapEntry(:key, :value) in _fields.entries) key: ?value};
     final needsKey = chosen.values.contains(ServerSecretField.key);
     final problem = switch (server) {
-      null => 'No server profiles yet: add one in Servers first',
+      null => 'No server profiles yet: add one',
       _ when chosen.isEmpty => 'Pick a field for at least one variable',
       final s when needsKey && s.authKind != SshAuthKind.key =>
         '${s.name} signs in with a password, so it has no SSH key to bind',
@@ -83,22 +94,35 @@ class _BindServerDialogState extends ConsumerState<BindServerDialog> {
         children: [
           const Text('Server profile', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
           const SizedBox(height: 6),
-          DropdownButton<String>(
-            key: const Key('bindServer.server'),
-            isExpanded: true,
-            value: server?.id,
-            hint: const Text('No server profiles'),
-            items: [
-              for (final s in servers)
-                DropdownMenuItem(
-                  value: s.id,
-                  child: Text(
-                    '${s.name} · ${s.user}@${s.host}${s.port == 22 ? '' : ':${s.port}'} · ${s.env.name}',
-                    overflow: TextOverflow.ellipsis,
-                  ),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButton<String>(
+                  key: const Key('bindServer.server'),
+                  isExpanded: true,
+                  value: server?.id,
+                  hint: const Text('No server profiles'),
+                  items: [
+                    for (final s in servers)
+                      DropdownMenuItem(
+                        value: s.id,
+                        child: Text(
+                          '${s.name} · ${s.user}@${s.host}${s.port == 22 ? '' : ':${s.port}'} · ${s.env.name}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => _serverId = v),
                 ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                key: const Key('bindServer.addServer'),
+                onPressed: _addServer,
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Add server'),
+              ),
             ],
-            onChanged: (v) => setState(() => _serverId = v),
           ),
           const SizedBox(height: 16),
           const Text('Variables', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
