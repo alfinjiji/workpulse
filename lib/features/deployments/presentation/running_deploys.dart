@@ -221,13 +221,16 @@ final activeDeployProvider = Provider.family<ActiveDeploy?, (String, VaultEnv)>(
   if (live != null) {
     final d = newestFor(live, env);
     if (d == null || !d.state.isActive) return null;
-    return ActiveDeploy(
+    final active = ActiveDeploy(
       projectId: projectId,
       environment: env,
       startedAt: d.createdAt,
       sha: d.sha,
       logUrl: d.logUrl,
     );
+    // Kept loaded, so View deploy can open the run's details at once.
+    if (active.actionsRunId != null) ref.watch(runsProvider(projectId));
+    return active;
   }
   final snap = ref.watch(boardRowProvider(projectId)).value?.valueOrNull;
   final v = env == VaultEnv.prod ? snap?.prod : snap?.staging;

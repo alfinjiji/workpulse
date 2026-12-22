@@ -845,7 +845,7 @@ publish:
         ref: 'main',
         environment: 'staging',
         creator: 'alfinjiji',
-        state: DeploymentState.inProgress,
+        state: DeploymentState.success,
         source: DeploySource.runner,
         createdAt: now.subtract(const Duration(minutes: 6)),
         updatedAt: now.subtract(const Duration(minutes: 5)),

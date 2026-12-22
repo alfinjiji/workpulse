@@ -901,10 +901,11 @@ void main() {
       expect(find.byKey(const Key('deploy.dialog')), findsNothing);
       expect(location(c), AppRoute.terminal.path);
       expect(find.text('deploy · staging · nestofar'), findsOneWidget);
+      // The fake deploy ends at once: its toast follows the "started" one.
       expect(
         find.descendant(
-          of: find.byKey(const Key('deploy.started')),
-          matching: find.text('Deploying nestofar from this machine: follow it in this Terminal tab'),
+          of: find.byKey(const Key('deploy.ended')),
+          matching: find.text('nestofar deployed to staging'),
         ),
         findsOneWidget,
       );
@@ -929,7 +930,10 @@ void main() {
       expect(find.descendant(of: prod, matching: find.text('Deployed')), findsOneWidget);
       expect(find.descendant(of: prod, matching: find.text('WorkPulse runner')), findsOneWidget);
       expect(find.descendant(of: prod, matching: find.text('2aac8a2')), findsOneWidget);
-      expect(find.text('Deploying'), findsOneWidget);
+      expect(
+        find.descendant(of: find.byKey(const Key('deploy.deployment.501')), matching: find.text('Deployed')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('empty and error states', (tester) async {

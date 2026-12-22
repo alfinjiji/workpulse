@@ -44,6 +44,13 @@ class FakeCiProvider implements CiProvider {
   @override
   Stream<List<Deployment>> watchDeployments(String projectId) => _deploysOf(projectId).stream;
 
+  /// Replaces [projectId]'s deployments (newest first), as a poll would.
+  void setDeployments(String projectId, List<Deployment> deployments) =>
+      _deploysOf(projectId).value = deployments;
+
+  /// [projectId]'s deployments now.
+  List<Deployment> deploymentsOf(String projectId) => _deploysOf(projectId).value;
+
   @override
   Future<AppResult<void>> refresh(String projectId) async {
     await Future<void>.delayed(latency);
@@ -641,6 +648,7 @@ class FakeLocalDeployer implements LocalDeployer {
       r._finish(code ?? exitCode, (code ?? exitCode) == 0 ? 'Done.' : 'Failed.');
     }
   }
+
   final _running = <String>{};
   var _nextDeployment = 7000;
 
@@ -723,7 +731,9 @@ class FakeLocalDeployer implements LocalDeployer {
     runs.add(run);
     final code = failed ? 1 : exitCode;
     if (!hold || failed) {
-      unawaited(Future<void>.delayed(latency).then((_) => run._finish(code, code == 0 ? 'Done.' : 'Failed.')));
+      unawaited(
+        Future<void>.delayed(latency).then((_) => run._finish(code, code == 0 ? 'Done.' : 'Failed.')),
+      );
     }
     return Ok(run);
   }
