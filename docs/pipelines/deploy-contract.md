@@ -188,10 +188,23 @@ used to read the release status.
 
 A repo without `.workpulse/deploy.yml` shows **Prepare**: WorkPulse reads its
 Makefile, package.json, pubspec.yaml, pyproject.toml, go.mod, Cargo.toml,
-Dockerfile and .env.example, proposes a version 2 recipe (editable) and the
-`deploy.yml` workflow, and opens one PR from `workpulse/prepare-deploy`. When
-the sign-in can't change workflows, the workflow's text is in the PR
-description to add by hand.
+Dockerfile, .env.example and every file in `.github/workflows`, proposes a
+version 2 recipe (editable) and the `deploy.yml` workflow, and opens one PR
+from `workpulse/prepare-deploy`. When the sign-in can't change workflows, the
+workflow's text is in the PR description to add by hand.
+
+- `.env.example` names are the app's own settings, which the server keeps in
+  its `.env`. They are not copied into `env`; the PR only notes how many
+  there are.
+- A workflow that deploys over SSH (`appleboy/ssh-action` with its host, user
+  and key from secrets) gives `env` those secret names, `environments:
+  [prod]`, and a `scripts/deploy.sh` that runs the same server steps over SSH
+  (**Bind a server profile** fills the values). If that workflow is
+  `deploy.yml`, it is kept as it is.
+- With no deploy target at all, `scripts/deploy.sh` is a stub that fails
+  with a message until you write the steps. The recipe never runs a script
+  the repo doesn't have, and a deploy from this machine refuses one that is
+  missing at the deployed commit.
 
 ## Validating a recipe
 

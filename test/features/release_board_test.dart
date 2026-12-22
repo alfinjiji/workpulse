@@ -77,6 +77,33 @@ void main() {
     expect(preparer.opened.single.recipe.command, 'make deploy');
   });
 
+  testWidgets('Prepare lists the deploy script it adds and keeps an SSH deploy.yml', (tester) async {
+    const wf = r'''
+jobs:
+  deploy:
+    steps:
+      - uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: make deploy
+''';
+    final preparer = FakeRepoPreparer(
+      files: {
+        'core-be': {'Makefile': 'test:\n\ttrue\n', kDeployWorkflowPath: wf},
+      },
+    );
+    await openBoard(tester, preparer: preparer);
+    final prepare = find.byKey(const Key('board.row.core-be.prepare'));
+    await tester.ensureVisible(prepare);
+    await tester.tap(prepare);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('prepare.file.$kDeployScriptPath')), findsOneWidget);
+    expect(find.text(kDeployWorkflowPath), findsNothing);
+    expect(find.textContaining('already deploys over SSH'), findsOneWidget);
+  });
+
   testWidgets('a repo that fails to load shows why with Retry', (tester) async {
     final board = FakeReleaseBoardSource()..failing.add('nestofar');
     await openBoard(tester, board: board);

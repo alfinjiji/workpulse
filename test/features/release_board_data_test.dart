@@ -314,6 +314,59 @@ publish:
       expect(p.recipe.checks.map((c) => c.name), containsAll(['Lint', 'Test']));
     });
 
+    test('reads every workflow; an SSH deploy adds scripts/deploy.sh and keeps deploy.yml', () async {
+      const wf = r'''
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: cd ~/shop && make deploy
+''';
+      final gh = fakeGitHub({
+        '/repos/acme/shop': {'default_branch': 'main'},
+        '/repos/acme/shop/contents/.github/workflows?ref=main': [
+          {'type': 'file', 'path': '.github/workflows/deploy.yml'},
+          {'type': 'dir', 'path': '.github/workflows/sub'},
+        ],
+        '/repos/acme/shop/contents/.github/workflows/deploy.yml?ref=main': {
+          'content': b64(wf),
+          'encoding': 'base64',
+        },
+        '/repos/acme/shop/contents/.env.example?ref=main': {
+          'content': b64('APP_KEY=\n'),
+          'encoding': 'base64',
+        },
+      }, []);
+      final p = (await GitHubRepoPreparer(client: gh).propose(project)).valueOrNull!;
+      expect(p.recipe.env, ['SSH_HOST', 'SSH_USER', 'SSH_PRIVATE_KEY']);
+      expect(p.writeWorkflow, isFalse);
+      expect(p.files.keys, [kDeployScriptPath]);
+
+      final seen = <http.Request>[];
+      final writer = fakeGitHub({
+        '/repos/acme/shop': {'default_branch': 'main'},
+        '/repos/acme/shop/git/ref/heads/main': {
+          'object': {'sha': 'base1'},
+        },
+        'GET /repos/acme/shop/pulls?head=acme:workpulse/prepare-deploy&state=open': <Object?>[],
+        'POST /repos/acme/shop/pulls': {'html_url': 'https://github.com/acme/shop/pull/8'},
+      }, seen);
+      expect((await GitHubRepoPreparer(client: writer).openPullRequest(project, p)).isOk, isTrue);
+      final puts = [
+        for (final q in seen)
+          if (q.method == 'PUT') q.url.path.split('/contents/').last,
+      ];
+      expect(puts, [kDeployRecipePath, kDeployScriptPath]);
+      final pr = jsonDecode(seen.lastWhere((q) => q.url.path.endsWith('/pulls')).body) as Map;
+      expect(pr['body'], contains('- Adds: `scripts/deploy.sh`'));
+      expect(pr['body'], isNot(contains('could not be added')));
+    });
+
     test('opens one PR; without the workflow scope its text goes in the description', () async {
       final seen = <http.Request>[];
       final gh = fakeGitHub(
