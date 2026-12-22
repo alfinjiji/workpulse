@@ -587,6 +587,28 @@ void main() {
         ),
         findsOneWidget,
       );
+      // Beside the buttons too: the body may be scrolled away from it.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('deploy.dialog.footerError')),
+          matching: find.text("Didn't start: Network unavailable"),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Refresh spins while it reads, then says it is done', (tester) async {
+      await openDeployments(tester);
+      await tester.tap(find.byKey(const Key('deploy.refresh')));
+      await tester.pump();
+      expect(find.text('Refreshing…'), findsOneWidget);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pumpAndSettle();
+      expect(find.text('Refresh'), findsOneWidget);
+      expect(
+        find.descendant(of: find.byKey(const Key('deploy.refreshed')), matching: find.text('Refreshed')),
+        findsOneWidget,
+      );
     });
   });
 
@@ -879,6 +901,13 @@ void main() {
       expect(find.byKey(const Key('deploy.dialog')), findsNothing);
       expect(location(c), AppRoute.terminal.path);
       expect(find.text('deploy · staging · nestofar'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('deploy.started')),
+          matching: find.text('Deploying nestofar from this machine: follow it in this Terminal tab'),
+        ),
+        findsOneWidget,
+      );
     });
   });
 

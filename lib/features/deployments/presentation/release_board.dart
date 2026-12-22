@@ -62,11 +62,23 @@ class _ReleaseBoardState extends ConsumerState<ReleaseBoard> {
   );
 }
 
-/// Reads every row and the minutes again.
-void refreshBoard(WidgetRef ref) {
+/// Reads every row and the minutes again; completes once the rows are
+/// read, with the repos that failed (`name: why`).
+Future<List<String>> refreshBoard(WidgetRef ref) async {
   ref
     ..invalidate(boardRowProvider)
     ..invalidate(actionsMinutesProvider);
+  final projects = ref.read(boardProjectsProvider).value ?? const <Project>[];
+  final rows = await Future.wait([
+    for (final p in projects)
+      ref
+          .read(boardRowProvider(p.id).future)
+          .then(
+            (r) => r.isOk ? null : '${p.name}: ${r.errorOrNull!.message}',
+            onError: (Object e) => '${p.name}: $e',
+          ),
+  ]);
+  return rows.nonNulls.toList();
 }
 
 class _Board extends ConsumerWidget {

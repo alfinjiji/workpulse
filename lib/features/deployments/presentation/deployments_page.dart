@@ -72,11 +72,55 @@ class DeploymentsPage extends ConsumerWidget {
   }
 }
 
-class _Header extends ConsumerWidget {
+class _Header extends ConsumerStatefulWidget {
   const _Header();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_Header> createState() => _HeaderState();
+}
+
+class _HeaderState extends ConsumerState<_Header> {
+  var _refreshing = false;
+
+  /// Reads the open tab's data again (board rows and minutes, the selected
+  /// project's runs, the hosts), then says how it went.
+  Future<void> _refresh() async {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final p = ref.read(selectedPipelineProvider);
+    final failures = <String>[
+      ...await Future.wait([
+        if (ref.read(deploymentsTabProvider) == DeploymentsTab.board) refreshBoard(ref),
+        if (p != null)
+          ref
+              .read(ciProviderProvider)
+              .refresh(p.projectId)
+              .then((r) => [if (r case Err(:final error)) 'Runs: ${error.message}']),
+        ref
+            .read(runnerHostRepoProvider)
+            .refresh()
+            .then((r) => [if (r case Err(:final error)) 'Hosts: ${error.message}']),
+      ]).then((l) => l.expand((e) => e)),
+    ];
+    if (!mounted) return;
+    setState(() => _refreshing = false);
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          key: const Key('deploy.refreshed'),
+          content: Text(
+            failures.isEmpty
+                ? 'Refreshed'
+                : 'Refreshed, but ${failures.length} failed: ${failures.join(' · ')}',
+          ),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final projects = ref.watch(enabledPipelinesProvider).value ?? const <PipelineProject>[];
     final hosts = ref.watch(runnerHostsProvider).value;
     final now = DateTime.now();
@@ -124,14 +168,11 @@ class _Header extends ConsumerWidget {
             children: [
               OutlinedButton.icon(
                 key: const Key('deploy.refresh'),
-                onPressed: () {
-                  if (ref.read(deploymentsTabProvider) == DeploymentsTab.board) refreshBoard(ref);
-                  final p = ref.read(selectedPipelineProvider);
-                  if (p != null) unawaited(ref.read(ciProviderProvider).refresh(p.projectId));
-                  unawaited(ref.read(runnerHostRepoProvider).refresh());
-                },
-                icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('Refresh'),
+                onPressed: _refreshing ? null : _refresh,
+                icon: _refreshing
+                    ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.refresh, size: 16),
+                label: Text(_refreshing ? 'Refreshing…' : 'Refresh'),
               ),
               const SizedBox(width: 10),
               FilledButton(
@@ -174,6 +215,11 @@ Future<void> openDeploy(
       ?.name;
   final tab = ref.read(deploymentsTabProvider.notifier);
   final router = GoRouter.maybeOf(context);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final label = name ?? project.repo.name;
+  void tell(String text) => messenger
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(key: const Key('deploy.started'), content: Text(text)));
   switch (await showDeployDialog(
     context,
     project,
@@ -185,11 +231,17 @@ Future<void> openDeploy(
     case null:
       break;
     // Shown in a Terminal tab; recorded on the Deployments tab.
-    case DeployTarget.laptop || DeployTarget.host:
+    case DeployTarget.laptop:
       tab.select(DeploymentsTab.deployments);
       router?.go(AppRoute.terminal.path);
+      tell('Deploying $label from this machine: follow it in this Terminal tab');
+    case DeployTarget.host:
+      tab.select(DeploymentsTab.deployments);
+      router?.go(AppRoute.terminal.path);
+      tell('Deploying $label on the runner host: follow it in this Terminal tab');
     case DeployTarget.pool || DeployTarget.hosted:
       tab.select(DeploymentsTab.runs);
+      tell('Deploy of $label sent to GitHub Actions: it shows in Runs');
   }
 }
 

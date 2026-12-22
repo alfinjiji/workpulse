@@ -635,6 +635,27 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
                         ),
                       ],
                     )
+                  // The full error is at the end of the body, which may be
+                  // scrolled out of view: say it beside the buttons too.
+                  : _error != null
+                  ? Row(
+                      key: const Key('deploy.dialog.footerError'),
+                      children: [
+                        const Icon(Icons.error_outline, size: 16, color: AppColors.dangerText),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Tooltip(
+                            message: _error!,
+                            child: Text(
+                              "Didn't start: ${_error!}",
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12, color: AppColors.dangerText),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
                   : const SizedBox.shrink(),
             ),
             OutlinedButton(
@@ -651,9 +672,15 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.rocket_launch_outlined, size: 16),
+                  if (_busy)
+                    const SizedBox.square(
+                      dimension: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  else
+                    const Icon(Icons.rocket_launch_outlined, size: 16),
                   const SizedBox(width: 8),
-                  Text('Deploy to ${_env.name}'),
+                  Text(_busy ? 'Starting…' : 'Deploy to ${_env.name}'),
                 ],
               ),
             ),
