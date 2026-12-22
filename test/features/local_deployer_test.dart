@@ -210,13 +210,56 @@ env: [API_KEY]
     );
   });
 
+  test('deploys what origin has, never a stale local branch; an unreachable origin is refused', () async {
+    // A clone whose main is behind origin and checked out on another branch.
+    final behind = '${tmp.path}/behind';
+    await Process.run('git', ['clone', '-q', '${tmp.path}/origin.git', behind]);
+    final seed = '${tmp.path}/seed';
+    await File('$seed/new.txt').writeAsString('new');
+    await git(['add', '.'], seed);
+    await git(['-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-qm', 'newer'], seed);
+    await git(['push', '-q', 'origin', 'main'], seed);
+    addTearDown(() async {
+      await git(['reset', '-q', '--hard', 'HEAD~1'], seed);
+      await git(['push', '-q', '-f', 'origin', 'main'], seed);
+    });
+    final newest = await git(['rev-parse', 'HEAD'], seed);
+    await git(['checkout', '-q', '-b', 'feature'], behind);
+    expect(await git(['rev-parse', 'main'], behind), isNot(newest));
+
+    final plan = (await deployer(path: behind).plan(project, VaultEnv.staging, ref: 'main')).valueOrNull!;
+    expect(plan.sha, newest, reason: 'fetched from origin');
+    expect(await git(['branch', '--show-current'], behind), 'feature', reason: 'the checkout is untouched');
+
+    // A branch only this clone has.
+    expect(
+      (await deployer(path: behind).plan(project, VaultEnv.staging, ref: 'feature')).errorOrNull?.message,
+      "feature isn't on origin: push it first, or pick another branch, tag or commit",
+    );
+
+    // Origin can't be reached: main is refused; an exact commit still deploys.
+    await git(['remote', 'set-url', 'origin', '${tmp.path}/gone.git'], behind);
+    final offline = await deployer(path: behind).plan(project, VaultEnv.staging, ref: 'main');
+    expect(offline.errorOrNull?.message, startsWith("Couldn't fetch main from origin ("));
+    expect(offline.errorOrNull?.message, contains('the local copy isn\'t deployed'));
+    final local = await git(['rev-parse', 'main'], behind);
+    expect(
+      (await deployer(path: behind).plan(project, VaultEnv.staging, ref: local)).valueOrNull?.sha,
+      local,
+    );
+  });
+
   test('a recipe that runs a script missing from the repo is refused up front', () async {
     await git(['checkout', '-q', '-b', 'no-script'], clone);
     await File('$clone/.workpulse/deploy.yml')
         .writeAsString('version: 2\ncommand: ./scripts/deploy.sh "\$DEPLOY_ENV"\nenvironments: [staging]\n');
     await git(['-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-qam', 'placeholder command'], clone);
+    await git(['push', '-q', 'origin', 'no-script'], clone);
     await git(['checkout', '-q', 'main'], clone);
-    addTearDown(() => git(['branch', '-q', '-D', 'no-script'], clone));
+    addTearDown(() async {
+      await git(['push', '-q', 'origin', '--delete', 'no-script'], clone);
+      await git(['branch', '-q', '-D', 'no-script'], clone);
+    });
 
     final f = (await deployer().plan(project, VaultEnv.staging, ref: 'no-script')).errorOrNull;
     expect(f, isA<NotFoundFailure>());

@@ -97,8 +97,13 @@ class GitLocalDeployer implements LocalDeployer {
     if (!(await _git(['rev-parse', '--git-dir'], dir)).ok) {
       return Err(UnknownFailure('$local is not a git clone'));
     }
-    final sha = await _resolve(dir, name);
-    if (sha == null) return Err(NotFoundFailure("Couldn't find $name on origin or in $local"));
+    final String sha;
+    switch (await _resolve(dir, name)) {
+      case Ok(:final value):
+        sha = value;
+      case Err(:final error):
+        return Err(error);
+    }
     final short = sha.substring(0, min(7, sha.length));
     final text = await _git(['show', '$sha:$kDeployRecipePath'], dir);
     if (!text.ok) return Err(NotFoundFailure('No $kDeployRecipePath at $name ($short)'));
@@ -139,17 +144,32 @@ class GitLocalDeployer implements LocalDeployer {
     }
   }
 
-  /// The commit [ref] is on origin (fetched now), else locally.
-  Future<String?> _resolve(String dir, String ref) async {
-    if ((await _git(['fetch', '--no-tags', '--quiet', 'origin', ref], dir, timeout: fetchTimeout)).ok) {
+  /// The commit [ref] is on origin, fetched now. The clone's own branches
+  /// and working copy never decide what is deployed: a branch or tag that
+  /// can't be fetched is refused (the local copy may be behind), and only
+  /// an exact commit SHA may come from the clone when origin can't be read.
+  Future<AppResult<String>> _resolve(String dir, String ref) async {
+    final fetch = await _git(['fetch', '--no-tags', '--quiet', 'origin', ref], dir, timeout: fetchTimeout);
+    if (fetch.ok) {
       final r = await _git(['rev-parse', '--verify', '--quiet', 'FETCH_HEAD^{commit}'], dir);
-      if (r.ok) return r.out.trim();
+      if (r.ok) return Ok(r.out.trim());
     }
-    for (final c in ['refs/remotes/origin/$ref', ref]) {
-      final r = await _git(['rev-parse', '--verify', '--quiet', '$c^{commit}'], dir);
-      if (r.ok) return r.out.trim();
+    if (RegExp(r'^[0-9a-fA-F]{7,40}$').hasMatch(ref)) {
+      final r = await _git(['rev-parse', '--verify', '--quiet', '$ref^{commit}'], dir);
+      if (r.ok) return Ok(r.out.trim());
     }
-    return null;
+    final why = fetch.err.trim().split('\n').where((l) => l.trim().isNotEmpty).lastOrNull ?? 'no answer';
+    if (why.contains("couldn't find remote ref") || why.contains('not our ref')) {
+      return Err(
+        NotFoundFailure("$ref isn't on origin: push it first, or pick another branch, tag or commit"),
+      );
+    }
+    return Err(
+      UnknownFailure(
+        "Couldn't fetch $ref from origin ($why), so its newest commit isn't known. Check the network and "
+        "GitHub access, then try again: the local copy isn't deployed, since it may be behind",
+      ),
+    );
   }
 
   // --- run ----------------------------------------------------------------------
