@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:workpulse/core/link_opener.dart';
 import 'package:workpulse/core/providers.dart';
 import 'package:workpulse/core/router/router.dart';
 import 'package:workpulse/core/router/routes.dart';
 import 'package:workpulse/features/deployments/presentation/deploy_dialog.dart';
+import 'package:workpulse/features/deployments/presentation/run_details.dart';
 import 'package:workpulse/features/deployments/presentation/running_deploys.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
@@ -314,4 +316,57 @@ jobs:
       },
     );
   });
+
+  testWidgets(
+    'prod already runs the newest commit: Up to date with Redeploy; staging not used; billing-refused checks say Not run',
+    (tester) async {
+      final links = RecordingLinkOpener();
+      final board = FakeReleaseBoardSource(
+        recipes: {
+          ...Seed.deployRecipes,
+          'core-be': 'version: 1\ncommand: ./deploy.sh\nenvironments: [prod]\n',
+        },
+        checks: {'core-be': const BoardChecks(state: CiState.none, notStarted: true)},
+      );
+      await pumpApp(
+        tester,
+        links: links,
+        overrides: [
+          pipelinesEnabledProvider.overrideWithValue(true),
+          runnerHostRepoProvider.overrideWithValue(FakeRunnerHostRepo(hosts: const [])),
+          releaseBoardSourceProvider.overrideWithValue(board),
+        ],
+      );
+      await tester.tap(find.byKey(const Key('nav.deployments')));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('board.row.core-be.deploy')), findsNothing);
+      expect(find.byKey(const Key('board.row.core-be.upToDate')), findsOneWidget);
+      expect(inRow('core-be', find.text('not used')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('board.row.core-be.checks')),
+          matching: find.text('Not run'),
+        ),
+        findsOneWidget,
+      );
+      final billing = find.byKey(const Key('board.row.core-be.billing'));
+      expect(find.descendant(of: billing, matching: find.text('Billing: jobs refused')), findsOneWidget);
+      await tester.ensureVisible(billing);
+      await tester.tap(billing);
+      await tester.pumpAndSettle();
+      expect(links.opened.last, kGitHubBillingUrl);
+
+      // A repo with something new to deploy keeps Deploy.
+      expect(find.byKey(const Key('board.row.nestofar.deploy')), findsOneWidget);
+      expect(find.byKey(const Key('board.row.nestofar.upToDate')), findsNothing);
+
+      final redeploy = find.byKey(const Key('board.row.core-be.redeploy'));
+      await tester.ensureVisible(redeploy);
+      await tester.tap(redeploy);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('deploy.dialog')), findsOneWidget);
+    },
+  );
 }

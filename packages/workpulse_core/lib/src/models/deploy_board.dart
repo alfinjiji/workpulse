@@ -101,7 +101,7 @@ class ReleaseInfo {
 /// What the checks on a repo's default branch say, and who ran them.
 @immutable
 class BoardChecks {
-  const BoardChecks({required this.state, this.byWorkPulse = false, this.failing});
+  const BoardChecks({required this.state, this.byWorkPulse = false, this.failing, this.notStarted = false});
 
   static const none = BoardChecks(state: CiState.none);
 
@@ -112,7 +112,17 @@ class BoardChecks {
 
   /// The first failing check or job, when [state] is failed.
   final String? failing;
+
+  /// GitHub refused to start some jobs (Actions billing: failed payment or
+  /// spending limit), so they didn't fail: they never ran.
+  final bool notStarted;
+
+  /// Nothing says pass or fail because GitHub didn't run the jobs.
+  bool get notRun => notStarted && state == CiState.none;
 }
+
+/// What GitHub says on a job it refused to start for billing.
+bool isJobNotStartedMessage(String message) => message.contains('job was not started');
 
 /// Everything the Release board knows about one linked repo.
 @immutable
@@ -159,6 +169,17 @@ class RepoBoardSnapshot {
 
   EnvVersion? get staging => latestVersion(deployments, VaultEnv.staging, tagsBySha);
   EnvVersion? get prod => latestVersion(deployments, VaultEnv.prod, tagsBySha);
+
+  /// Every environment the recipe deploys to runs the default branch's
+  /// newest commit, deployed successfully: nothing new to deploy.
+  bool get upToDate {
+    final r = recipe, head = headSha;
+    if (r == null || head == null || r.environments.isEmpty) return false;
+    return r.environments.every((e) {
+      final v = latestVersion(deployments, e, tagsBySha);
+      return v != null && v.sha == head && v.state == DeploymentState.success;
+    });
+  }
 
   /// Prod runs an older commit than staging's last good deploy.
   bool get prodBehind => isBehind(staging: staging, prod: prod);
@@ -226,7 +247,10 @@ bool isBehind({EnvVersion? staging, EnvVersion? prod}) =>
 BoardChecks checksOfCommit({
   List<Map<String, Object?>> checkRuns = const [],
   List<Map<String, Object?>> statuses = const [],
+  Set<Object?> notStarted = const {},
 }) {
+  var refused = false;
+  var oursPassed = false;
   var running = false;
   String? failing;
   var any = false;
@@ -237,6 +261,8 @@ BoardChecks checksOfCommit({
     others = true;
     if (r['status'] != 'completed') {
       running = true;
+    } else if (r['conclusion'] == 'failure' && notStarted.contains(r['id'])) {
+      refused = true;
     } else if (const {'failure', 'timed_out', 'cancelled', 'action_required'}.contains(r['conclusion'])) {
       failing ??= '${r['name'] ?? 'check'}';
     }
@@ -249,6 +275,7 @@ BoardChecks checksOfCommit({
     } else {
       others = true;
     }
+    if (ours && s['state'] == 'success') oursPassed = true;
     switch (s['state']) {
       case 'pending':
         running = true;
@@ -257,12 +284,24 @@ BoardChecks checksOfCommit({
     }
   }
   if (!any) return BoardChecks.none;
+  // Jobs GitHub didn't start prove nothing: the checks WorkPulse ran stand
+  // in for them, else nothing is known.
+  if (refused && failing == null && !running) {
+    return oursPassed
+        ? const BoardChecks(state: CiState.passed, byWorkPulse: true, notStarted: true)
+        : const BoardChecks(state: CiState.none, notStarted: true);
+  }
   final state = failing != null
       ? CiState.failed
       : running
       ? CiState.running
       : CiState.passed;
-  return BoardChecks(state: state, byWorkPulse: byWorkPulse && !others, failing: failing);
+  return BoardChecks(
+    state: state,
+    byWorkPulse: byWorkPulse && !others,
+    failing: failing,
+    notStarted: refused,
+  );
 }
 
 /// `Failed: Test` → `Test`.

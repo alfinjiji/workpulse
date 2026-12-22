@@ -293,6 +293,47 @@ publish:
     });
   });
 
+  test('jobs GitHub refused to start (billing) read as Not run, not Failed', () async {
+    const project = Project(id: 'shop', name: 'Shop', repo: RepoRef('acme', 'shop'));
+    Map<String, Object?> job(int id, String conclusion, {int seconds = 7, int annotations = 1}) => {
+      'id': id,
+      'name': 'job $id',
+      'status': 'completed',
+      'conclusion': conclusion,
+      'started_at': '2026-12-22T14:17:07Z',
+      'completed_at': DateTime.utc(2026, 12, 22, 14, 17, 7 + seconds).toIso8601String(),
+      'output': {'annotations_count': annotations},
+    };
+    const refused =
+        'The job was not started because recent account payments have failed or your spending limit needs to be increased.';
+    final seen = <http.Request>[];
+    final gh = fakeGitHub({
+      '/repos/acme/shop': {'default_branch': 'main'},
+      '/repos/acme/shop/branches/main': {
+        'commit': {'sha': 'c3'},
+      },
+      '/repos/acme/shop/commits/c3/check-runs?per_page=50': {
+        'check_runs': [job(1, 'failure'), job(2, 'failure'), job(3, 'success', seconds: 600)],
+      },
+      '/repos/acme/shop/commits/c3/status': {'statuses': <Object?>[]},
+      '/repos/acme/shop/check-runs/1/annotations': [
+        {'annotation_level': 'failure', 'message': refused},
+      ],
+      '/repos/acme/shop/check-runs/2/annotations': [
+        {'annotation_level': 'failure', 'message': refused},
+      ],
+    }, seen);
+    final source = GitHubReleaseBoardSource(client: gh, cache: MemoryApiCache(), publish: _NoPublish());
+    final checks = (await source.load(project)).valueOrNull!.checks;
+    expect(checks.notRun, isTrue);
+    expect(checks.state, CiState.none);
+    expect(
+      seen.where((r) => r.url.path.endsWith('/annotations')),
+      hasLength(2),
+      reason: 'only failed jobs are read',
+    );
+  });
+
   group('GitHubRepoPreparer', () {
     const project = Project(id: 'shop', name: 'Shop', repo: RepoRef('acme', 'shop'));
 

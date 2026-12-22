@@ -402,4 +402,78 @@ jobs:
       expect(ok.passedChecks, ['Lint']);
     });
   });
+
+  group('jobs GitHub never started (billing)', () {
+    Map<String, Object?> run(int id, String conclusion) => {
+      'id': id,
+      'name': 'job $id',
+      'status': 'completed',
+      'conclusion': conclusion,
+    };
+
+    test("they don't count as failures: Not run, or WorkPulse's passing checks", () {
+      final refused = checksOfCommit(checkRuns: [run(1, 'failure'), run(2, 'success')], notStarted: {1});
+      expect(refused.state, CiState.none);
+      expect(refused.notRun, isTrue);
+      final ours = checksOfCommit(
+        checkRuns: [run(1, 'failure')],
+        statuses: [
+          {'context': kChecksStatusContext, 'state': 'success'},
+        ],
+        notStarted: {1},
+      );
+      expect(ours.state, CiState.passed);
+      expect(ours.byWorkPulse, isTrue);
+      expect(ours.notRun, isFalse);
+      // A real failure still wins.
+      final real = checksOfCommit(checkRuns: [run(1, 'failure'), run(2, 'failure')], notStarted: {1});
+      expect(real.state, CiState.failed);
+      expect(real.failing, 'job 2');
+      expect(real.notStarted, isTrue);
+      expect(checksOfCommit(checkRuns: [run(1, 'failure')]).state, CiState.failed);
+      expect(
+        isJobNotStartedMessage(
+          'The job was not started because recent account payments have failed or your spending limit needs to be increased.',
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  test('upToDate: every recipe environment runs the head commit, deployed successfully', () {
+    final at = DateTime.utc(2026, 12, 22);
+    Deployment dep(String env, String sha, DeploymentState state) => Deployment(
+      id: sha.hashCode,
+      sha: sha,
+      ref: 'main',
+      environment: env,
+      creator: 'me',
+      state: state,
+      source: DeploySource.local,
+      createdAt: at,
+      updatedAt: at,
+    );
+    RepoBoardSnapshot snap(List<VaultEnv> envs, List<Deployment> deps, {String? head = 'aaa'}) =>
+        RepoBoardSnapshot(
+          projectId: 'p',
+          repo: const RepoRef('o', 'r'),
+          fetchedAt: at,
+          headSha: head,
+          deployments: deps,
+          recipe: DeployRecipe(command: './d.sh', environments: envs),
+        );
+    expect(snap([VaultEnv.prod], [dep('production', 'aaa', DeploymentState.success)]).upToDate, isTrue);
+    expect(snap([VaultEnv.prod], [dep('production', 'old', DeploymentState.success)]).upToDate, isFalse);
+    expect(snap([VaultEnv.prod], [dep('production', 'aaa', DeploymentState.failure)]).upToDate, isFalse);
+    expect(
+      snap([VaultEnv.staging, VaultEnv.prod], [dep('production', 'aaa', DeploymentState.success)]).upToDate,
+      isFalse,
+      reason: 'staging not deployed yet',
+    );
+    expect(snap([VaultEnv.prod], const []).upToDate, isFalse);
+    expect(
+      snap([VaultEnv.prod], [dep('production', 'aaa', DeploymentState.success)], head: null).upToDate,
+      isFalse,
+    );
+  });
 }

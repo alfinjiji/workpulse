@@ -13,6 +13,7 @@ import 'deploy_widgets.dart';
 import 'deployments_page.dart';
 import 'deployments_providers.dart';
 import 'prepare_repo_dialog.dart';
+import 'run_details.dart';
 import 'running_deploys.dart';
 
 /// How often the board reads GitHub again while it is shown.
@@ -409,13 +410,43 @@ class _Cells extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = snapshot;
     final id = project.id;
-    final (ciLabel, ciColors) = ciLook(s.checks.state);
+    final (ciLabel, ciColors) = s.checks.notRun
+        ? ('Not run', ciLook(CiState.none).$2)
+        : ciLook(s.checks.state);
+    final link = ref.read(linkOpenerProvider);
     final checks = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        StatusPill(label: ciLabel, fg: ciColors.fg, bg: ciColors.bg, dot: ciColors.dot),
-        if (s.checks.state != CiState.none) ...[
+        StatusPill(
+          key: Key('board.row.$id.checks'),
+          label: ciLabel,
+          fg: ciColors.fg,
+          bg: ciColors.bg,
+          dot: ciColors.dot,
+        ),
+        if (s.checks.notStarted) ...[
+          const SizedBox(height: 3),
+          Tooltip(
+            message:
+                "GitHub didn't start some jobs: a payment failed or the Actions spending limit is reached. "
+                'Click to open GitHub billing.',
+            child: InkWell(
+              key: Key('board.row.$id.billing'),
+              onTap: () => link.open(kGitHubBillingUrl),
+              child: Text(
+                s.checks.state == CiState.passed ? 'by WorkPulse · billing' : 'Billing: jobs refused',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textFaint,
+                  decoration: TextDecoration.underline,
+                ),
+              ),
+            ),
+          ),
+        ] else if (s.checks.state != CiState.none) ...[
           const SizedBox(height: 3),
           Text(
             [?s.checks.failing, s.checks.byWorkPulse ? 'by WorkPulse' : 'on GitHub'].join(' · '),
@@ -435,7 +466,7 @@ class _Cells extends ConsumerWidget {
         if (!p.target.kind.isStore && p.target.kind != PublishKind.githubRelease) p,
     ];
     final releaseStatus = s.publish.where((p) => p.target.kind == PublishKind.githubRelease).firstOrNull;
-    final link = ref.read(linkOpenerProvider);
+    final envs = s.recipe?.environments ?? const <VaultEnv>[];
     final running = ref.watch(activeDeploysProvider(id));
     final staging = running.where((d) => d.environment == VaultEnv.staging).firstOrNull;
     final prod = running.where((d) => d.environment == VaultEnv.prod).firstOrNull;
@@ -489,6 +520,7 @@ class _Cells extends ConsumerWidget {
               version: s.staging,
               active: staging,
               tags: s.tagsBySha,
+              notUsed: !envs.contains(VaultEnv.staging) && s.staging == null,
             ),
           ),
           cell(
@@ -499,6 +531,7 @@ class _Cells extends ConsumerWidget {
               behind: s.prodBehind,
               active: prod,
               tags: s.tagsBySha,
+              notUsed: !envs.contains(VaultEnv.prod) && s.prod == null,
             ),
           ),
           cell(
@@ -519,13 +552,15 @@ class _Cells extends ConsumerWidget {
           cell(6, _PublishList(key: Key('board.row.$id.store'), statuses: store)),
           cell(
             7,
-            running.isEmpty
-                ? OutlinedButton(
+            running.isNotEmpty
+                ? _Deploying(id: id, name: project.name, deploy: running.first)
+                : s.upToDate
+                ? _UpToDate(id: id, onRedeploy: () => deployFromBoard(context, ref, project))
+                : OutlinedButton(
                     key: Key('board.row.$id.deploy'),
                     onPressed: () => deployFromBoard(context, ref, project),
                     child: const Text('Deploy'),
-                  )
-                : _Deploying(id: id, name: project.name, deploy: running.first),
+                  ),
           ),
         ],
       ),
@@ -555,6 +590,58 @@ Future<void> deployFromBoard(BuildContext context, WidgetRef ref, Project projec
   if (pipeline == null || !context.mounted) return;
   await openDeploy(context, ref, pipeline);
   if (context.mounted) ref.invalidate(boardRowProvider(project.id));
+}
+
+/// Every environment runs the default branch's newest commit: nothing to
+/// deploy, though the same commit can go out again (after an .env change).
+class _UpToDate extends StatelessWidget {
+  const _UpToDate({required this.id, required this.onRedeploy});
+
+  final String id;
+  final VoidCallback onRedeploy;
+
+  @override
+  Widget build(BuildContext context) {
+    final (_, green) = ciLook(CiState.passed);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Tooltip(
+          message: 'The newest commit on the default branch is deployed everywhere this repo deploys to',
+          child: Row(
+            key: Key('board.row.$id.upToDate'),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.check_circle, size: 15, color: green.dot),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  'Up to date',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: green.fg),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 2),
+        TextButton(
+          key: Key('board.row.$id.redeploy'),
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            minimumSize: const Size(0, 22),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            foregroundColor: AppColors.textMuted,
+            textStyle: const TextStyle(fontSize: 11.5),
+          ),
+          onPressed: onRedeploy,
+          child: const Text('Redeploy'),
+        ),
+      ],
+    );
+  }
 }
 
 /// A row's action while a deploy runs: View deploy, how long it has run,
@@ -624,15 +711,31 @@ class _Deploying extends ConsumerWidget {
 /// What an environment runs: version, state and where it ran. While a
 /// deploy to it runs: the commit going out and for how long; a click opens it.
 class _EnvCell extends ConsumerWidget {
-  const _EnvCell({super.key, required this.version, this.behind = false, this.active, this.tags = const {}});
+  const _EnvCell({
+    super.key,
+    required this.version,
+    this.behind = false,
+    this.active,
+    this.tags = const {},
+    this.notUsed = false,
+  });
 
   final EnvVersion? version;
   final bool behind;
   final ActiveDeploy? active;
   final Map<String, String> tags;
 
+  /// The recipe doesn't deploy here (and nothing ever did).
+  final bool notUsed;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (notUsed && active == null) {
+      return const Tooltip(
+        message: "This repo's .workpulse/deploy.yml doesn't deploy to this environment",
+        child: Text('not used', style: TextStyle(fontSize: 12, color: AppColors.textFaint)),
+      );
+    }
     if (active case final a?) {
       final sha = a.sha ?? version?.sha ?? '';
       final (_, colors) = deploymentLook(DeploymentState.inProgress);
