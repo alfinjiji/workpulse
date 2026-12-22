@@ -217,7 +217,7 @@ class EncryptedVaultRepo implements VaultRepo {
   @override
   Future<AppResult<VaultEntry>> update(String entryId, NewSecret secret) => _guard(() async {
     final key = _requireKey();
-    final (project, old) = _find(entryId);
+    final (project, old) = await _find(entryId);
     final row = await _sealNew(key, project, old.id, secret);
     await _store.update(project, row);
     _rows[entryId] = (project, row);
@@ -227,14 +227,14 @@ class EncryptedVaultRepo implements VaultRepo {
   @override
   Future<AppResult<String>> reveal(String entryId) => _guard(() async {
     final key = _requireKey();
-    final (project, row) = _find(entryId);
+    final (project, row) = await _find(entryId);
     return _openRow(key, project, row);
   });
 
   @override
   Future<AppResult<void>> delete(String entryId) => _guard(() async {
     _requireKey();
-    final (project, row) = _find(entryId);
+    final (project, row) = await _find(entryId);
     await _store.delete(project, row.id);
     _rows.remove(entryId);
   });
@@ -290,8 +290,22 @@ class EncryptedVaultRepo implements VaultRepo {
 
   VaultKey _requireKey() => _key ?? (throw const VaultFailure('The vault is locked'));
 
-  (String, VaultRow) _find(String entryId) =>
-      _rows[entryId] ?? (throw const NotFoundFailure('That entry is gone; reload the vault'));
+  /// The entry [entryId] (`project/row`). The cache holds what [list] read;
+  /// an entry no list has read since unlock (a deploy reading its secrets
+  /// straight after unlocking) is read from its project's rows.
+  Future<(String, VaultRow)> _find(String entryId) async {
+    if (_rows[entryId] case final hit?) return hit;
+    final slash = entryId.lastIndexOf('/');
+    if (slash > 0) {
+      final project = entryId.substring(0, slash);
+      final rowId = entryId.substring(slash + 1);
+      for (final r in await _store.rows(project)) {
+        _rows['$project/${r.id}'] = (project, r);
+      }
+      if (_rows[entryId] case final hit? when hit.$2.id == rowId) return hit;
+    }
+    throw const NotFoundFailure('That entry is gone: it was deleted, or belongs to another vault');
+  }
 
   String _newId() => List.generate(12, (_) => _random.nextInt(36).toRadixString(36)).join();
 
