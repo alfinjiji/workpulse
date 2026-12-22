@@ -38,6 +38,10 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
   /// environment; cleared when either changes). Only ever sent to the vault.
   final _values = <String, TextEditingController>{};
   bool _saving = false;
+
+  /// Projects whose recipe was re-read since this section opened: a recipe
+  /// read earlier may predate a merge.
+  final _fresh = <String>{};
   String? _valuesNote;
   String? _valuesError;
 
@@ -336,8 +340,19 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
     final project = projects.where((p) => p.id == _picked).firstOrNull ?? projects.first;
     final id = project.id;
 
+    if (_fresh.add(id)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.invalidate(deployRecipeProvider(id));
+      });
+    }
     final recipeResult = ref.watch(deployRecipeProvider(id));
     final recipe = recipeResult.value?.valueOrNull;
+    // A recipe with one environment (prod) has no picker: that one it is.
+    final envs = [
+      for (final e in recipe?.environments ?? const <VaultEnv>[])
+        if (e == VaultEnv.staging || e == VaultEnv.prod) e,
+    ];
+    if (envs.length == 1 && _env != envs.single) _env = envs.single;
     final recipeError = switch (recipeResult) {
       AsyncData(value: Err(:final error)) => error.message,
       AsyncError(:final error) => '$error',
@@ -360,9 +375,16 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
 
     final fromRecipe = recipe?.env ?? const <String>[];
     final added = _added[(id, _env)] ?? const <String>{};
+    // Bindings the recipe no longer lists are shown apart, to remove.
+    final stale = recipe == null
+        ? const <String>[]
+        : ([
+            for (final n in bindings.keys)
+              if (!fromRecipe.contains(n) && !added.contains(n)) n,
+          ]..sort());
     final names = <String>{
       ...fromRecipe,
-      ...([...bindings.keys, ...added]..sort()),
+      ...([...bindings.keys.where((n) => !stale.contains(n)), ...added]..sort()),
     };
 
     // Variables the recipe needs with nothing bound for this environment.
@@ -392,16 +414,27 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
                 }),
               ),
               const SizedBox(width: 10),
-              Segmented<VaultEnv>(
-                semanticLabel: 'Deploy secrets environment',
-                options: const {VaultEnv.staging: 'staging', VaultEnv.prod: 'prod'},
-                value: _env,
-                onChanged: (v) => setState(() {
-                  _env = v;
-                  _nameError = null;
-                  _clearValues();
-                }),
-              ),
+              if (envs.length == 1)
+                Tooltip(
+                  message: 'The recipe deploys only to ${_env.name}',
+                  child: StatusPill(
+                    key: const Key('deploySecrets.env.fixed'),
+                    label: _env.name,
+                    fg: _env == VaultEnv.prod ? AppColors.prodText : AppColors.textStrong,
+                    bg: _env == VaultEnv.prod ? AppColors.prodBg : AppColors.navActive,
+                  ),
+                )
+              else
+                Segmented<VaultEnv>(
+                  semanticLabel: 'Deploy secrets environment',
+                  options: const {VaultEnv.staging: 'staging', VaultEnv.prod: 'prod'},
+                  value: _env,
+                  onChanged: (v) => setState(() {
+                    _env = v;
+                    _nameError = null;
+                    _clearValues();
+                  }),
+                ),
             ],
           ),
         ),
@@ -443,11 +476,7 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
         for (final name in names)
           _VariableRow(
             name: name,
-            source: fromRecipe.contains(name)
-                ? 'From deploy.yml'
-                : recipe != null
-                ? 'Not in deploy.yml'
-                : 'Added here',
+            source: fromRecipe.contains(name) ? 'From deploy.yml' : 'Added here',
             binding: bindings[name],
             servers: servers,
             entries: entries,
@@ -455,6 +484,34 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
             onUnbind: bindings.containsKey(name) ? () => _unbind(id, name) : null,
           ),
         if (missing.isNotEmpty) ..._missingBlock(id, missing, unlocked),
+        if (stale.isNotEmpty) ...[
+          SettingsRow(
+            key: const Key('deploySecrets.stale'),
+            title: 'No longer in deploy.yml',
+            subtitle:
+                '${stale.length} binding${stale.length == 1 ? '' : 's'} for ${_env.name} the deploy '
+                "doesn't use any more. Removing one keeps its vault entry.",
+            trailing: OutlinedButton(
+              key: const Key('deploySecrets.removeStale'),
+              onPressed: () async {
+                for (final n in stale) {
+                  await _unbind(id, n);
+                }
+              },
+              child: const Text('Remove all'),
+            ),
+          ),
+          for (final name in stale)
+            _VariableRow(
+              name: name,
+              source: 'Not in deploy.yml',
+              binding: bindings[name],
+              servers: servers,
+              entries: entries,
+              onPick: (entryId) => _bind(id, name, entryId),
+              onUnbind: () => _unbind(id, name),
+            ),
+        ],
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
           child: Row(

@@ -495,9 +495,13 @@ void main() {
         ],
       );
       await openDialog(tester);
-      expect(env('prod'), findsOneWidget);
-      expect(env('staging'), findsNothing);
-      expect(find.byKey(const Key('deploy.dialog.recipeHint')), findsOneWidget);
+      // One environment: a fixed label, no toggle.
+      expect(find.byKey(const Key('deploy.dialog.env')), findsNothing);
+      expect(
+        find.descendant(of: find.byKey(const Key('deploy.dialog.env.fixed')), matching: find.text('prod')),
+        findsOneWidget,
+      );
+      expect(find.text('The only environment in .workpulse/deploy.yml'), findsOneWidget);
       expect(find.text('Deploy to prod'), findsOneWidget);
       expect(find.byKey(const Key('deploy.dialog.confirm')), findsOneWidget);
       await tester.tap(find.byKey(const Key('dialog.close')));
@@ -771,6 +775,46 @@ void main() {
       expect(location(c), AppRoute.settings.path);
       expect(find.byKey(const Key('deploySecrets.var.SSH_DEPLOY_KEY')), findsOneWidget);
       expect(c.read(deploySecretsFocusProvider), isNull, reason: 'taken by the section');
+    });
+
+    testWidgets('Connect a server binds the SSH variables from the dialog; the check runs again', (
+      tester,
+    ) async {
+      await openDeployments(tester, hosts: FakeRunnerHostRepo(hosts: const []));
+      await openDialog(tester);
+      await pickEnv(tester, 'prod');
+      expect(find.byKey(const Key('deploy.dialog.laptop.missing.SSH_DEPLOY_KEY')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('deploy.dialog.laptop.connect')));
+      await tester.tap(find.byKey(const Key('deploy.dialog.laptop.connect')));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('bindServer.dialog')), findsOneWidget);
+      expect(find.byKey(const Key('bindServer.addServer')), findsOneWidget);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero)); // the seeded servers
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('bindServer.problem')), findsNothing);
+      await tester.tap(find.byKey(const Key('bindServer.save')));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('bindServer.dialog')), findsNothing);
+      expect(find.byKey(const Key('deploy.dialog')), findsOneWidget, reason: 'stays open');
+      expect(find.byKey(const Key('deploy.dialog.laptop.missing')), findsNothing);
+    });
+
+    testWidgets('the recipe is read again each time the dialog opens', (tester) async {
+      final recipes = {'nestofar': 'version: 1\ncommand: make deploy\nenvironments: [staging, prod]\n'};
+      await openDeployments(
+        tester,
+        overrides: [deployRecipeSourceProvider.overrideWithValue(FakeDeployRecipeSource(recipes))],
+      );
+      await openDialog(tester);
+      expect(find.byKey(const Key('deploy.dialog.env')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('dialog.close')));
+      await tester.pumpAndSettle();
+
+      recipes['nestofar'] = 'version: 1\ncommand: make deploy\nenvironments: [prod]\n'; // merged meanwhile
+      await openDialog(tester);
+      expect(find.byKey(const Key('deploy.dialog.env')), findsNothing);
+      expect(find.byKey(const Key('deploy.dialog.env.fixed')), findsOneWidget);
     });
 
     testWidgets('a clone checked out before the recipe existed can still deploy from this machine', (

@@ -10,6 +10,7 @@ import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import '../../../core/widgets/status_dot.dart';
+import '../../settings/presentation/bind_server_dialog.dart';
 import '../../settings/presentation/settings_page.dart';
 import '../../terminal/presentation/terminal_controller.dart';
 import '../../vault/presentation/vault_controller.dart';
@@ -54,16 +55,21 @@ Future<DeployTarget?> showDeployDialog(
   String? initialRef,
   VaultEnv? initialEnv,
   DeployTarget? initialTarget,
-}) => showDialog<DeployTarget>(
-  context: context,
-  builder: (_) => DeployDialog(
-    project: project,
-    projectName: projectName,
-    initialRef: initialRef,
-    initialEnv: initialEnv,
-    initialTarget: initialTarget,
-  ),
-);
+}) {
+  // Read the recipe again: one read before a merge would offer old
+  // environments and variables.
+  ProviderScope.containerOf(context, listen: false).invalidate(deployRecipeProvider(project.projectId));
+  return showDialog<DeployTarget>(
+    context: context,
+    builder: (_) => DeployDialog(
+      project: project,
+      projectName: projectName,
+      initialRef: initialRef,
+      initialEnv: initialEnv,
+      initialTarget: initialTarget,
+    ),
+  );
+}
 
 /// Whether a runner host that may take [project]'s deploys is online (not
 /// gated): any `wp-deploy` host for the pool, a pinned host when pinned.
@@ -377,6 +383,31 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
     router?.go(AppRoute.settings.path);
   }
 
+  /// Binds the server-connection variables in [names] to a server profile
+  /// (picked, or added on the spot); the check runs again once bound.
+  Future<void> _connectServer(List<String> names) async {
+    final env = _env;
+    final choice = await showBindServerDialog(context, projectId: _id, environment: env, names: names);
+    if (choice == null || !mounted) return;
+    final store = ref.read(deploySecretBindingStoreProvider);
+    for (final MapEntry(key: name, value: field) in choice.fields.entries) {
+      final r = await store.bind(
+        DeploySecretBinding.server(
+          projectId: _id,
+          environment: env,
+          envVar: name,
+          serverId: choice.serverId,
+          field: field,
+        ),
+      );
+      if (!mounted) return;
+      if (r case Err(:final error)) {
+        setState(() => _error = error.message);
+        return;
+      }
+    }
+  }
+
   void _openVault() {
     final router = GoRouter.maybeOf(context);
     Navigator.of(context).pop();
@@ -430,23 +461,34 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const FieldLabel('Environment'),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Segmented<VaultEnv>(
-                key: const Key('deploy.dialog.env'),
-                semanticLabel: 'Environment',
-                options: {for (final e in _envs) e: e.name},
-                value: _env,
-                selectedBg: prod ? AppColors.prodBg : AppColors.navActive,
-                selectedFg: prod ? AppColors.prodText : AppColors.textStrong,
-                onChanged: _busy
-                    ? (_) {}
-                    : (e) => setState(() {
-                        _picked = e;
-                        _error = null;
-                      }),
+            if (_envs.length == 1)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: StatusPill(
+                  key: const Key('deploy.dialog.env.fixed'),
+                  label: _env.name,
+                  fg: prod ? AppColors.prodText : AppColors.textStrong,
+                  bg: prod ? AppColors.prodBg : AppColors.navActive,
+                ),
+              )
+            else
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Segmented<VaultEnv>(
+                  key: const Key('deploy.dialog.env'),
+                  semanticLabel: 'Environment',
+                  options: {for (final e in _envs) e: e.name},
+                  value: _env,
+                  selectedBg: prod ? AppColors.prodBg : AppColors.navActive,
+                  selectedFg: prod ? AppColors.prodText : AppColors.textStrong,
+                  onChanged: _busy
+                      ? (_) {}
+                      : (e) => setState(() {
+                          _picked = e;
+                          _error = null;
+                        }),
+                ),
               ),
-            ),
             if (_recipeError case final e?)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -457,12 +499,14 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
                 ),
               )
             else if (widget.environments == null && _recipe != null)
-              const Padding(
-                padding: EdgeInsets.only(top: 6),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
                 child: Text(
-                  'Environments from .workpulse/deploy.yml',
-                  key: Key('deploy.dialog.recipeHint'),
-                  style: TextStyle(fontSize: 12, color: AppColors.textFaint),
+                  _envs.length == 1
+                      ? 'The only environment in .workpulse/deploy.yml'
+                      : 'Environments from .workpulse/deploy.yml',
+                  key: const Key('deploy.dialog.recipeHint'),
+                  style: const TextStyle(fontSize: 12, color: AppColors.textFaint),
                 ),
               ),
             const SizedBox(height: 18),
@@ -530,6 +574,7 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
                 checksPassed: _checksPassed,
                 checking: _planning || _looking,
                 onBind: _busy ? null : _openBindings,
+                onConnect: _busy ? null : _connectServer,
                 onUnlock: _busy ? null : _openVault,
               ),
             if (_needsTypedProd) ...[
@@ -824,6 +869,7 @@ class _LaptopCheck extends StatelessWidget {
     required this.checking,
     this.checksPassed = false,
     this.onBind,
+    this.onConnect,
     this.onUnlock,
   });
 
@@ -833,6 +879,9 @@ class _LaptopCheck extends StatelessWidget {
   final bool checksPassed;
   final bool checking;
   final VoidCallback? onBind;
+
+  /// Binds the given server-connection variables to a server profile.
+  final void Function(List<String> names)? onConnect;
   final VoidCallback? onUnlock;
 
   @override
@@ -882,24 +931,48 @@ class _LaptopCheck extends StatelessWidget {
             key: const Key('deploy.dialog.laptop.missing'),
             style: danger,
           ),
-          for (final n in missing)
-            Padding(
-              padding: const EdgeInsets.only(left: 10, top: 2),
-              child: Text(
-                n,
-                key: Key('deploy.dialog.laptop.missing.$n'),
-                style: AppText.mono.copyWith(fontSize: 12, color: AppColors.dangerText),
+          Padding(
+            padding: const EdgeInsets.only(left: 10, top: 2),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 2,
+              children: [
+                for (final n in missing)
+                  Text(
+                    n,
+                    key: Key('deploy.dialog.laptop.missing.$n'),
+                    style: AppText.mono.copyWith(fontSize: 12, color: AppColors.dangerText),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if ([
+                    for (final n in missing)
+                      if (ServerSecretField.guess(n) != null) n,
+                  ]
+                  case final server when server.isNotEmpty)
+                FilledButton.icon(
+                  key: const Key('deploy.dialog.laptop.connect'),
+                  onPressed: onConnect == null ? null : () => onConnect!(server),
+                  icon: const Icon(Icons.dns_outlined, size: 16),
+                  label: Text(
+                    server.length == missing.length
+                        ? 'Connect a server'
+                        : 'Connect a server (${server.length})',
+                  ),
+                ),
+              OutlinedButton.icon(
+                key: const Key('deploy.dialog.laptop.bind'),
+                onPressed: onBind,
+                icon: const Icon(Icons.link, size: 16),
+                label: const Text('Set values'),
               ),
-            ),
-          const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(
-              key: const Key('deploy.dialog.laptop.bind'),
-              onPressed: onBind,
-              icon: const Icon(Icons.link, size: 16),
-              label: const Text('Set values'),
-            ),
+            ],
           ),
         ] else if (p.needsVault && p.vaultLocked) ...[
           const SizedBox(height: 6),
