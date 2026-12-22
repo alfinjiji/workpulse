@@ -102,7 +102,40 @@ class GitHubReleaseBoardSource implements ReleaseBoardSource {
         (j[key]! as List).whereType<Map<String, Object?>>().toList(),
       _ => const [],
     };
-    return (sha, checksOfCommit(checkRuns: list(runs, 'check_runs'), statuses: list(status, 'statuses')));
+    final checkRuns = list(runs, 'check_runs');
+    return (
+      sha,
+      checksOfCommit(
+        checkRuns: checkRuns,
+        statuses: list(status, 'statuses'),
+        notStarted: await _notStarted(r, checkRuns),
+      ),
+    );
+  }
+
+  /// The failed jobs GitHub never started (Actions billing): they fail
+  /// within seconds with one annotation saying so. At most a few are read.
+  Future<Set<Object?>> _notStarted(String r, List<Map<String, Object?>> checkRuns) async {
+    final out = <Object?>{};
+    var asked = 0;
+    for (final c in checkRuns) {
+      if (c['conclusion'] != 'failure' || c['id'] is! int) continue;
+      final output = c['output'];
+      if (output is! Map<String, Object?> ||
+          output['annotations_count'] is! int ||
+          output['annotations_count'] == 0) {
+        continue;
+      }
+      final start = DateTime.tryParse('${c['started_at']}'), end = DateTime.tryParse('${c['completed_at']}');
+      if (start == null || end == null || end.difference(start) > const Duration(minutes: 1)) continue;
+      if (asked++ >= 6) break;
+      final res = await _get('/repos/$r/check-runs/${c['id']}/annotations');
+      if (res case Ok(value: final List<Object?> l)
+          when l.any((a) => a is Map<String, Object?> && isJobNotStartedMessage('${a['message']}'))) {
+        out.add(c['id']);
+      }
+    }
+    return out;
   }
 
   /// Recent deployments; the newest per environment get their latest status.

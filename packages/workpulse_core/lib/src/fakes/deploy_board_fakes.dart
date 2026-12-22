@@ -11,8 +11,15 @@ import 'seed.dart';
 /// Sample Release board data: [Seed.deployments], [Seed.deployRecipes] and
 /// a release per repo, with publish statuses for each recipe target.
 class FakeReleaseBoardSource implements ReleaseBoardSource {
-  FakeReleaseBoardSource({this.latency = Duration.zero, Map<String, String>? recipes, this.minutes})
-    : recipes = recipes ?? Seed.deployRecipes;
+  FakeReleaseBoardSource({
+    this.latency = Duration.zero,
+    Map<String, String>? recipes,
+    this.minutes,
+    this.checks = const {},
+  }) : recipes = recipes ?? Seed.deployRecipes;
+
+  /// Checks per project id, over [Seed.boardChecks].
+  final Map<String, BoardChecks> checks;
 
   final Duration latency;
   final Map<String, String> recipes;
@@ -45,7 +52,7 @@ class FakeReleaseBoardSource implements ReleaseBoardSource {
         repo: repo,
         fetchedAt: Seed.now,
         headSha: Seed.boardHeads[project.id],
-        checks: Seed.boardChecks[project.id] ?? BoardChecks.none,
+        checks: checks[project.id] ?? Seed.boardChecks[project.id] ?? BoardChecks.none,
         deployments: Seed.deployments(project.id),
         release: release,
         tagsBySha: Seed.tagsBySha,
