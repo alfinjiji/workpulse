@@ -102,6 +102,24 @@ class GitLocalDeployer implements LocalDeployer {
     final short = sha.substring(0, min(7, sha.length));
     final text = await _git(['show', '$sha:$kDeployRecipePath'], dir);
     if (!text.ok) return Err(NotFoundFailure('No $kDeployRecipePath at $name ($short)'));
+    final DeployRecipe recipe;
+    try {
+      recipe = parseDeployRecipe(text.out, file: '$kDeployRecipePath at $name');
+    } on FormatException catch (e) {
+      return Err(UnknownFailure(e.message));
+    }
+    // A command that runs a repo script that isn't there would only fail
+    // after the checks; say so now.
+    if (recipeCommandFile(recipe.command) case final file?) {
+      if (!(await _git(['cat-file', '-e', '$sha:$file'], dir)).ok) {
+        return Err(
+          NotFoundFailure(
+            'The recipe runs ./$file, which is not in the repo at $name ($short): '
+            'add it, or change "command" in $kDeployRecipePath',
+          ),
+        );
+      }
+    }
     try {
       return Ok(
         LocalDeployPlan.of(
@@ -111,7 +129,7 @@ class GitLocalDeployer implements LocalDeployer {
           environment: environment,
           ref: name,
           sha: sha,
-          recipe: parseDeployRecipe(text.out, file: '$kDeployRecipePath at $name'),
+          recipe: recipe,
           bindings: await _bindings.watch(project.projectId).first,
           vaultUnlocked: _vault.isUnlocked,
         ),

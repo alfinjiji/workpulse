@@ -26,6 +26,7 @@ import '../features/deployments/data/db_deploy_secret_binding_store.dart';
 import '../features/deployments/data/db_pipeline_project_store.dart';
 import '../features/deployments/data/db_pipeline_queue_store.dart';
 import '../features/deployments/data/file_deploy_recipe_source.dart';
+import '../features/deployments/data/github_deploy_recipe_source.dart';
 import '../features/deployments/data/github_actions_provider.dart';
 import '../features/deployments/data/github_release_board_source.dart';
 import '../features/deployments/data/github_repo_preparer.dart';
@@ -597,9 +598,12 @@ final deploySecretBindingsProvider = StreamProvider.family<List<DeploySecretBind
   (ref, projectId) => ref.watch(deploySecretBindingStoreProvider).watch(projectId),
 );
 
-/// Reads `.workpulse/deploy.yml` from a project's local clone.
+/// Reads a project's `.workpulse/deploy.yml`: from its default branch on
+/// GitHub, else from its local clone.
 final deployRecipeSourceProvider = Provider<DeployRecipeSource>(
-  (ref) => ref.watch(githubDemoProvider) ? FakeDeployRecipeSource() : FileDeployRecipeSource(),
+  (ref) => ref.watch(githubDemoProvider)
+      ? FakeDeployRecipeSource()
+      : GitHubDeployRecipeSource(client: ref.watch(githubClientProvider), fallback: FileDeployRecipeSource()),
 );
 
 /// Deploys from this machine (Deploy dialog → This machine), recorded as

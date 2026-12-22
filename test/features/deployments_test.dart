@@ -790,6 +790,23 @@ void main() {
       expect(find.byKey(const Key('deploy.dialog.laptop.missing')), findsOneWidget);
     });
 
+    testWidgets('a recipe read from GitHub still needs a local clone for This machine', (tester) async {
+      await openDeployments(
+        tester,
+        hosts: FakeRunnerHostRepo(hosts: const []),
+        overrides: [deployHasCloneProvider.overrideWith((ref, id) async => false)],
+      );
+      await openDialog(tester);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('deploy.dialog.runOn.laptop')),
+          matching: find.text(kNoLocalClone),
+        ),
+        findsOneWidget,
+        reason: 'This machine is disabled with the reason',
+      );
+    });
+
     testWidgets('a locked vault blocks it; unlocked, Deploy runs it in a Terminal tab', (tester) async {
       final bindings = FakeDeploySecretBindingStore([
         for (final n in ['DATABASE_URL', 'STRIPE_SECRET_KEY', 'SSH_DEPLOY_KEY'])

@@ -41,6 +41,7 @@ export 'src/notify/notification_rules.dart';
 export 'src/pipelines/capacity.dart';
 export 'src/pipelines/deploy_dispatch.dart';
 export 'src/pipelines/deploy_recipe.dart';
+export 'src/pipelines/deploy_values.dart';
 export 'src/pipelines/overflow.dart';
 export 'src/pipelines/pipeline_settings.dart';
 export 'src/pipelines/host_deploy.dart';

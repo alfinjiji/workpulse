@@ -33,6 +33,13 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
   final _name = TextEditingController();
   String? _nameError;
 
+  /// Typed values for unbound variables, by name (for the shown project and
+  /// environment; cleared when either changes). Only ever sent to the vault.
+  final _values = <String, TextEditingController>{};
+  bool _saving = false;
+  String? _valuesNote;
+  String? _valuesError;
+
   @override
   void initState() {
     super.initState();
@@ -52,7 +59,102 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
   @override
   void dispose() {
     _name.dispose();
+    for (final c in _values.values) {
+      c.dispose();
+    }
     super.dispose();
+  }
+
+  TextEditingController _valueOf(String name) => _values.putIfAbsent(name, TextEditingController.new);
+
+  /// Forgets typed values (another project or environment was picked).
+  void _clearValues() {
+    for (final c in _values.values) {
+      c.dispose();
+    }
+    _values.clear();
+    _valuesNote = null;
+    _valuesError = null;
+  }
+
+  /// Fills the fields of [missing] from a pasted `.env`.
+  Future<void> _pasteEnv(List<String> missing) async {
+    final text = await showDialog<String>(context: context, builder: (_) => const _PasteEnvDialog());
+    if (text == null || !mounted) return;
+    final parsed = parseDotEnv(text);
+    var filled = 0;
+    for (final name in missing) {
+      final v = parsed[name];
+      if (v == null || v.isEmpty) continue;
+      _valueOf(name).text = v;
+      filled++;
+    }
+    final ignored = parsed.keys.where((k) => !missing.contains(k)).length;
+    setState(() {
+      _valuesError = null;
+      _valuesNote =
+          'Filled $filled of ${missing.length} from the pasted .env'
+          '${ignored == 0 ? '' : '; ignored $ignored name${ignored == 1 ? '' : 's'} the deploy doesn\'t need or already has'}';
+    });
+  }
+
+  /// Saves each typed value as a vault entry (label = the variable name) and
+  /// binds it.
+  Future<void> _saveValues(String projectId, List<String> missing) async {
+    final todo = [
+      for (final n in missing)
+        if (_values[n]?.text.isNotEmpty ?? false) n,
+    ];
+    if (todo.isEmpty) return;
+    setState(() {
+      _saving = true;
+      _valuesError = null;
+      _valuesNote = null;
+    });
+    final vault = ref.read(vaultRepoProvider);
+    final store = ref.read(deploySecretBindingStoreProvider);
+    var saved = 0;
+    String? error;
+    for (final name in todo) {
+      final value = _values[name]!.text;
+      final kind = guessSecretKind(name);
+      final added = await vault.add(
+        projectId,
+        NewSecret(
+          env: _env,
+          label: name,
+          kind: kind,
+          secret: value,
+          hint: kind == SecretKind.url ? value.trim() : null,
+          notes: 'Deploy variable, added from Settings → Pipelines',
+        ),
+      );
+      if (added case Err(error: final e)) {
+        error = "Couldn't save $name to the vault: ${e.message}";
+        break;
+      }
+      final bound = await store.bind(
+        DeploySecretBinding(
+          projectId: projectId,
+          environment: _env,
+          envVar: name,
+          vaultEntryId: added.valueOrNull!.id,
+        ),
+      );
+      if (bound case Err(error: final e)) {
+        error = "Saved $name to the vault but couldn't bind it: ${e.message}";
+        break;
+      }
+      _values.remove(name)?.dispose();
+      saved++;
+    }
+    if (!mounted) return;
+    ref.invalidate(vaultEntriesProvider(projectId));
+    setState(() {
+      _saving = false;
+      _valuesError = error;
+      _valuesNote = saved == 0 ? null : 'Saved $saved value${saved == 1 ? '' : 's'} to the vault and bound';
+    });
   }
 
   void _addName(String projectId, Set<String> listed) {
@@ -106,6 +208,98 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
 
   Future<void> _unbind(String projectId, String name) async {
     await ref.read(deploySecretBindingStoreProvider).unbind(projectId, _env, name);
+  }
+
+  List<Widget> _missingBlock(String id, List<String> missing, bool unlocked) {
+    final serverLike = missing.where((n) => ServerSecretField.guess(n) != null).toList();
+    final typed = missing.where((n) => _values[n]?.text.isNotEmpty ?? false).length;
+    return [
+      SettingsRow(
+        key: const Key('deploySecrets.missing'),
+        title: 'Set missing values',
+        subtitle:
+            '${missing.length} variable${missing.length == 1 ? '' : 's'} with nothing bound for ${_env.name}. '
+            'Type or paste a value: it is saved in the vault (label = the variable name) and bound.',
+        trailing: OutlinedButton(
+          key: const Key('deploySecrets.pasteEnv'),
+          onPressed: unlocked ? () => _pasteEnv(missing) : null,
+          child: const Text('Paste .env'),
+        ),
+      ),
+      if (serverLike.isNotEmpty)
+        _Note(
+          key: const Key('deploySecrets.serverHint'),
+          text:
+              '${serverLike.join(', ')} look like a server connection: Bind a server profile (above) fills '
+              'them from Servers instead of typing them.',
+        ),
+      if (!unlocked) const _Note(text: 'Unlock the vault (Vault screen) to save values'),
+      for (final name in missing) _valueRow(name, unlocked),
+      if (_valuesNote case final note?) _Note(key: const Key('deploySecrets.valuesNote'), text: note),
+      if (_valuesError case final e?)
+        _Note(key: const Key('deploySecrets.valuesError'), text: e, error: true),
+      Padding(
+        padding: const EdgeInsets.only(top: 4, bottom: 12),
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton(
+            key: const Key('deploySecrets.saveValues'),
+            onPressed: unlocked && typed > 0 && !_saving ? () => _saveValues(id, missing) : null,
+            child: Text(
+              _saving
+                  ? 'Saving…'
+                  : typed == 0
+                  ? 'Save to vault and bind'
+                  : 'Save $typed to vault and bind',
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  Widget _valueRow(String name, bool unlocked) {
+    final key = guessSecretKind(name) == SecretKind.sshKey;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 220,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                name,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.mono.copyWith(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: TextField(
+              key: Key('deploySecrets.value.$name'),
+              controller: _valueOf(name),
+              enabled: unlocked && !_saving,
+              // A private key keeps its line breaks, so it can't be a
+              // one-line (obscured) field.
+              obscureText: !key,
+              minLines: key ? 3 : 1,
+              maxLines: key ? 6 : 1,
+              autocorrect: false,
+              enableSuggestions: false,
+              style: AppText.mono.copyWith(fontSize: 13),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: key ? 'Paste the private key (PEM)' : 'Value',
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -162,6 +356,12 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
       ...([...bindings.keys, ...added]..sort()),
     };
 
+    // Variables the recipe needs with nothing bound for this environment.
+    final missing = [
+      for (final n in names)
+        if (!bindings.containsKey(n) && (recipe == null || fromRecipe.contains(n))) n,
+    ];
+
     return SettingsSection(
       title: title,
       subtitle: subtitle,
@@ -179,6 +379,7 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
                 onChanged: (v) => setState(() {
                   _picked = v;
                   _nameError = null;
+                  _clearValues();
                 }),
               ),
               const SizedBox(width: 10),
@@ -189,6 +390,7 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
                 onChanged: (v) => setState(() {
                   _env = v;
                   _nameError = null;
+                  _clearValues();
                 }),
               ),
             ],
@@ -199,12 +401,14 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
           title: 'Recipe',
           subtitle: switch (recipe) {
             _ when recipeError != null => "Couldn't read the recipe",
-            _ when recipeResult.isLoading => 'Reading ${project.localPath ?? 'the local clone'}…',
+            _ when recipeResult.isLoading => 'Reading $kDeployRecipePath…',
             final r? =>
-              '${project.localPath}/$kDeployRecipePath · ${r.env.length} variable(s) · '
+              '${r.origin ?? '${project.localPath}/$kDeployRecipePath'} · ${r.env.length} variable(s) · '
                   'deploys to ${r.environments.map((e) => e.name).join(', ')}',
-            null when project.localPath == null => 'No local clone: add the variables by hand below',
-            null => 'No $kDeployRecipePath in ${project.localPath}: add the variables by hand below',
+            null when project.localPath == null =>
+              'No $kDeployRecipePath on GitHub and no local clone: add the variables by hand below',
+            null =>
+              'No $kDeployRecipePath on GitHub or in ${project.localPath}: add the variables by hand below',
           },
           trailing: OutlinedButton(
             key: const Key('deploySecrets.reload'),
@@ -241,6 +445,7 @@ class _DeploySecretsSectionState extends ConsumerState<DeploySecretsSection> {
             onPick: (entryId) => _bind(id, name, entryId),
             onUnbind: bindings.containsKey(name) ? () => _unbind(id, name) : null,
           ),
+        if (missing.isNotEmpty) ..._missingBlock(id, missing, unlocked),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
           child: Row(
@@ -438,4 +643,57 @@ class _VariableRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A text box for a pasted `.env`; returns its text.
+class _PasteEnvDialog extends StatefulWidget {
+  const _PasteEnvDialog();
+
+  @override
+  State<_PasteEnvDialog> createState() => _PasteEnvDialogState();
+}
+
+class _PasteEnvDialogState extends State<_PasteEnvDialog> {
+  final _text = TextEditingController();
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AppDialog(
+    key: const Key('deploySecrets.pasteEnv.dialog'),
+    title: 'Paste .env',
+    subtitle: const Text(
+      'KEY=value lines. Only the variables this deploy is missing are filled; the rest are ignored. '
+      'Nothing is saved until you click Save.',
+      style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+    ),
+    width: 640,
+    body: TextField(
+      key: const Key('deploySecrets.pasteEnv.text'),
+      controller: _text,
+      autofocus: true,
+      minLines: 10,
+      maxLines: 20,
+      autocorrect: false,
+      enableSuggestions: false,
+      style: AppText.mono.copyWith(fontSize: 12),
+      decoration: const InputDecoration(hintText: 'SSH_HOST=203.0.113.10\nSSH_USER=ubuntu'),
+    ),
+    footer: Row(
+      children: [
+        const Spacer(),
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        const SizedBox(width: 8),
+        FilledButton(
+          key: const Key('deploySecrets.pasteEnv.fill'),
+          onPressed: () => Navigator.of(context).pop(_text.text),
+          child: const Text('Fill'),
+        ),
+      ],
+    ),
+  );
 }

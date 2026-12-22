@@ -175,12 +175,15 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
     final r = ref.read(deployRecipeProvider(_id));
     final clone = ref.read(deployHasCloneProvider(_id));
     if (r.isLoading || clone.isLoading) return 'Reading .workpulse/deploy.yml…';
+    // The recipe may come from GitHub, but the deploy runs in a worktree of
+    // the local clone.
+    if (clone.value != true) return kNoLocalClone;
     if (_recipe != null) return null;
     if (_recipeError case final e?) return e;
-    // No recipe in the checkout, but the clone is there: the deployer fetches
-    // origin and reads the recipe at the deployed commit, so let its check
-    // (the plan) say whether that commit has one.
-    return clone.value == true ? null : kNoLocalClone;
+    // No recipe found, but the clone is there: the deployer fetches origin
+    // and reads the recipe at the deployed commit, so let its check (the
+    // plan) say whether that commit has one.
+    return null;
   }
 
   RunnerHost? get _directHost {
@@ -875,7 +878,7 @@ class _LaptopCheck extends StatelessWidget {
         if (p.missingBindings case final missing when missing.isNotEmpty) ...[
           const SizedBox(height: 6),
           Text(
-            'No vault entry bound for ${p.environment.name}:',
+            'Nothing bound for ${p.environment.name}:',
             key: const Key('deploy.dialog.laptop.missing'),
             style: danger,
           ),
@@ -895,7 +898,7 @@ class _LaptopCheck extends StatelessWidget {
               key: const Key('deploy.dialog.laptop.bind'),
               onPressed: onBind,
               icon: const Icon(Icons.link, size: 16),
-              label: const Text('Bind vault entry'),
+              label: const Text('Set values'),
             ),
           ),
         ] else if (p.needsVault && p.vaultLocked) ...[
