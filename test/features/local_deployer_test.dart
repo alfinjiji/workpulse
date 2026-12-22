@@ -210,6 +210,24 @@ env: [API_KEY]
     );
   });
 
+  test('a recipe that runs a script missing from the repo is refused up front', () async {
+    await git(['checkout', '-q', '-b', 'no-script'], clone);
+    await File('$clone/.workpulse/deploy.yml')
+        .writeAsString('version: 2\ncommand: ./scripts/deploy.sh "\$DEPLOY_ENV"\nenvironments: [staging]\n');
+    await git(['-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-qam', 'placeholder command'], clone);
+    await git(['checkout', '-q', 'main'], clone);
+    addTearDown(() => git(['branch', '-q', '-D', 'no-script'], clone));
+
+    final f = (await deployer().plan(project, VaultEnv.staging, ref: 'no-script')).errorOrNull;
+    expect(f, isA<NotFoundFailure>());
+    expect(
+      f!.message,
+      contains('The recipe runs ./scripts/deploy.sh, which is not in the repo at no-script'),
+    );
+    // A script that is there (main's ./step.sh) plans fine.
+    expect((await deployer().plan(project, VaultEnv.staging, ref: 'main')).isOk, isTrue);
+  });
+
   test('a missing binding or a locked vault blocks the start with a clear message', () async {
     final bound = bindings;
     bindings = FakeDeploySecretBindingStore(const []);
