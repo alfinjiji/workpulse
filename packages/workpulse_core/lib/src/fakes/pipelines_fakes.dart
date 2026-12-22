@@ -60,6 +60,36 @@ class FakeCiProvider implements CiProvider {
     return Ok(Seed.jobs(run));
   }
 
+  /// Annotations by job id (default: none).
+  final annotations = <int, List<JobAnnotation>>{};
+
+  /// Logs by job id (default: a few lines per step of a started job).
+  final logs = <int, String?>{};
+
+  @override
+  Future<AppResult<List<JobAnnotation>>> jobAnnotations(String projectId, int jobId) async {
+    await Future<void>.delayed(latency);
+    return Ok(annotations[jobId] ?? const []);
+  }
+
+  @override
+  Future<AppResult<String?>> jobLog(String projectId, int jobId) async {
+    await Future<void>.delayed(latency);
+    if (logs.containsKey(jobId)) return Ok(logs[jobId]);
+    for (final run in _runsOf(projectId).value) {
+      for (final job in Seed.jobs(run)) {
+        if (job.id != jobId) continue;
+        if (job.steps.isEmpty || job.startedAt == null) return const Ok(null);
+        return Ok(
+          [
+            for (final s in job.steps) ...['##[group]${s.name}', '${s.name}: ok', '##[endgroup]'],
+          ].map((l) => '2026-01-01T00:00:00.0000000Z $l').join('\n'),
+        );
+      }
+    }
+    return const Err(NotFoundFailure('Job not found'));
+  }
+
   /// Refs [refHead] doesn't know (no such branch, tag or commit).
   final unknownRefs = <String>{'nope'};
 
@@ -474,6 +504,9 @@ AppFailure? checkDeploySecretBinding(DeploySecretBinding b) {
     return UnknownFailure('"${b.envVar}" is not a valid variable name (A-Z, 0-9, _)');
   }
   if (b.vaultEntryId.isEmpty) return const UnknownFailure('Pick a vault entry');
+  if (b.vaultEntryId.startsWith(DeploySecretBinding.serverPrefix) && b.server == null) {
+    return const UnknownFailure('Pick a server profile and a field');
+  }
   return null;
 }
 
@@ -548,7 +581,7 @@ class FakeLocalDeployRun implements LocalDeployRun {
   final LocalDeployPlan plan;
 
   @override
-  final int deploymentId;
+  final int? deploymentId;
 
   final _output = StreamController<String>();
   final _exit = Completer<int>();
@@ -632,19 +665,49 @@ class FakeLocalDeployer implements LocalDeployer {
     }
   }
 
+  /// A check of this name fails (the deploy then doesn't start).
+  String? failingCheck;
+
+  /// How the last run was started.
+  ({bool runChecks, String? hostId})? lastRun;
+
   @override
-  Future<AppResult<LocalDeployRun>> run(LocalDeployPlan plan) async {
+  Future<AppResult<LocalDeployRun>> run(
+    LocalDeployPlan plan, {
+    bool runChecks = true,
+    RunnerHost? host,
+  }) async {
     if (plan.blocker case final b?) return Err(VaultFailure(b));
+    if (host != null && host.serverId == null) {
+      return const Err(NotFoundFailure('This host has no server profile'));
+    }
     if (!_running.add(plan.projectId)) return const Err(ConflictFailure('A deploy is already running'));
+    lastRun = (runChecks: runChecks, hostId: host?.id);
     final run = FakeLocalDeployRun._(plan, _nextDeployment++);
-    run._output
-      ..add('Deploying ${plan.repo.fullName} ${plan.ref} (${plan.shortSha}) to ${plan.environment.name}')
-      ..add('\$ ${plan.recipe.command}')
-      ..add('Deploying with ${plan.recipe.env.length} secret(s)…');
-    unawaited(run.exitCode.whenComplete(() => _running.remove(plan.projectId)));
-    unawaited(
-      Future<void>.delayed(latency).then((_) => run._finish(exitCode, exitCode == 0 ? 'Done.' : 'Failed.')),
+    final where = host == null ? 'this machine' : host.name;
+    run._output.add(
+      'Deploying ${plan.repo.fullName} ${plan.ref} (${plan.shortSha}) to ${plan.environment.name} on $where',
     );
+    var failed = false;
+    if (runChecks) {
+      for (final c in plan.recipe.checks) {
+        run._output.add('▸ Check ${c.name}: \$ ${c.run}');
+        if (c.name == failingCheck) {
+          failed = true;
+          run._output.add('✗ ${c.name} failed');
+          break;
+        }
+        run._output.add('✓ ${c.name} passed');
+      }
+    }
+    if (!failed) {
+      run._output
+        ..add('\$ ${plan.recipe.command}')
+        ..add('Deploying with ${plan.recipe.env.length} secret(s)…');
+    }
+    unawaited(run.exitCode.whenComplete(() => _running.remove(plan.projectId)));
+    final code = failed ? 1 : exitCode;
+    unawaited(Future<void>.delayed(latency).then((_) => run._finish(code, code == 0 ? 'Done.' : 'Failed.')));
     return Ok(run);
   }
 

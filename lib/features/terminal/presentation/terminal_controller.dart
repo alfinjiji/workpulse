@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 import 'package:xterm/xterm.dart';
@@ -39,6 +40,19 @@ class TerminalTab {
   /// The SSH connection dropped (as opposed to the shell exiting).
   bool connectionLost = false;
 
+  /// Phone extra keys: the next key typed is sent with Ctrl held.
+  final ctrl = ValueNotifier(false);
+
+  /// [data] with Ctrl applied when armed (a letter or one of `@[\\]^_` becomes
+  /// its control code; anything else goes as typed). Disarms after one key.
+  String applyCtrl(String data) {
+    if (!ctrl.value || data.isEmpty) return data;
+    ctrl.value = false;
+    if (data.length != 1) return data;
+    final c = data.toUpperCase().codeUnitAt(0);
+    return c >= 0x40 && c <= 0x5f ? String.fromCharCode(c & 0x1f) : data;
+  }
+
   Future<void> _attach(TerminalSession session, void Function() changed, {void Function()? onLost}) async {
     _session = session;
     status = TabStatus.open;
@@ -50,7 +64,7 @@ class TerminalTab {
         .transform(const Utf8Decoder(allowMalformed: true))
         .map(PrivateSgrFilter().add)
         .listen(terminal.write);
-    terminal.onOutput = (data) => session.write(Uint8List.fromList(utf8.encode(data)));
+    terminal.onOutput = (data) => session.write(Uint8List.fromList(utf8.encode(applyCtrl(data))));
     terminal.onResize = (w, h, _, _) => session.resize(w, h);
     // The view may already have a size: start the new session at it.
     session.resize(terminal.viewWidth, terminal.viewHeight);

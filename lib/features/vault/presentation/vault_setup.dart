@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/file_saver.dart';
 import '../../../core/providers.dart';
@@ -183,6 +184,11 @@ class _VaultSetupCardState extends ConsumerState<VaultSetupCard> {
     });
     final r = await ref.read(vaultSessionProvider.notifier).create(_pass.text);
     if (!mounted) return;
+    // Another device synced its vault meanwhile: unlock that one instead.
+    if (r.errorOrNull is ConflictFailure) {
+      ref.invalidate(vaultExistsProvider);
+      return;
+    }
     setState(() {
       _busy = false;
       _error = r.errorOrNull?.message;
@@ -208,13 +214,19 @@ class _VaultSetupCardState extends ConsumerState<VaultSetupCard> {
         ),
       );
     }
+    final github = ref.watch(githubSyncRepoProvider) != null;
+    final google = ref.watch(googleConnectedProvider).value == true;
+    final where = [if (github) 'GitHub', if (google) 'Google'].join(' and ');
     return VaultCard(
       icon: Icons.lock_outline,
       title: 'Set up the vault',
-      text: 'Choose a master passphrase. Secrets are encrypted on this device before they reach Google.',
+      text:
+          'Choose a master passphrase. Secrets are encrypted on this device before they reach '
+          '${where.isEmpty ? 'the cloud' : where}.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (github) ...[const _OtherDeviceNote(), const SizedBox(height: 16)],
           _NewPassphraseFields(pass: _pass, confirm: _confirm, enabled: !_busy, onSubmit: _create),
           if (_error != null) ...[
             const SizedBox(height: 8),
@@ -225,6 +237,54 @@ class _VaultSetupCardState extends ConsumerState<VaultSetupCard> {
             key: const Key('vault.create'),
             onPressed: _busy ? null : _create,
             child: Text(_busy ? 'Deriving the key…' : 'Create vault'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// On a new device: the vault may be on its way from another one.
+class _OtherDeviceNote extends ConsumerWidget {
+  const _OtherDeviceNote();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final login = ref.watch(accountProvider).value?.login ?? 'you';
+    final checking = ref.watch(vaultExistsProvider).isLoading;
+    return Container(
+      key: const Key('vault.otherDevice'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(AppRadii.md),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Already use WorkPulse on another device?',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textStrong),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'No vault in $login/workpulse-sync yet. Update WorkPulse there and open it: its vault '
+            'shows up here by itself, then unlock it with the same passphrase. A vault created here '
+            'would be a separate one.',
+            style: const TextStyle(fontSize: 12.5, height: 1.45, color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              key: const Key('vault.checkAgain'),
+              onPressed: checking ? null : () => ref.invalidate(vaultExistsProvider),
+              icon: checking
+                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.refresh, size: 16),
+              label: Text(checking ? 'Checking…' : 'Check again'),
+            ),
           ),
         ],
       ),

@@ -19,6 +19,9 @@ enum InstallKind {
 /// The package a release ships: `workpulse_<version>_amd64.deb`.
 String debAssetName(String version) => 'workpulse_${version}_amd64.deb';
 
+/// The Android package a release ships: `workpulse_<version>.apk`.
+String apkAssetName(String version) => 'workpulse_$version.apk';
+
 /// The command that installs [version] once its `.deb` is downloaded.
 String aptInstallCommand(String version) => 'sudo apt install ./${debAssetName(version)}';
 
@@ -36,6 +39,7 @@ Release? releaseFromGitHub(Map<String, Object?> json) {
   Map<String, Object?>? named(String name) => assets.where((a) => a['name'] == name).firstOrNull;
   final deb = named(debAssetName(version));
   final sums = named(kChecksumAsset);
+  final apk = named(apkAssetName(version));
   // The API asset URL works for a private repository (with the sign-in token
   // and `Accept: application/octet-stream`); the browser link does not.
   Uri? url(Map<String, Object?>? a) => switch (a?['url'] ?? a?['browser_download_url']) {
@@ -51,6 +55,11 @@ Release? releaseFromGitHub(Map<String, Object?> json) {
     assetUrl: url(deb),
     checksumUrl: url(sums),
     sizeBytes: (deb?['size'] as num?)?.toInt() ?? 0,
+    apkUrl: switch (apk?['browser_download_url']) {
+      final String s => Uri.tryParse(s),
+      _ => null,
+    },
+    apkSizeBytes: (apk?['size'] as num?)?.toInt() ?? 0,
   );
 }
 

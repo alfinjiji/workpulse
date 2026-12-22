@@ -5,6 +5,7 @@ import '../../../core/providers.dart';
 
 /// The Deployments screen's tabs.
 enum DeploymentsTab {
+  board('Release board'),
   runs('Runs'),
   deployments('Deployments'),
   hosts('Hosts');
@@ -15,7 +16,7 @@ enum DeploymentsTab {
 
 class DeploymentsTabController extends Notifier<DeploymentsTab> {
   @override
-  DeploymentsTab build() => DeploymentsTab.runs;
+  DeploymentsTab build() => DeploymentsTab.board;
 
   void select(DeploymentsTab tab) => state = tab;
 }
@@ -118,6 +119,14 @@ final deployRecipeProvider = FutureProvider.family<AppResult<DeployRecipe?>, Str
   return ref.watch(deployRecipeSourceProvider).load(project);
 });
 
+/// Whether the project has a local clone (`Project.localPath`). A clone
+/// whose checkout predates `.workpulse/deploy.yml` can still deploy: the
+/// deployer fetches origin and reads the recipe at the deployed commit.
+final deployHasCloneProvider = FutureProvider.family<bool, String>((ref, projectId) async {
+  final projects = await ref.watch(projectsProvider.future);
+  return projects.where((p) => p.id == projectId).firstOrNull?.localPath != null;
+});
+
 /// Where Settings → Pipelines → deploy secrets should open (project and
 /// environment), set by the Deploy dialog's "Bind vault entry"; the section
 /// takes it once and clears it.
@@ -137,4 +146,44 @@ class DeploySecretsFocus extends Notifier<(String, VaultEnv)?> {
 
 final deploySecretsFocusProvider = NotifierProvider<DeploySecretsFocus, (String, VaultEnv)?>(
   DeploySecretsFocus.new,
+);
+
+// --- Release board ------------------------------------------------------------------
+
+/// The linked projects with a GitHub repo, in the switcher's order: every
+/// one is on the Release board, pipelines on or not.
+final boardProjectsProvider = Provider<AsyncValue<List<Project>>>(
+  (ref) => ref
+      .watch(projectsProvider)
+      .whenData(
+        (l) => [
+          for (final p in l)
+            if (p.repo != null) p,
+        ],
+      ),
+);
+
+/// One repo's row of the Release board; invalidate to read GitHub again.
+final boardRowProvider = FutureProvider.family<AppResult<RepoBoardSnapshot>, String>((ref, projectId) async {
+  final projects = await ref.watch(projectsProvider.future);
+  final project = projects.where((p) => p.id == projectId).firstOrNull;
+  if (project == null) return const Err(NotFoundFailure('This project is no longer linked'));
+  return ref.watch(releaseBoardSourceProvider).load(project);
+}, retry: (_, _) => null);
+
+/// GitHub Actions minutes left this month for the billing account (Settings
+/// → Pipelines → Queue policy, else the signed-in account); null when there
+/// is no account to ask for.
+final actionsMinutesProvider = FutureProvider<AppResult<ActionsMinutes>?>((ref) async {
+  final settings = ref.watch(pipelineQueueSettingsProvider).value ?? const PipelineQueueSettings();
+  final account = settings.billingAccount ?? ref.watch(accountProvider).value?.login;
+  if (account == null || account.isEmpty) return null;
+  return ref
+      .watch(releaseBoardSourceProvider)
+      .actionsMinutes(account: account, included: settings.monthlyMinutes);
+}, retry: (_, _) => null);
+
+/// The minutes when they could be read.
+final actionsMinutesValueProvider = Provider<ActionsMinutes?>(
+  (ref) => ref.watch(actionsMinutesProvider).value?.valueOrNull,
 );

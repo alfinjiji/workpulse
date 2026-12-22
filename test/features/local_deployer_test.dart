@@ -123,16 +123,18 @@ environments: [staging]
 env: [API_KEY]
 ''';
 
-  GitLocalDeployer deployer({String path = '', DateTime Function()? clock}) => GitLocalDeployer(
-    client: gh.client,
-    db: db,
-    vault: vault,
-    bindings: bindings,
-    terminals: ProcessLauncher(),
-    project: (id) async => Project(id: id, name: id, localPath: path.isEmpty ? clone : path),
-    tempRoot: worktrees,
-    clock: clock,
-  );
+  GitLocalDeployer deployer({String path = '', DateTime Function()? clock, ServerRepo? servers}) =>
+      GitLocalDeployer(
+        client: gh.client,
+        db: db,
+        vault: vault,
+        bindings: bindings,
+        servers: servers,
+        terminals: ProcessLauncher(),
+        project: (id) async => Project(id: id, name: id, localPath: path.isEmpty ? clone : path),
+        tempRoot: worktrees,
+        clock: clock,
+      );
 
   setUpAll(() async {
     tmp = await Directory.systemTemp.createTemp('wp-local-deploy-');
@@ -208,6 +210,24 @@ env: [API_KEY]
     );
   });
 
+  test('a recipe that runs a script missing from the repo is refused up front', () async {
+    await git(['checkout', '-q', '-b', 'no-script'], clone);
+    await File('$clone/.workpulse/deploy.yml')
+        .writeAsString('version: 2\ncommand: ./scripts/deploy.sh "\$DEPLOY_ENV"\nenvironments: [staging]\n');
+    await git(['-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-qam', 'placeholder command'], clone);
+    await git(['checkout', '-q', 'main'], clone);
+    addTearDown(() => git(['branch', '-q', '-D', 'no-script'], clone));
+
+    final f = (await deployer().plan(project, VaultEnv.staging, ref: 'no-script')).errorOrNull;
+    expect(f, isA<NotFoundFailure>());
+    expect(
+      f!.message,
+      contains('The recipe runs ./scripts/deploy.sh, which is not in the repo at no-script'),
+    );
+    // A script that is there (main's ./step.sh) plans fine.
+    expect((await deployer().plan(project, VaultEnv.staging, ref: 'main')).isOk, isTrue);
+  });
+
   test('a missing binding or a locked vault blocks the start with a clear message', () async {
     final bound = bindings;
     bindings = FakeDeploySecretBindingStore(const []);
@@ -215,7 +235,7 @@ env: [API_KEY]
     expect(unbound.missingBindings, ['API_KEY']);
     final f = (await deployer().run(unbound)).errorOrNull;
     expect(f, isA<VaultFailure>());
-    expect(f!.message, contains('No vault entry is bound to API_KEY for staging'));
+    expect(f!.message, contains('Nothing is bound to API_KEY for staging'));
 
     bindings = bound;
     vault.lock();
@@ -264,6 +284,82 @@ env: [API_KEY]
     expect((await d.run(plan)).isOk, isTrue);
   });
 
+  group('server profile bindings', () {
+    late FakeServerRepo servers;
+    late String keyEntry;
+
+    setUp(() async {
+      servers = FakeServerRepo();
+      keyEntry = (await vault.add(
+        'sandbox',
+        const NewSecret(env: VaultEnv.staging, label: 'SSH key', kind: SecretKind.sshKey, secret: secret),
+      )).valueOrNull!.id;
+      await servers.save(
+        ServerProfile(
+          id: 'sandbox-box',
+          projectId: 'sandbox',
+          name: 'box',
+          env: VaultEnv.staging,
+          host: 'box.example.com',
+          user: 'deploy',
+          authKind: SshAuthKind.key,
+          vaultRef: keyEntry,
+        ),
+      );
+      await servers.save(
+        const ServerProfile(
+          id: 'sandbox-pw',
+          projectId: 'sandbox',
+          name: 'pw-box',
+          env: VaultEnv.staging,
+          host: 'pw.example.com',
+          user: 'root',
+          authKind: SshAuthKind.password,
+          vaultRef: 'pw-entry',
+        ),
+      );
+    });
+
+    Future<AppResult<LocalDeployRun>> runWith(String serverId, ServerSecretField field) async {
+      await bindings.bind(
+        DeploySecretBinding.server(
+          projectId: 'sandbox',
+          environment: VaultEnv.staging,
+          envVar: 'API_KEY',
+          serverId: serverId,
+          field: field,
+        ),
+      );
+      final d = deployer(servers: servers);
+      final plan = (await d.plan(project, VaultEnv.staging, ref: 'main')).valueOrNull!;
+      expect(plan.canStart, isTrue);
+      return d.run(plan);
+    }
+
+    test("the SSH key comes from the server's vault entry, masked", () async {
+      final run = (await runWith('sandbox-box', ServerSecretField.key)).valueOrNull!;
+      final out = (await run.output.toList()).join('\n');
+      expect(await run.exitCode, 0);
+      expect(out, contains('key=***'));
+      expect(out, isNot(contains(secret)));
+    });
+
+    test('host, user and port come from the profile itself', () async {
+      final run = (await runWith('sandbox-box', ServerSecretField.host)).valueOrNull!;
+      await run.output.toList();
+      expect(await run.exitCode, 0);
+    });
+
+    test('a deleted server or a password login refuses to start', () async {
+      final gone = (await runWith('nope', ServerSecretField.host)).errorOrNull;
+      expect(gone, isA<VaultFailure>());
+      expect(gone!.message, contains('deleted'));
+      final pw = (await runWith('sandbox-pw', ServerSecretField.key)).errorOrNull;
+      expect(pw!.message, contains('signs in with a password'));
+      expect(gh.requests, isEmpty, reason: 'nothing recorded on GitHub');
+    });
+  });
+
   test('failure: a non-zero exit sets the failure status', () async {
     await File('$clone/step.sh').writeAsString('#!/bin/bash\necho "token=$secret"\nexit 7\n');
     await git(['-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-qam', 'fail'], clone);
@@ -280,6 +376,68 @@ env: [API_KEY]
     final row = (await rows()).single;
     expect((row.status, row.exitCode, row.ref), ('failed', 7, 'wp-fail'));
     expect(Directory(row.worktreePath!).existsSync(), isFalse);
+  });
+
+  test('checks run first without secrets; a failing one stops the deploy', () async {
+    Future<void> recipeWith(String branch, String test) async {
+      await File('$clone/.workpulse/deploy.yml').writeAsString('''
+version: 2
+checks:
+  - name: Lint
+    run: echo "lint key=[\$API_KEY] ci=\$CI"
+  - name: Test
+    run: $test
+command: echo deployed
+environments: [staging]
+env: [API_KEY]
+''');
+      await git(['-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-qam', branch], clone);
+      await git(['push', '-q', 'origin', 'HEAD:$branch'], clone);
+    }
+
+    addTearDown(() => git(['reset', '-q', '--hard', 'origin/main'], clone));
+    await recipeWith('wp-checks-fail', 'exit 3');
+    final d = deployer();
+    final plan = (await d.plan(project, VaultEnv.staging, ref: 'wp-checks-fail')).valueOrNull!;
+    final run = (await d.run(plan)).valueOrNull!;
+    expect(run.deploymentId, isNull, reason: 'created only after the checks pass');
+    final lines = await run.output.toList();
+    expect(await run.exitCode, isNot(0));
+    final out = lines.join('\n');
+    expect(out, contains('lint key=[] ci=true'), reason: 'checks never see the secrets');
+    expect(out, contains('✓ Lint passed'));
+    expect(out, contains('✗ Test failed (exit code 3)'));
+    expect(out, isNot(contains('deployed')));
+    final commitStatuses = [
+      for (final (m, path, body) in gh.requests)
+        if (m == 'POST' && path == '/repos/o/sandbox/statuses/${plan.sha}') body,
+    ];
+    expect(commitStatuses.map((b) => b['state']), ['pending', 'failure']);
+    expect(commitStatuses.map((b) => b['context']), everyElement(kChecksStatusContext));
+    expect(gh.requests.where((r) => r.$2 == '/repos/o/sandbox/deployments'), isEmpty);
+
+    gh.requests.clear();
+    await recipeWith('wp-checks-ok', 'exit 0');
+    final okR = await d.plan(project, VaultEnv.staging, ref: 'wp-checks-ok');
+    expect(okR.errorOrNull, isNull);
+    final ok = okR.valueOrNull!;
+    final okRun = (await d.run(ok)).valueOrNull!;
+    final okLines = await okRun.output.toList();
+    expect(await okRun.exitCode, 0);
+    expect(okLines, contains('deployed'));
+    final states = [
+      for (final (_, path, body) in gh.requests)
+        if (path == '/repos/o/sandbox/statuses/${ok.sha}') body['state'],
+    ];
+    expect(states, ['pending', 'success']);
+    expect(gh.states, ['in_progress', 'success'], reason: 'the deployment, after the checks');
+
+    // Skipped when GitHub CI already passed the commit.
+    gh.requests.clear();
+    final skipped = (await d.run(ok, runChecks: false)).valueOrNull!;
+    final skippedOut = (await skipped.output.toList()).join('\n');
+    expect(await skipped.exitCode, 0);
+    expect(skippedOut, isNot(contains('Lint')));
   });
 
   test('cancel stops the command and records a failure', () async {

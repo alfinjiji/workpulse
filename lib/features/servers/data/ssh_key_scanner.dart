@@ -66,15 +66,28 @@ class SshKeyScanner {
 
   /// Unencrypted PEM of the key at [path] (opened with [passphrase]).
   AppResult<String> readPrivateKey(String path, {String? passphrase}) {
+    final String pem;
     try {
-      final pem = File(path).readAsStringSync();
+      pem = File(path).readAsStringSync();
+    } on FileSystemException catch (e) {
+      return Err(SshFailure("Couldn't read the key: ${e.message}"));
+    }
+    return openPrivateKey(pem, passphrase: passphrase);
+  }
+
+  /// Unencrypted PEM of a pasted or picked key (opened with [passphrase]).
+  AppResult<String> openPrivateKey(String pem, {String? passphrase}) {
+    if (!pem.contains('PRIVATE KEY-----')) {
+      return const Err(
+        SshFailure('That is not a private key: paste the whole file, BEGIN and END lines included'),
+      );
+    }
+    try {
       final encrypted = SSHKeyPair.isEncryptedPem(pem);
       if (encrypted && (passphrase == null || passphrase.isEmpty)) {
         return const Err(SshFailure('This key needs its passphrase'));
       }
-      return Ok(SSHKeyPair.fromPem(pem, encrypted ? passphrase : null).first.toPem());
-    } on FileSystemException catch (e) {
-      return Err(SshFailure("Couldn't read the key: ${e.message}"));
+      return Ok(SSHKeyPair.fromPem(pem.trim(), encrypted ? passphrase : null).first.toPem());
     } on Object {
       return const Err(SshFailure('Wrong key passphrase, or a key type WorkPulse cannot use'));
     }

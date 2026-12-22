@@ -140,6 +140,34 @@ class GitHubActionsProvider implements CiProvider {
     return Ok(WorkflowJob.listFromJson(r.valueOrNull!));
   }
 
+  @override
+  Future<AppResult<List<JobAnnotation>>> jobAnnotations(String projectId, int jobId) async {
+    final repo = await _repo(projectId);
+    if (repo case Err(:final error)) return Err(error);
+    // A job's id is its check run's id.
+    final r = await client.get(
+      '/repos/${repo.valueOrNull!.fullName}/check-runs/$jobId/annotations?per_page=50',
+    );
+    return switch (r) {
+      Ok(value: final List<Object?> v) => Ok(JobAnnotation.listFromJson(v)),
+      Ok() => const Err(UnknownFailure('Unexpected GitHub response')),
+      Err(:final error) => Err(error),
+    };
+  }
+
+  @override
+  Future<AppResult<String?>> jobLog(String projectId, int jobId) async {
+    final repo = await _repo(projectId);
+    if (repo case Err(:final error)) return Err(error);
+    final r = await client.getText('/repos/${repo.valueOrNull!.fullName}/actions/jobs/$jobId/logs');
+    return switch (r) {
+      Ok(:final value) => Ok(value),
+      // No log yet (queued, or a job that never ran).
+      Err(error: NotFoundFailure()) => const Ok(null),
+      Err(:final error) => Err(error),
+    };
+  }
+
   // --- Writes -------------------------------------------------------------------
 
   @override
@@ -204,11 +232,22 @@ class GitHubActionsProvider implements CiProvider {
     if (info case Err(:final error)) return Err(_writeError(error, what, rr));
     final (:defaultBranch, :private) = info.valueOrNull!;
 
+    // Send only the inputs the repo's deploy.yml declares: a hand-written
+    // workflow without the contract's environment/ref inputs rejects them.
+    final plan = planDeployDispatch(
+      workflowYaml: await _workflowFile(rr, deployWorkflow, defaultBranch),
+      environment: environment,
+      ref: ref,
+      defaultBranch: defaultBranch,
+      file: deployWorkflow,
+    );
+    if (plan case Err(:final error)) return Err(UnknownFailure('$what: ${error.message}'));
+    final DeployDispatch(:workflowRef, :inputs) = plan.valueOrNull!;
+
     Future<AppResult<int?>> dispatch() async {
       final r = await client.post('/repos/${rr.fullName}/actions/workflows/$deployWorkflow/dispatches', {
-        // The workflow file comes from the default branch; it checks out inputs.ref.
-        'ref': defaultBranch,
-        'inputs': {'environment': environment.name, 'ref': ref.trim()},
+        'ref': workflowRef,
+        'inputs': inputs,
         'return_run_details': true,
       });
       return switch (r) {
@@ -231,6 +270,22 @@ class GitHubActionsProvider implements CiProvider {
     });
     await refresh(projectId);
     return r;
+  }
+
+  /// The text of [workflow] on [ref], or null when it can't be read (then
+  /// the dispatch assumes the deploy contract and GitHub has the last word).
+  Future<String?> _workflowFile(RepoRef rr, String workflow, String ref) async {
+    final r = await client.get(
+      '/repos/${rr.fullName}/contents/.github/workflows/$workflow?ref=${Uri.encodeQueryComponent(ref)}',
+    );
+    if (r case Ok(value: {'content': final String c, 'encoding': 'base64'})) {
+      try {
+        return utf8.decode(base64.decode(c.replaceAll(RegExp(r'\s'), '')));
+      } on FormatException {
+        return null;
+      }
+    }
+    return null;
   }
 
   @override
@@ -892,7 +947,8 @@ DeploySource deploySourceOf(
 ) {
   final payload = deployment['payload'];
   final source = payload is Map<String, Object?> ? payload['source'] : null;
-  if (source == 'workpulse-local') return DeploySource.local;
+  if (source == kLocalDeploySource) return DeploySource.local;
+  if (source == kHostDeploySource) return DeploySource.host;
   final named = DeploySource.parse(source);
   if (named != null) return named;
   final url = latestStatus?.str('log_url') ?? latestStatus?.str('target_url') ?? '';

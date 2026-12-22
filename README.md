@@ -1,6 +1,6 @@
 # WorkPulse
 
-One Linux desktop app for a developer's working day. It shows GitHub Projects (v2) boards and PRs, runs local Docker Compose projects (one at a time), and has terminals, an encrypted credential vault, prod SSH, and notes, sticky notes and todos. An Android companion follows later from the same code.
+One Linux desktop app for a developer's working day. It shows GitHub Projects (v2) boards and PRs, runs local Docker Compose projects (one at a time), and has terminals, an encrypted credential vault, prod SSH, and notes, sticky notes and todos. An Android companion is built from the same code ([docs](docs/android/README.md)).
 
 - Plan: [Implementation plan](https://claude.ai/artifact/F4LgpydFjas7okdkxRJaPT) · [UI prototype](https://claude.ai/artifact/GA5qtFUbCXP7X3vwBazAHd) · [plan.md](plan.md)
 - Work is tracked as ordered issues `01`–`16` on the WorkPulse project board.
@@ -28,24 +28,63 @@ flutter analyze && (cd packages/workpulse_core && dart analyze && dart test)
 flutter test
 ```
 
-## Android (in progress)
+## Android
 
-A phone app is being built from the same code ([plan](docs/plans/android-companion.md), #16).
-So far the debug APK builds and leaves out everything that needs this machine
-(Docker, local shells, agents, deploys, runner hosts). Phone layouts, sign-in to
-Google and a signed release APK are still to come.
+A phone app built from the same code ([guide](docs/android/README.md),
+[plan](docs/plans/android-companion.md), #16): Board, PRs, servers with prod
+SSH, the vault with fingerprint unlock, notes, background notifications,
+deployments and agent chats. It leaves out everything that needs this
+machine (Docker, local shells, running agents, local deploys, runner hosts).
+
+### Install the APK
+
+Each release has `workpulse_<version>.apk` (one APK for arm64, armv7 and
+x86_64; Android 10 or newer) and its line in `SHA256SUMS`. Download it on the
+phone and open it, or see [docs/android](docs/android/README.md) for `adb`,
+first run, the Google sign-in setup and the device checklist. Installing a
+newer APK over it keeps your data; the app offers new versions under
+More → Update.
+
+### Build
 
 ```
 flutter build apk --debug --target-platform android-arm64
 ```
 
 Needs the Android SDK with its licences accepted; Gradle fetches the NDK and CMake on the first build.
+`flutter build apk --release` signs with the release key when `android/key.properties`
+(git-ignored: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`) or the
+`WORKPULSE_KEYSTORE_*` variables are set, and with the debug key otherwise.
+
+### Release signing
+
+The Release workflow signs the APK with the key in these Actions secrets. Without
+`WORKPULSE_ANDROID_KEYSTORE_BASE64` it skips the APK and releases the `.deb` alone.
+Create the key once and **keep an offline backup**: losing it means every
+phone has to uninstall and reinstall.
+
+```bash
+keytool -genkeypair -v -keystore workpulse-release.jks -alias workpulse \
+  -keyalg RSA -keysize 4096 -validity 10000 -dname 'CN=WorkPulse'
+```
+
+| Secret | Value |
+|---|---|
+| `WORKPULSE_ANDROID_KEYSTORE_BASE64` | `base64 -w0 workpulse-release.jks` |
+| `WORKPULSE_ANDROID_KEYSTORE_PASSWORD` | the keystore password |
+| `WORKPULSE_ANDROID_KEY_ALIAS` | `workpulse` |
+| `WORKPULSE_ANDROID_KEY_PASSWORD` | the key password (the same as the keystore password unless you set one) |
+
+The Android Google sign-in needs this key's SHA-1 on an Android OAuth client
+([setup](docs/android/README.md#google-sign-in-setup-once-by-the-google-cloud-project-owner)):
+`keytool -list -v -keystore workpulse-release.jks -alias workpulse`.
 
 ## Install on Ubuntu
 
 WorkPulse is a `.deb` package installed with apt (x86_64, Ubuntu 22.04 or
 newer). Each [release](https://github.com/alfinjiji/workpulse/releases) has
-`workpulse_<version>_amd64.deb` and a `SHA256SUMS` file. Replace `1.0.0` below
+`workpulse_<version>_amd64.deb` and a `SHA256SUMS` file (and the Android
+APK, see [Android](#install-the-apk)). Replace `1.0.0` below
 with the version you install.
 
 The repository is private, so downloads need your GitHub login: the GitHub CLI
@@ -355,6 +394,21 @@ in a Terminal tab. Bind each recipe variable to a vault entry first: Settings
 → Pipelines → *Deploy from this machine — secrets* (per project and
 environment; the vault must be unlocked). See
 [Deploy contract](docs/pipelines/deploy-contract.md#deploying-from-this-machine).
+
+### Release board and deploys without Actions
+
+Deployments → **Release board** (the first tab) lists every linked repo with
+its checks, staging and prod deployments, latest release, published image or
+package and store status, plus the Actions minutes left this month. Repos
+without a recipe get **Prepare**, which opens a PR adding
+`.workpulse/deploy.yml` (version 2, with `checks:` and `publish:`) and
+`.github/workflows/deploy.yml`.
+
+When the minutes run out, deploy with **This machine** or **Runner host
+(direct)**: WorkPulse runs the recipe's checks, posts `workpulse/checks` on
+the commit, and only then deploys and records the GitHub deployment, all
+through the REST API (0 Actions minutes). See
+[Deploy contract](docs/pipelines/deploy-contract.md#checks-before-a-deploy-recipe-version-2).
 
 ### Roll back
 

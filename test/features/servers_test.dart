@@ -181,11 +181,15 @@ void main() {
     await tester.tap(find.text('Edit…'));
     await tester.pumpAndSettle();
     await unlockVault(tester);
+    // The vault's other SSH keys load and join the key list.
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('server.host')), 'api-2.nestofar.com');
     await tester.pump();
     final save = find.byKey(const Key('server.save'));
     expect(tester.widget<ButtonStyleButton>(save).enabled, isFalse);
     await tester.ensureVisible(find.byKey(const Key('server.test')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('server.test')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Connection test passed'), findsOneWidget);

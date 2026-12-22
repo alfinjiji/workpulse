@@ -448,7 +448,7 @@ void main() {
       (
         'wrong version',
         {
-          'version': 2,
+          'version': 3,
           'command': 'x',
           'environments': ['prod'],
         },

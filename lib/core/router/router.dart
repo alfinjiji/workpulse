@@ -17,6 +17,9 @@ import '../../features/settings/presentation/settings_page.dart';
 import '../../features/usage/presentation/system_page.dart';
 import '../../features/notifications/presentation/notifications_page.dart';
 import '../../features/update/presentation/update_page.dart';
+import '../../features/servers/presentation/servers_page.dart';
+import '../../features/projects/presentation/projects_page.dart';
+import '../shell/more_page.dart';
 import '../providers.dart';
 import '../shell/app_shell.dart';
 import 'routes.dart';
@@ -32,6 +35,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.listen(accountProvider, (_, _) => authChanged.value++);
   // …and when the pipelines preview is turned off on a pipelines screen.
   ref.listen(pipelinesEnabledProvider, (_, _) => authChanged.value++);
+  ref.listen(phoneDeploymentsProvider, (_, _) => authChanged.value++);
   // …and when Agents (beta) is turned off on an agents screen.
   ref.listen(agentsEnabledProvider, (_, _) => authChanged.value++);
 
@@ -52,10 +56,16 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (route != null && route.needsSystem && !ref.read(capabilitiesProvider).hasSystemMonitor) {
         return AppRoute.board.path;
       }
-      if (route != null && route.needsPipelines && !ref.read(pipelinesEnabledProvider)) {
+      if (route != null &&
+          route.needsPipelines &&
+          !ref.read(pipelinesEnabledProvider) &&
+          !(route == AppRoute.deployments && ref.read(phoneDeploymentsProvider))) {
         return AppRoute.board.path;
       }
-      if (route != null && route.needsAgents && !ref.read(agentsEnabledProvider)) {
+      if (route != null &&
+          route.needsAgents &&
+          !ref.read(agentsEnabledProvider) &&
+          !(route == AppRoute.chats && ref.read(phoneChatsProvider))) {
         return AppRoute.board.path;
       }
       return null;
@@ -63,7 +73,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       _route(AppRoute.login, LoginPage.new),
       ShellRoute(
-        builder: (context, state, child) => AppShell(location: state.uri.path, child: child),
+        builder: (context, state, child) =>
+            AppShell(location: state.uri.path, query: state.uri.queryParameters, child: child),
         routes: [
           _route(AppRoute.board, BoardPage.new),
           _route(AppRoute.requirement, RequirementChatPage.new),
@@ -79,6 +90,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           _route(AppRoute.usage, SystemPage.new),
           _route(AppRoute.notifications, NotificationsPage.new),
           _route(AppRoute.update, UpdatePage.new),
+          _route(AppRoute.servers, ServersPage.new),
+          _route(AppRoute.more, MorePage.new),
+          _route(AppRoute.projects, ProjectsPage.new),
         ],
       ),
     ],

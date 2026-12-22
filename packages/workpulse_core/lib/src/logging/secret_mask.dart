@@ -1,5 +1,6 @@
-/// Masks secrets in log lines: GitHub tokens, Stripe keys, bearer tokens,
-/// and `password` / `token` / `secret` values in key=value or JSON form.
+/// Masks secrets in log lines: private key blocks, WorkPulse recovery keys,
+/// GitHub / Google / AWS / Slack / Stripe tokens, bearer tokens, and
+/// `password` / `token` / `secret` values in key=value or JSON form.
 String maskSecrets(String input) {
   var out = input;
   for (final (pattern, keepGroup) in _patterns) {
@@ -9,8 +10,19 @@ String maskSecrets(String input) {
 }
 
 final List<(RegExp, bool)> _patterns = [
+  // PEM private keys (SSH, TLS): the whole block, or everything after an
+  // unterminated BEGIN line (a key cut by a log line limit).
+  (RegExp(r'-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)'), false),
+  // WorkPulse vault recovery keys
+  (RegExp(r'\bWPRK1-[A-Za-z0-9_\-]{20,}'), false),
   // GitHub tokens: ghp_, gho_, ghu_, ghs_, ghr_, github_pat_
   (RegExp(r'\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})'), false),
+  // Google OAuth access and refresh tokens
+  (RegExp(r'\bya29\.[A-Za-z0-9_\-]{20,}'), false),
+  (RegExp(r'(?<![A-Za-z0-9])1//[A-Za-z0-9_\-]{20,}'), false),
+  // AWS access key ids, Slack tokens
+  (RegExp(r'\b(?:AKIA|ASIA)[A-Z0-9]{16}\b'), false),
+  (RegExp(r'\bxox[abpsr]-[A-Za-z0-9\-]{10,}'), false),
   // Stripe-style keys
   (RegExp(r'\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}'), false),
   // Authorization: Bearer / token

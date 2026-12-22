@@ -795,6 +795,9 @@ class FakeVaultRepo implements VaultRepo {
   @override
   Future<AppResult<bool>> keyIsCurrent() async => const Ok(true);
 
+  @override
+  Future<bool> canOpen(String fingerprint) async => isUnlocked && fingerprint == 'fake-$passphrase';
+
   /// The demo vault's recovery key.
   static const demoRecoveryKey = 'WPRK1-demo-recovery-key';
   bool _exists = true;
@@ -927,6 +930,10 @@ class FakeServerRepo implements ServerRepo {
   @override
   Future<AppResult<String>> readPrivateKey(String path, {String? passphrase}) async =>
       Ok('-----BEGIN OPENSSH PRIVATE KEY-----\nfake key for $path\n-----END OPENSSH PRIVATE KEY-----\n');
+
+  @override
+  Future<AppResult<String>> openPrivateKey(String pem, {String? passphrase}) async =>
+      pem.contains('PRIVATE KEY-----') ? Ok(pem.trim()) : const Err(SshFailure('That is not a private key'));
 
   @override
   Future<List<LocalSshKey>> listLocalKeys() async => const [
@@ -1095,6 +1102,9 @@ class FakeUpdater implements Updater {
         '### Fixed\n- Title bar pill now updates within 2 s of a container exit\n- Vault auto-lock respects the setting',
   );
 
+  /// What [latest] offers; [release] unless set.
+  Release? offered;
+
   bool downloaded = false;
   bool installed = false;
   bool restarted = false;
@@ -1103,8 +1113,10 @@ class FakeUpdater implements Updater {
   AppFailure? installFailure;
 
   @override
-  Future<Release?> latest({bool prerelease = false}) async =>
-      compareVersions(release.version, currentVersion) > 0 ? release : null;
+  Future<Release?> latest({bool prerelease = false}) async {
+    final r = offered ?? release;
+    return compareVersions(r.version, currentVersion) > 0 ? r : null;
+  }
 
   @override
   Stream<double> download(Release release) async* {
@@ -1220,4 +1232,22 @@ class FakeWorkspaceSource implements WorkspaceSource {
 
   @override
   Future<ComposeEvidence?> composeEvidence() async => evidence;
+}
+
+/// Answers every check with [result] and records the reasons asked.
+class FakeDeviceAuth implements DeviceAuth {
+  FakeDeviceAuth({this.result = DeviceAuthResult.ok, this.isAvailable = true});
+
+  DeviceAuthResult result;
+  bool isAvailable;
+  final asked = <String>[];
+
+  @override
+  Future<bool> available() async => isAvailable;
+
+  @override
+  Future<DeviceAuthResult> confirm(String reason) async {
+    asked.add(reason);
+    return isAvailable ? result : DeviceAuthResult.unavailable;
+  }
 }

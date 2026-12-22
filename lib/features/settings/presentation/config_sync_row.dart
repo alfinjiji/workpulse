@@ -29,17 +29,24 @@ class ConfigSyncRow extends ConsumerWidget {
       ConfigSyncOff(:final reason) => (reason, const SizedBox.shrink()),
       ConfigSyncLocked(:final pending) => (
         switch (pending) {
-          0 => 'Waiting: unlock the vault to sync',
-          1 => '1 change waiting: unlock the vault',
-          _ => '$pending changes waiting: unlock the vault',
+          0 => 'Waiting: unlock the vault once on this device to sync',
+          1 => '1 change waiting: unlock the vault once on this device',
+          _ => '$pending changes waiting: unlock the vault once on this device',
         },
         button('Open vault', () => context.go(AppRoute.vault.path)),
       ),
       ConfigSyncing() => ('Syncing…', const SizedBox.shrink()),
-      ConfigSynced(:final at) => ('Up to date · ${formatCheckedAt(at.toLocal())}', syncNow()),
+      ConfigSynced(:final at, :final warning) => (
+        'Up to date · ${formatCheckedAt(at.toLocal())}${warning == null ? '' : ' · $warning'}',
+        syncNow(),
+      ),
       ConfigSyncFailed(:final message, :final last) => (
         last == null ? message : '$message Last synced: ${formatCheckedAt(last.toLocal())}.',
         syncNow(),
+      ),
+      ConfigSyncStaleKey() when !ref.watch(vaultSessionProvider).unlocked => (
+        'Your other devices synced settings this one can\'t open yet: unlock the vault to take them in.',
+        button('Open vault', () => context.go(AppRoute.vault.path)),
       ),
       ConfigSyncStaleKey() => (
         'The vault passphrase was changed on another device. Lock the vault, then unlock it with the new one.',

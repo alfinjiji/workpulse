@@ -77,7 +77,7 @@ class ConfigSyncScheduler {
       final result = await _sync.sync();
       if (_disposed) return;
       status.value = switch (result) {
-        ConfigSynced(:final at) => ConfigSynced(_last = at),
+        ConfigSynced(:final at, :final warning) => ConfigSynced(_last = at, warning: warning),
         ConfigSyncFailed(:final message) => ConfigSyncFailed(message, last: _last),
         _ => result,
       };

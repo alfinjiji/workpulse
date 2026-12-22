@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/file_saver.dart';
+import '../../../core/layout/phone_scope.dart';
 import '../../../core/link_opener.dart';
 import '../../docker/presentation/workspace_roots_dialog.dart';
 import '../../vault/presentation/vault_controller.dart';
@@ -15,6 +16,7 @@ import '../../../core/app_settings.dart';
 import '../../../core/project_colors.dart';
 import '../../../core/providers.dart';
 import '../../../core/secure_storage.dart';
+import '../../../core/sync/github_sync_repo.dart';
 import '../../update/presentation/update_check.dart';
 import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
@@ -27,6 +29,7 @@ import '../../servers/presentation/server_menu.dart';
 import 'agents_settings_section.dart';
 import 'config_sync_row.dart';
 import 'deploy_secrets_section.dart';
+import 'phone_settings.dart';
 import 'project_pipeline_dialog.dart';
 import 'queue_policy_section.dart';
 import 'runner_hosts_section.dart';
@@ -45,16 +48,38 @@ enum SettingsTab {
 
   const SettingsTab(this.label);
   final String label;
+
+  /// For a phone's app bar, where the full label would be cut off.
+  String get shortLabel => switch (this) {
+    accounts => 'Accounts',
+    docker => 'Docker',
+    _ => label,
+  };
 }
 
 class SettingsTabController extends Notifier<SettingsTab> {
   @override
   SettingsTab build() => SettingsTab.accounts;
 
-  void select(SettingsTab t) => state = t;
+  /// Picks [t]; on a phone this also opens it over the index, so a link from
+  /// another screen ("Settings → Notifications") lands on the section.
+  void select(SettingsTab t) {
+    state = t;
+    ref.read(settingsDetailOpenProvider.notifier).set(true);
+  }
 }
 
 final settingsTabProvider = NotifierProvider<SettingsTabController, SettingsTab>(SettingsTabController.new);
+
+/// Phone only: whether the selected section is open, or the index shows.
+class SettingsDetailOpen extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool open) => state = open;
+}
+
+final settingsDetailOpenProvider = NotifierProvider<SettingsDetailOpen, bool>(SettingsDetailOpen.new);
 
 /// Tabbed settings: Accounts, Servers, Vault, Docker & startup, Pipelines
 /// (when the preview is on), Notifications, Updates. Everything here is
@@ -80,6 +105,22 @@ class SettingsPage extends ConsumerWidget {
     final selected = ref.watch(settingsTabProvider);
     // A tab that was hidden since it was picked falls back to the first one.
     final tab = tabs.contains(selected) ? selected : SettingsTab.accounts;
+    final body = switch (tab) {
+      SettingsTab.accounts => const _Accounts(),
+      SettingsTab.servers => const _Servers(),
+      SettingsTab.vault => const _Vault(),
+      SettingsTab.docker => const _Docker(),
+      SettingsTab.system => const SystemSettingsSection(),
+      SettingsTab.pipelines => const _Pipelines(),
+      SettingsTab.agents => const AgentsSettings(),
+      SettingsTab.notifications => const _Notifications(),
+      SettingsTab.updates => const _Updates(),
+    };
+
+    if (isPhone(context)) {
+      final open = ref.watch(settingsDetailOpenProvider) && tabs.contains(selected);
+      return PhoneSettings(tabs: tabs.toList(), open: open ? tab : null, body: body);
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -146,22 +187,7 @@ class SettingsPage extends ConsumerWidget {
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(28, 20, 28, 28),
-                  children: [
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 760),
-                      child: switch (tab) {
-                        SettingsTab.accounts => const _Accounts(),
-                        SettingsTab.servers => const _Servers(),
-                        SettingsTab.vault => const _Vault(),
-                        SettingsTab.docker => const _Docker(),
-                        SettingsTab.system => const SystemSettingsSection(),
-                        SettingsTab.pipelines => const _Pipelines(),
-                        SettingsTab.agents => const AgentsSettings(),
-                        SettingsTab.notifications => const _Notifications(),
-                        SettingsTab.updates => const _Updates(),
-                      },
-                    ),
-                  ],
+                  children: [ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: body)],
                 ),
               ),
             ],
@@ -194,6 +220,7 @@ class _Accounts extends ConsumerWidget {
                 child: const Text('Sign out'),
               ),
             ),
+            const _GitHubSyncRow(),
             const _GoogleRow(),
             const ConfigSyncRow(),
             if (storage != null)
@@ -353,6 +380,7 @@ class _ProjectColors extends ConsumerWidget {
               subtitle: picked.containsKey(p.id)
                   ? AppColors.projectPaletteNames[picked[p.id]!.clamp(0, AppColors.projectPalette.length - 1)]
                   : 'Automatic',
+              compact: true,
               trailing: PopupMenuButton<int>(
                 key: Key('settings.colorPicker.${p.id}'),
                 tooltip: 'Colour for ${p.name}',
@@ -418,6 +446,47 @@ class _ProjectColors extends ConsumerWidget {
   }
 }
 
+/// Sync through the private `workpulse-sync` repo: on / off.
+class _GitHubSyncRow extends ConsumerWidget {
+  const _GitHubSyncRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(githubDemoProvider)) return const SizedBox.shrink();
+    final on = ref.watch(appSettingsProvider.select((s) => s.githubSync));
+    final login = ref.watch(accountProvider).value?.login;
+    final problem = ref.watch(vaultMirrorProblemProvider);
+    final health = on ? ref.watch(githubSyncHealthProvider) : null;
+    final repo = '${login ?? 'you'}/${GitHubSyncRepo.name}';
+    final String status = switch (health) {
+      AsyncData(value: (:final repo, :final files)) => () {
+        final found = [
+          if (files.contains('vault.json')) 'vault',
+          if (files.contains('notes.json')) 'notes',
+          if (files.contains('config.json')) 'settings',
+        ];
+        return found.isEmpty
+            ? 'Private repo $repo · nothing synced yet'
+            : 'Private repo $repo · holds your ${found.join(', ')}';
+      }(),
+      AsyncError(:final error) => "Can't reach $repo: ${error is AppFailure ? error.message : error}",
+      _ => 'Private repo $repo · checking…',
+    };
+    return SettingsRow(
+      key: const Key('settings.githubSync'),
+      title: 'GitHub · sync notes, todos, stickies, vault and settings',
+      subtitle: !on
+          ? 'Off · turn on to sync this device through a private repo on your GitHub account'
+          : [status, 'encrypted with your vault key', ?problem].join(' · '),
+      trailing: SettingsSwitch(
+        label: 'Sync through GitHub',
+        value: on,
+        onChanged: (v) => ref.read(appSettingsProvider.notifier).update((s) => s.copyWith(githubSync: v)),
+      ),
+    );
+  }
+}
+
 /// Google account for the vault Sheet: Connect / Disconnect.
 class _GoogleRow extends ConsumerWidget {
   const _GoogleRow();
@@ -433,10 +502,14 @@ class _GoogleRow extends ConsumerWidget {
       );
     }
     final connected = ref.watch(googleConnectedProvider).value ?? false;
+    // With GitHub sync holding the vault, Google is a second copy.
+    final optional = ref.watch(appSettingsProvider.select((s) => s.githubSync));
     return SettingsRow(
-      title: 'Google · Sheets for the vault',
+      title: optional ? 'Google · Sheets for the vault (optional)' : 'Google · Sheets for the vault',
       subtitle: connected
           ? 'Connected · access limited to files WorkPulse creates (drive.file)'
+          : optional
+          ? 'Not needed · GitHub sync already holds your vault, notes and settings; connect to keep a second copy in Google'
           : 'Not connected · the vault is a Google Sheet holding only ciphertext',
       trailing: connected
           ? OutlinedButton(
@@ -452,7 +525,9 @@ class _GoogleRow extends ConsumerWidget {
               onPressed: () async {
                 final r = await google.connect();
                 if (r case Err(:final error) when context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(error.message), duration: const Duration(seconds: 12)),
+                  );
                 }
               },
               child: const Text('Connect'),
@@ -490,6 +565,7 @@ class _Servers extends ConsumerWidget {
               if (s.hostKeyFingerprint != null) 'host key pinned',
               if (s.startupCommand != null) 'runs: ${s.startupCommand}',
             ].join(' · '),
+            compact: true,
             trailing: ServerMenu(s),
           ),
         SettingsRow(
@@ -561,15 +637,27 @@ class _Vault extends ConsumerWidget {
             onChanged: (v) => controller.update((s) => s.copyWith(autoLockMinutes: v)),
           ),
         ),
-        SettingsRow(
-          title: 'Remember on this device',
-          subtitle: 'Keeps the key in the system keyring so you skip the passphrase',
-          trailing: SettingsSwitch(
-            label: 'Remember on this device',
-            value: settings.rememberVault,
-            onChanged: (v) => controller.update((s) => s.copyWith(rememberVault: v)),
+        if (ref.watch(deviceAuthProvider) != null)
+          SettingsRow(
+            title: 'Unlock with fingerprint',
+            subtitle: 'After one passphrase unlock, open the vault with fingerprint, face or screen lock',
+            trailing: SettingsSwitch(
+              key: const Key('settings.biometricVault'),
+              label: 'Unlock with fingerprint',
+              value: settings.biometricVault,
+              onChanged: (v) => controller.update((s) => s.copyWith(biometricVault: v)),
+            ),
+          )
+        else
+          SettingsRow(
+            title: 'Remember on this device',
+            subtitle: 'Keeps the key in the system keyring so you skip the passphrase',
+            trailing: SettingsSwitch(
+              label: 'Remember on this device',
+              value: settings.rememberVault,
+              onChanged: (v) => controller.update((s) => s.copyWith(rememberVault: v)),
+            ),
           ),
-        ),
         SettingsRow(
           title: 'Master passphrase',
           subtitle: 'Changing it re-encrypts every row in the Sheet',
@@ -767,8 +855,21 @@ class _Notifications extends ConsumerWidget {
       title: 'Notifications',
       subtitle: caps.hasWindowControls
           ? 'Shown as Linux desktop notifications and in the bell'
-          : 'Shown in the bell',
+          : "Shown in Android's notifications and in the bell",
       children: [
+        if (!caps.hasWindowControls)
+          SettingsRow(
+            title: 'Background checks',
+            subtitle:
+                'Checks pull requests and the board about every 15 minutes, even with the app closed. '
+                'If nothing arrives, set WorkPulse to "Unrestricted" in Android\'s battery settings.',
+            trailing: SettingsSwitch(
+              key: const Key('settings.backgroundChecks'),
+              label: 'Background checks',
+              value: settings.backgroundChecks,
+              onChanged: (v) => controller.update((s) => s.copyWith(backgroundChecks: v)),
+            ),
+          ),
         for (final c in NotificationCategory.values)
           if ((c != NotificationCategory.containers || caps.hasDocker) &&
               (c != NotificationCategory.pipelines || pipelines))

@@ -46,7 +46,18 @@ Deployment. WorkPulse reads those back.
   GitHub secret, the `env` entry and the vault binding.
 - **Secrets** never appear in the recipe, the workflow file or logs. On GitHub
   they come from the Environment's secrets. On the laptop, WorkPulse injects
-  the vault entries bound to each name for the chosen environment.
+  what is bound to each name for the chosen environment (Settings → Pipelines →
+  Deploy from this machine — secrets): a vault entry, or a field of a server
+  profile. **Bind a server profile** fills host, SSH user, port and SSH key
+  variables (e.g. `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`) from a server
+  in Servers; the key is read from the profile's vault entry at deploy time, so
+  editing the server updates the deploy. A profile that signs in with a
+  password can't supply a key. **Set missing values** lists the variables with
+  nothing bound: type each value or **Paste .env**, then **Save to vault and
+  bind** stores each as a vault entry labelled with the variable name and binds
+  it. The Deploy dialog's **Set values** opens this list. List only what the
+  deploy command itself needs: settings the server already has (its `.env`)
+  don't belong in `env`.
 - **One deploy at a time per environment.** The template sets
   job-level `concurrency: deploy-<environment>` and does not cancel a running
   deploy. It also has `workflow_call`, so a push-to-main job can reuse it
@@ -72,6 +83,14 @@ gh api repos/alfinjiji/<repo>/deployments -q '.[0] | {environment, ref, created_
 WorkPulse dispatches the same workflow through the API
 (`POST /repos/{owner}/{repo}/actions/workflows/deploy.yml/dispatches`), from
 the repo's default branch with `inputs.environment` and `inputs.ref`.
+
+A hand-written `deploy.yml` that doesn't declare those inputs still works:
+WorkPulse reads the workflow first and sends only the inputs it declares
+(`planDeployDispatch` in `packages/workpulse_core/lib/src/pipelines/deploy_dispatch.dart`).
+Without a `ref` input the workflow runs from the chosen branch or tag (not a
+bare commit). Without an `environment` input it may only deploy to the
+environment its jobs name (`environment: production` → prod); any other is
+refused before anything is sent.
 
 **Run on GitHub-hosted** (Deploy dialog, or a run's *Re-run on GitHub-hosted*;
 only when the project's overflow policy isn't *Never*) switches the runner
@@ -117,6 +136,75 @@ online). WorkPulse:
 
 A deploy that was still running when WorkPulse quit is marked failed (on
 GitHub too) the next time it starts.
+
+## Checks before a deploy (recipe version 2)
+
+With `checks:` in the recipe, a deploy from WorkPulse (this machine or a
+runner host) first runs each check's `run` with `bash -c` from the commit's
+root, in order, **without** the deploy secrets (`CI=true` is set). WorkPulse
+posts the result to the commit as the `workpulse/checks` status (`pending`,
+then `success` or `failure`) through the REST API, so it costs no Actions
+minutes and shows next to GitHub CI. The GitHub deployment is created only
+once every check passed; a failing check stops there.
+
+Checks are skipped when GitHub CI already passed the commit (the Deploy
+dialog says so).
+
+## Deploying on a runner host (direct)
+
+The Deploy dialog's **Runner host (direct)** runs the same recipe on a
+runner host over SSH, without GitHub Actions. It needs a private repo, an
+online host with a server profile (a pinned host when the project is pinned)
+and the project's local clone. WorkPulse:
+
+1. packs the commit with `git archive` from the local clone;
+2. creates the GitHub deployment (`payload.source: workpulse-host`) and sets
+   it `in_progress`;
+3. streams the bound secrets and the archive over the SSH session's **stdin**
+   (never on a command line), unpacks them under
+   `~/.cache/workpulse-deploy/<id>` and runs the checks and the command in a
+   throwaway `workpulse-runner:22.04` container (`--user` the SSH user,
+   label `workpulse.deploy=1`); the secrets file is deleted once read and the
+   directory is removed on exit;
+4. replays the output in a Terminal tab (secrets masked) and sets the
+   deployment and the `workpulse/checks` status from the result.
+
+## Release board
+
+Deployments → **Release board** shows every linked repo, whether or not
+Pipelines is on for it: checks on the default branch (GitHub CI or
+`workpulse/checks`), the latest staging and prod deployment (behind the latest
+release?), the latest GitHub release, and each `publish:` target's version
+(GHCR / Docker Hub, npm, pub.dev, PyPI, Google Play, App Store Connect). It
+reads with REST only and refreshes every 5 minutes. With the Actions minutes
+for the month used up (Settings → Pipelines → *Queue policy* budget), it
+shows a banner and the Deploy dialog defaults to this machine, then to a
+runner host.
+
+Store credentials are deploy-secret bindings of the **prod** environment, named
+by the target's `secret`: the Play service-account JSON, or
+`issuerId:keyId:` followed by the App Store Connect `.p8` key. They are only
+used to read the release status.
+
+A repo without `.workpulse/deploy.yml` shows **Prepare**: WorkPulse reads its
+Makefile, package.json, pubspec.yaml, pyproject.toml, go.mod, Cargo.toml,
+Dockerfile, .env.example and every file in `.github/workflows`, proposes a
+version 2 recipe (editable) and the `deploy.yml` workflow, and opens one PR
+from `workpulse/prepare-deploy`. When the sign-in can't change workflows, the
+workflow's text is in the PR description to add by hand.
+
+- `.env.example` names are the app's own settings, which the server keeps in
+  its `.env`. They are not copied into `env`; the PR only notes how many
+  there are.
+- A workflow that deploys over SSH (`appleboy/ssh-action` with its host, user
+  and key from secrets) gives `env` those secret names, `environments:
+  [prod]`, and a `scripts/deploy.sh` that runs the same server steps over SSH
+  (**Bind a server profile** fills the values). If that workflow is
+  `deploy.yml`, it is kept as it is.
+- With no deploy target at all, `scripts/deploy.sh` is a stub that fails
+  with a message until you write the steps. The recipe never runs a script
+  the repo doesn't have, and a deploy from this machine refuses one that is
+  missing at the deployed commit.
 
 ## Validating a recipe
 

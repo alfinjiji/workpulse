@@ -439,7 +439,11 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.open() => AppDatabase(
     driftDatabase(
       name: 'workpulse',
-      native: const DriftNativeOptions(databaseDirectory: getApplicationSupportDirectory),
+      // One connection shared with the background check (another isolate).
+      native: const DriftNativeOptions(
+        databaseDirectory: getApplicationSupportDirectory,
+        shareAcrossIsolates: true,
+      ),
     ),
   );
 
@@ -453,7 +457,11 @@ class AppDatabase extends _$AppDatabase {
       await customStatement(kCreateLessonsFts);
     },
     // Runner hosts go with their server profile, pins with their host.
-    beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
+    beforeOpen: (_) async {
+      await customStatement('PRAGMA foreign_keys = ON');
+      // Another process (the background check started fresh) may hold a lock briefly.
+      await customStatement('PRAGMA busy_timeout = 5000');
+    },
     onUpgrade: (m, from, to) async {
       // One step per schema version; never drop user data.
       if (from < 2) await m.createTable(apiCacheEntries);

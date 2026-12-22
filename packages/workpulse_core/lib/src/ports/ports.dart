@@ -7,6 +7,7 @@ import '../hosted/manifest.dart';
 import '../hosted/models.dart';
 import '../models/agents.dart';
 import '../models/cleanup.dart';
+import '../models/deploy_board.dart';
 import '../models/docker.dart';
 import '../models/github.dart';
 import '../models/local.dart';
@@ -19,6 +20,7 @@ import '../models/servers.dart';
 import '../models/system.dart';
 import '../models/vault.dart';
 import '../pipelines/pipeline_settings.dart';
+import '../pipelines/repo_prepare.dart';
 import '../sync/board_sync.dart';
 import '../sync/outbox.dart';
 import '../update/release_assets.dart';
@@ -205,8 +207,32 @@ abstract interface class TerminalLauncher {
   Future<AppResult<TerminalSession>> containerShell(String containerId);
 }
 
-abstract interface class VaultRepo {
+/// What sync seals its files with (notes, settings): the vault itself, or
+/// the device sync key kept after the vault was unlocked once.
+abstract interface class SyncSealer {
   Stream<bool> watchUnlocked();
+  bool get isUnlocked;
+
+  /// Encrypts [plaintext]; it only opens with the same [context]. Fails
+  /// while locked.
+  Future<AppResult<SealedBlob>> sealBlob(String plaintext, {required String context});
+  Future<AppResult<String>> openBlob(SealedBlob blob, {required String context});
+
+  /// Which key [sealBlob] uses, without revealing it.
+  Future<AppResult<String>> keyFingerprint();
+
+  /// Whether a blob sealed with the key [fingerprint] opens here.
+  Future<bool> canOpen(String fingerprint);
+
+  /// Whether that key still opens the stored vault: false once the passphrase
+  /// was changed on another device.
+  Future<AppResult<bool>> keyIsCurrent();
+}
+
+abstract interface class VaultRepo implements SyncSealer {
+  @override
+  Stream<bool> watchUnlocked();
+  @override
   bool get isUnlocked;
 
   /// Whether a vault has been set up (on this Google account).
@@ -231,14 +257,16 @@ abstract interface class VaultRepo {
 
   /// Encrypts [plaintext] with the vault key; it only opens with the same
   /// [context]. Fails while locked.
+  @override
   Future<AppResult<SealedBlob>> sealBlob(String plaintext, {required String context});
+  @override
   Future<AppResult<String>> openBlob(SealedBlob blob, {required String context});
 
   /// Which key the unlocked vault holds, without revealing it.
+  @override
   Future<AppResult<String>> keyFingerprint();
 
-  /// Whether that key still opens the stored vault: false once the passphrase
-  /// was changed on another device.
+  @override
   Future<AppResult<bool>> keyIsCurrent();
 }
 
@@ -253,6 +281,10 @@ abstract interface class ServerRepo {
   /// The private key at [path] as unencrypted PEM ([passphrase] opens an
   /// encrypted one). Only ever handed straight to the vault.
   Future<AppResult<String>> readPrivateKey(String path, {String? passphrase});
+
+  /// A pasted or picked private key [pem] as unencrypted PEM, checked and
+  /// opened with [passphrase] when it has one.
+  Future<AppResult<String>> openPrivateKey(String pem, {String? passphrase});
 }
 
 abstract interface class SshConnector {
@@ -407,6 +439,14 @@ abstract interface class CiProvider {
   /// The jobs of one run (with steps and the runner that took each).
   Future<AppResult<List<WorkflowJob>>> jobs(String projectId, int runId);
 
+  /// What GitHub attached to a job: why it didn't start (billing, no
+  /// runner), `::error::` lines, warnings.
+  Future<AppResult<List<JobAnnotation>>> jobAnnotations(String projectId, int jobId);
+
+  /// A job's raw log; Ok(null) while GitHub has none for it yet (a job that
+  /// is still queued or never started).
+  Future<AppResult<String?>> jobLog(String projectId, int jobId);
+
   /// The repo's default branch (what the Deploy dialog starts with).
   Future<AppResult<String>> defaultBranch(String projectId);
 
@@ -546,9 +586,10 @@ abstract interface class DeploySecretBindingStore {
 /// Reads a project's `.workpulse/deploy.yml` from its local clone
 /// ([Project.localPath]).
 abstract interface class DeployRecipeSource {
-  /// Ok(null) when the project has no local clone or the clone has no
-  /// recipe; an [UnknownFailure] naming the file and the problem when the
-  /// recipe can't be read or parsed.
+  /// Ok(null) when no recipe is found (on GitHub's default branch, or in
+  /// the local clone); an [UnknownFailure] naming the file and the problem
+  /// when the recipe can't be read or parsed. [DeployRecipe.origin] says
+  /// where it was read.
   Future<AppResult<DeployRecipe?>> load(Project project);
 }
 
@@ -556,8 +597,9 @@ abstract interface class DeployRecipeSource {
 abstract interface class LocalDeployRun {
   LocalDeployPlan get plan;
 
-  /// The GitHub deployment it is recorded as.
-  int get deploymentId;
+  /// The GitHub deployment it is recorded as; null until it is (while the
+  /// recipe's checks run, or when they failed).
+  int? get deploymentId;
 
   /// Output lines (stdout and stderr, without line ends), with every
   /// injected secret value masked.
@@ -571,8 +613,9 @@ abstract interface class LocalDeployRun {
   Future<void> cancel();
 }
 
-/// Runs a repo's `.workpulse/deploy.yml` recipe from this machine and
-/// records it as a GitHub Deployment (`payload.source: workpulse-local`).
+/// Runs a repo's `.workpulse/deploy.yml` recipe without GitHub Actions, on
+/// this machine or on a runner host over SSH, and records it as a GitHub
+/// Deployment (`payload.source: workpulse-local` / `workpulse-host`).
 abstract interface class LocalDeployer {
   /// Checks a deploy of [project] to [environment] at [ref] could start:
   /// the local clone exists, [ref] resolves to a commit, the recipe at that
@@ -584,25 +627,56 @@ abstract interface class LocalDeployer {
     required String ref,
   });
 
-  /// Checks out [plan]'s commit in a temporary worktree, creates the GitHub
-  /// deployment (status `in_progress`), and runs the recipe's command with
-  /// bash from the worktree root on a terminal, with the bound vault
+  /// Checks out [plan]'s commit (a temporary worktree here, or a tar of it
+  /// unpacked in a throwaway container on [host]), runs the recipe's
+  /// `checks` first when [runChecks] (stopping at the first failure, which
+  /// sets the `workpulse/checks` commit status to failure and creates no
+  /// deployment), then creates the GitHub deployment (status
+  /// `in_progress`) and runs the recipe's command with the bound vault
   /// secrets plus `DEPLOY_ENV` and `DEPLOY_REF` in its environment
   /// (docs/pipelines/deploy-contract.md). The exit code sets the final
-  /// status; the worktree is removed in every case.
+  /// status; the checkout is removed in every case.
   ///
   /// Fails without starting when the plan is blocked, a secret can't be
-  /// read, or a deploy of the project is already running.
-  Future<AppResult<LocalDeployRun>> run(LocalDeployPlan plan);
+  /// read, a deploy of the project is already running, or [host] can't run
+  /// it (no server, a public repo).
+  Future<AppResult<LocalDeployRun>> run(LocalDeployPlan plan, {bool runChecks = true, RunnerHost? host});
 
   /// Startup: deploys the last session left running are marked failed
   /// (locally and, best effort, on GitHub) and their worktrees removed.
   Future<void> recover();
 }
 
-// --- Agents (#92) -------------------------------------------------------------
+/// The Release board's data: what each linked repo has deployed and
+/// published, read from GitHub (no Actions minutes used).
+abstract interface class ReleaseBoardSource {
+  /// The default branch's checks, the deployments, the newest release and
+  /// tags, the recipe on the default branch and its publish targets' status.
+  Future<AppResult<RepoBoardSnapshot>> load(Project project);
 
-/// The AI that does the work: Claude Code's CLI, run headless.
+  /// Actions minutes [account] used this month against [included]; needs
+  /// the sign-in to read the account's billing usage.
+  Future<AppResult<ActionsMinutes>> actionsMinutes({required String account, required int included});
+}
+
+/// Reads the newest published version of each publish target (registries,
+/// stores). Never fails as a whole: a target that can't be read gets a
+/// [PublishState.error] or [PublishState.needsCredential] status.
+abstract interface class PublishStatusSource {
+  Future<List<PublishStatus>> statuses(Project project, List<PublishTarget> targets, {ReleaseInfo? release});
+}
+
+/// Prepare repo: proposes a recipe for a repo and opens a pull request with
+/// it (never pushes to the default branch).
+abstract interface class RepoPreparer {
+  Future<AppResult<RepoProposal>> propose(Project project);
+
+  /// Opens a PR adding `.workpulse/deploy.yml` and, when the sign-in may
+  /// change workflows, `.github/workflows/deploy.yml` (else its text goes in
+  /// the PR description). Returns the PR's URL.
+  Future<AppResult<Uri>> openPullRequest(Project project, RepoProposal proposal);
+}
+
 abstract interface class AgentRuntime {
   /// Where `claude` is, its version and whether it is signed in; NotFound when missing.
   Future<AppResult<CliInfo>> detect();
@@ -701,6 +775,29 @@ abstract interface class AgentChatRepo {
 
   /// Marks [threadId] as waiting on the user (a gate, a question, a block).
   Future<AppResult<void>> flag(String threadId);
+}
+
+/// How a fingerprint, face or screen-lock check ended.
+enum DeviceAuthResult {
+  /// The person confirmed.
+  ok,
+
+  /// They cancelled or failed the check.
+  cancelled,
+
+  /// No biometrics or screen lock set up, or the device cannot check.
+  unavailable,
+}
+
+/// The device's own check (fingerprint, face or screen lock) before the
+/// vault opens, a prod shell starts, or a merge or budget gate is approved
+/// from the phone. Failing closed: anything but [DeviceAuthResult.ok] means no.
+abstract interface class DeviceAuth {
+  /// Whether this device can check at all.
+  Future<bool> available();
+
+  /// Asks, with [reason] on the system sheet.
+  Future<DeviceAuthResult> confirm(String reason);
 }
 
 /// Installs and runs hosted apps: long-running compose projects that keep

@@ -18,7 +18,29 @@ abstract final class SecureKeys {
   /// Only present when "Remember on this device" is on.
   static const vaultKey = 'vault_key';
 
-  static const all = [githubToken, githubRefresh, googleToken, vaultKey];
+  /// Phone: the vault key, read only after a fingerprint, face or screen-lock check.
+  static const vaultDeviceKey = 'vault_key_device';
+
+  /// The sync key (derived from the vault key, opens no secrets), kept after
+  /// the vault was unlocked once so notes and settings sync while it is locked.
+  static const vaultSyncKey = 'vault_sync_key';
+
+  /// Desktop: the agents relay key (wrapped for each approved phone).
+  static const relayKey = 'relay_key';
+
+  /// Phone: its relay key pair (private, then public, base64, `|`-joined).
+  static const relayPhoneKey = 'relay_phone_key';
+
+  static const all = [
+    githubToken,
+    githubRefresh,
+    googleToken,
+    vaultKey,
+    vaultDeviceKey,
+    vaultSyncKey,
+    relayKey,
+    relayPhoneKey,
+  ];
 }
 
 /// Tokens and the optional vault key live only here (libsecret on Linux,

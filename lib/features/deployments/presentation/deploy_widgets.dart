@@ -46,6 +46,23 @@ const _grey = (fg: AppColors.textMuted, bg: Color(0xFF1A2130), dot: AppColors.id
   DeploymentState.unknown => ('Unknown', _grey),
 };
 
+/// Checks on a commit: label and colours.
+(String, PillColors) ciLook(CiState s) => switch (s) {
+  CiState.passed => ('Passed', _green),
+  CiState.failed => ('Failed', _red),
+  CiState.running => ('Running', _blue),
+  CiState.none => ('No checks', _grey),
+};
+
+/// A published version's colours.
+PillColors publishLook(PublishState s) => switch (s) {
+  PublishState.ok => _green,
+  PublishState.rollingOut => _blue,
+  PublishState.inReview || PublishState.needsCredential => _yellow,
+  PublishState.failed || PublishState.error => _red,
+  PublishState.missing => _grey,
+};
+
 /// "21s", "1m 05s", "2h 03m", "4d 1h" (never negative).
 String formatRunDuration(Duration d) => formatElapsed(d);
 

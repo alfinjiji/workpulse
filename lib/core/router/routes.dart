@@ -17,6 +17,10 @@ enum AppRoute {
   usage('/usage', 'System', Icons.monitor_heart_outlined, inSidebar: false, needsSystem: true),
   notifications('/notifications', 'Notifications', Icons.notifications_none, inSidebar: false),
   update('/update', 'App update', Icons.system_update_alt, inSidebar: false),
+  // The phone's bottom bar: server profiles, and everything not on the bar.
+  servers('/servers', 'Servers', Icons.dns_outlined, inSidebar: false),
+  more('/more', 'More', Icons.menu, inSidebar: false),
+  projects('/projects', 'Projects', Icons.folder_outlined, inSidebar: false),
   login('/login', 'Sign in', Icons.login, inSidebar: false);
 
   const AppRoute(

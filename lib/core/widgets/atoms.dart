@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../layout/phone_scope.dart';
+
 import '../theme/app_theme.dart';
 
 /// Small rounded label, e.g. a card's `backend` chip.
@@ -390,7 +392,36 @@ class AppDialog extends StatelessWidget {
   final Color? titleColor;
 
   @override
-  Widget build(BuildContext context) => Dialog(
+  Widget build(BuildContext context) {
+    // A phone gets the whole screen: header, scrolling body, footer at the bottom.
+    if (MediaQuery.sizeOf(context).width < kPhoneBreakpoint) {
+      return Dialog.fullscreen(
+        backgroundColor: AppColors.surface,
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DialogHeader(title: title, subtitle: subtitle, titleColor: titleColor),
+              Expanded(
+                child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 16), child: body),
+              ),
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                decoration: const BoxDecoration(
+                  color: Color(0xFF12171F),
+                  border: Border(top: BorderSide(color: AppColors.borderStrong)),
+                ),
+                child: footer,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return _desktop();
+  }
+
+  Widget _desktop() => Dialog(
     insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 56),
     alignment: Alignment.topCenter,
     child: ConstrainedBox(

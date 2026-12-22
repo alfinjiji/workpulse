@@ -256,6 +256,9 @@ class EncryptedVaultRepo implements VaultRepo {
   });
 
   @override
+  Future<bool> canOpen(String fingerprint) async => _key != null && await _key!.fingerprint() == fingerprint;
+
+  @override
   Future<AppResult<String>> keyFingerprint() => _guard(() async => _requireKey().fingerprint());
 
   @override

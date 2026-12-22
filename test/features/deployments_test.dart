@@ -43,12 +43,14 @@ Future<ProviderContainer> openDeployments(
   RecordingLinkOpener? links,
   RunnerHostRepo? hosts,
   bool settle = true,
+  DeploymentsTab tab = DeploymentsTab.runs,
 }) async {
   final c = await pumpApp(
     tester,
     links: links,
     overrides: [
       pipelinesEnabledProvider.overrideWithValue(true),
+      deploymentsTabProvider.overrideWith(() => _StartOn(tab)),
       runnerHostRepoProvider.overrideWithValue(hosts ?? FakeRunnerHostRepo(hosts: freshHosts())),
       ...overrides,
     ],
@@ -61,6 +63,15 @@ Future<ProviderContainer> openDeployments(
     await tester.pump();
   }
   return c;
+}
+
+/// Opens the Deployments page on [tab] (the app opens on the Release board).
+class _StartOn extends DeploymentsTabController {
+  _StartOn(this.tab);
+  final DeploymentsTab tab;
+
+  @override
+  DeploymentsTab build() => tab;
 }
 
 Future<void> openTab(WidgetTester tester, DeploymentsTab tab) async {
@@ -243,11 +254,47 @@ void main() {
       expect(find.text('feat/58-multipart'), findsOneWidget);
       expect(find.text(runs[0].shortSha), findsOneWidget);
 
-      await tapKey(tester, 'deploy.run.${runs[0].id}.open');
+      // Details: the popup opens the run on GitHub too.
+      await tapKey(tester, 'deploy.run.${runs[0].id}.details');
+      expect(find.byKey(const Key('run.details')), findsOneWidget);
+      await tapKey(tester, 'run.details.github');
       expect(links.opened, [runs[0].htmlUrl]);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
 
       final deploy = tester.widget<FilledButton>(find.byKey(const Key('deploy.deploy')));
       expect(deploy.onPressed, isNotNull);
+    });
+
+    testWidgets('details: why a job never ran (billing), its steps and its log', (tester) async {
+      final ci = FakeCiProvider();
+      final run = Seed.runs('nestofar').firstWhere((r) => r.isFailed && !r.isActive);
+      final jobId = run.id * 10 + 1;
+      ci.annotations[jobId] = const [
+        JobAnnotation(
+          level: AnnotationLevel.failure,
+          message:
+              'The job was not started because recent account payments have failed or your spending limit '
+              'needs to be increased.',
+        ),
+      ];
+      await openDeployments(tester, overrides: [ciProviderProvider.overrideWithValue(ci)]);
+      await tapKey(tester, 'deploy.run.${run.id}.details');
+      expect(find.byKey(const Key('run.details')), findsOneWidget);
+      expect(find.byKey(const Key('run.billing')), findsOneWidget);
+      // The failed job opens on its own: GitHub's reason and its steps.
+      expect(find.byKey(Key('run.job.$jobId')), findsOneWidget);
+      expect(find.textContaining('payments have failed'), findsNWidgets(2)); // banner + job
+      expect(find.text('Run checks'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(Key('run.job.$jobId.log')));
+      await tapKey(tester, 'run.job.$jobId.log');
+      final box = find.byKey(Key('run.job.$jobId.logBox'));
+      expect(box, findsOneWidget);
+      expect(
+        find.descendant(of: box, matching: find.textContaining('▸ Run checks\nRun checks: ok')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('picking a project shows its runs', (tester) async {
@@ -448,9 +495,13 @@ void main() {
         ],
       );
       await openDialog(tester);
-      expect(env('prod'), findsOneWidget);
-      expect(env('staging'), findsNothing);
-      expect(find.byKey(const Key('deploy.dialog.recipeHint')), findsOneWidget);
+      // One environment: a fixed label, no toggle.
+      expect(find.byKey(const Key('deploy.dialog.env')), findsNothing);
+      expect(
+        find.descendant(of: find.byKey(const Key('deploy.dialog.env.fixed')), matching: find.text('prod')),
+        findsOneWidget,
+      );
+      expect(find.text('The only environment in .workpulse/deploy.yml'), findsOneWidget);
       expect(find.text('Deploy to prod'), findsOneWidget);
       expect(find.byKey(const Key('deploy.dialog.confirm')), findsOneWidget);
       await tester.tap(find.byKey(const Key('dialog.close')));
@@ -704,7 +755,10 @@ void main() {
         findsOneWidget,
         reason: 'This machine preselected',
       );
-      expect(find.text('No allowed runner host is online: the deploy waits for one'), findsOneWidget);
+      expect(
+        find.textContaining('No allowed runner host is online: the deploy waits for one'),
+        findsOneWidget,
+      );
       // nestofar binds nothing for staging.
       expect(find.byKey(const Key('deploy.dialog.laptop.missing')), findsOneWidget);
       for (final n in ['DATABASE_URL', 'STRIPE_SECRET_KEY', 'SSH_DEPLOY_KEY']) {
@@ -721,6 +775,80 @@ void main() {
       expect(location(c), AppRoute.settings.path);
       expect(find.byKey(const Key('deploySecrets.var.SSH_DEPLOY_KEY')), findsOneWidget);
       expect(c.read(deploySecretsFocusProvider), isNull, reason: 'taken by the section');
+    });
+
+    testWidgets('Connect a server binds the SSH variables from the dialog; the check runs again', (
+      tester,
+    ) async {
+      await openDeployments(tester, hosts: FakeRunnerHostRepo(hosts: const []));
+      await openDialog(tester);
+      await pickEnv(tester, 'prod');
+      expect(find.byKey(const Key('deploy.dialog.laptop.missing.SSH_DEPLOY_KEY')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('deploy.dialog.laptop.connect')));
+      await tester.tap(find.byKey(const Key('deploy.dialog.laptop.connect')));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('bindServer.dialog')), findsOneWidget);
+      expect(find.byKey(const Key('bindServer.addServer')), findsOneWidget);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero)); // the seeded servers
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('bindServer.problem')), findsNothing);
+      await tester.tap(find.byKey(const Key('bindServer.save')));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('bindServer.dialog')), findsNothing);
+      expect(find.byKey(const Key('deploy.dialog')), findsOneWidget, reason: 'stays open');
+      expect(find.byKey(const Key('deploy.dialog.laptop.missing')), findsNothing);
+    });
+
+    testWidgets('the recipe is read again each time the dialog opens', (tester) async {
+      final recipes = {'nestofar': 'version: 1\ncommand: make deploy\nenvironments: [staging, prod]\n'};
+      await openDeployments(
+        tester,
+        overrides: [deployRecipeSourceProvider.overrideWithValue(FakeDeployRecipeSource(recipes))],
+      );
+      await openDialog(tester);
+      expect(find.byKey(const Key('deploy.dialog.env')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('dialog.close')));
+      await tester.pumpAndSettle();
+
+      recipes['nestofar'] = 'version: 1\ncommand: make deploy\nenvironments: [prod]\n'; // merged meanwhile
+      await openDialog(tester);
+      expect(find.byKey(const Key('deploy.dialog.env')), findsNothing);
+      expect(find.byKey(const Key('deploy.dialog.env.fixed')), findsOneWidget);
+    });
+
+    testWidgets('a clone checked out before the recipe existed can still deploy from this machine', (
+      tester,
+    ) async {
+      // Nothing in the working tree; the deployer reads the recipe at the
+      // fetched commit, so This machine stays open and its check decides.
+      await openDeployments(
+        tester,
+        overrides: [deployRecipeSourceProvider.overrideWithValue(FakeDeployRecipeSource(const {}))],
+      );
+      await openDialog(tester);
+      await tapKey(tester, 'deploy.dialog.runOn.laptop');
+      // The plan was checked against the recipe at the ref: its command and
+      // the secrets it still needs show.
+      expect(find.byKey(const Key('deploy.dialog.laptop.command')), findsOneWidget);
+      expect(find.byKey(const Key('deploy.dialog.laptop.missing')), findsOneWidget);
+    });
+
+    testWidgets('a recipe read from GitHub still needs a local clone for This machine', (tester) async {
+      await openDeployments(
+        tester,
+        hosts: FakeRunnerHostRepo(hosts: const []),
+        overrides: [deployHasCloneProvider.overrideWith((ref, id) async => false)],
+      );
+      await openDialog(tester);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('deploy.dialog.runOn.laptop')),
+          matching: find.text(kNoLocalClone),
+        ),
+        findsOneWidget,
+        reason: 'This machine is disabled with the reason',
+      );
     });
 
     testWidgets('a locked vault blocks it; unlocked, Deploy runs it in a Terminal tab', (tester) async {

@@ -108,6 +108,40 @@ class GitHubClient {
     return _send(used, () => _http.get(_api.resolve(path), headers: _headers(used)));
   }
 
+  /// A `GET` whose answer is text (a job log), with errors as for [get].
+  /// GitHub answers such endpoints with a redirect to short-lived storage;
+  /// that hop is followed without the token, which must not leave GitHub.
+  Future<AppResult<String>> getText(String path, {String? token}) async {
+    final used = token ?? await _token();
+    String? location;
+    final r = await _send(used, () async {
+      final req = http.Request('GET', _api.resolve(path))
+        ..headers.addAll(_headers(used))
+        ..followRedirects = false;
+      final res = await http.Response.fromStream(await _http.send(req));
+      if (res.isRedirect || (res.statusCode >= 300 && res.statusCode < 400)) {
+        location = res.headers['location'];
+        // An empty 200 so _send treats it as done; the hop follows below.
+        return http.Response('', 200, headers: res.headers);
+      }
+      return res;
+    }, text: true);
+    if (r case Err(:final error)) return Err(error);
+    final hop = location;
+    if (hop == null) return Ok(r.valueOrNull as String? ?? '');
+    try {
+      final res = await _http
+          .get(Uri.parse(hop), headers: const {'User-Agent': 'WorkPulse'})
+          .timeout(const Duration(seconds: 30));
+      if (res.statusCode >= 400) return Err(UnknownFailure('GitHub log storage returned ${res.statusCode}'));
+      return Ok(utf8.decode(res.bodyBytes, allowMalformed: true));
+    } on TimeoutException {
+      return const Err(NetworkFailure('GitHub did not answer in time'));
+    } on Exception catch (e) {
+      return Err(NetworkFailure("Can't reach GitHub ($e)"));
+    }
+  }
+
   /// A conditional `GET`: sends the cached `ETag` as `If-None-Match`, serves
   /// the cached body on `304 Not Modified` (which GitHub doesn't count
   /// against the budget), and caches a `200` body with its new `ETag`.
@@ -165,6 +199,7 @@ class GitHubClient {
     Object? Function()? notModified,
     void Function(http.Response res)? onResponse,
     bool write = false,
+    bool text = false,
   }) async {
     final http.Response res;
     try {
@@ -214,6 +249,7 @@ class GitHubClient {
       return Err(UnknownFailure('GitHub returned ${res.statusCode}'));
     }
     onResponse?.call(res);
+    if (text) return Ok(utf8.decode(res.bodyBytes, allowMalformed: true));
     if (res.bodyBytes.isEmpty) return const Ok(null);
     try {
       return Ok(jsonDecode(utf8.decode(res.bodyBytes)));

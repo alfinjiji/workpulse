@@ -98,6 +98,46 @@ void main() {
     expect(find.text('Deleted "MySQL primary"'), findsOneWidget);
   });
 
+  testWidgets('edit opens on the current values and saves over the same entry', (tester) async {
+    final c = await pumpApp(tester);
+    await openVault(tester);
+    await unlock(tester);
+    await tester.tap(find.byTooltip('Edit MySQL primary'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit credential'), findsOneWidget);
+    EditableText field(String key) => tester.widget<EditableText>(
+      find.descendant(of: find.byKey(Key(key)), matching: find.byType(EditableText)),
+    );
+    expect(field('credential.label').controller.text, 'MySQL primary');
+    expect(field('credential.username').controller.text, 'nest_app');
+    final before = (await tester.runAsync(() => c.read(vaultRepoProvider).reveal('nestofar-mysql-prod')))!;
+    expect(field('credential.secret').controller.text, before.valueOrNull);
+
+    await tester.enterText(find.byKey(const Key('credential.label')), 'MySQL primary (rotated)');
+    await tester.enterText(find.byKey(const Key('credential.secret')), 'n3w-p4ssw0rd');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('credential.save')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Saved changes to "MySQL primary (rotated)"'), findsOneWidget);
+    expect(find.text('MySQL primary (rotated)'), findsOneWidget);
+    final after = (await tester.runAsync(() => c.read(vaultRepoProvider).reveal('nestofar-mysql-prod')))!;
+    expect(after.valueOrNull, 'n3w-p4ssw0rd');
+  });
+
+  testWidgets('cancelling an edit changes nothing', (tester) async {
+    await pumpApp(tester);
+    await openVault(tester);
+    await unlock(tester);
+    await tester.tap(find.byTooltip('Edit MySQL primary'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('credential.label')), 'Something else');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('MySQL primary'), findsOneWidget);
+    expect(find.text('Something else'), findsNothing);
+  });
+
   testWidgets('Lock now hides everything again', (tester) async {
     await pumpApp(tester);
     await openVault(tester);

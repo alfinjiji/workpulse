@@ -27,6 +27,9 @@ class WriteGitHub {
   /// Repo variables by name (absent: 404).
   final vars = <String, String>{};
 
+  /// `.github/workflows/deploy.yml` on the default branch (absent: 404).
+  String? workflowFile;
+
   /// Answers to `POST …/dispatches` (status, body); default 200 with run 77.
   (int, Object?) dispatchAnswer = (200, {'workflow_run_id': 77});
 
@@ -76,6 +79,12 @@ class WriteGitHub {
         }
         vars[variable] = (jsonDecode(req.body) as Map<String, Object?>)['value']! as String;
         return _json(204, null);
+      case ('GET', '$base/contents/.github/workflows/deploy.yml'):
+        final file = workflowFile;
+        if (file == null || req.url.queryParameters['ref'] != defaultBranch) {
+          return _json(404, {'message': 'Not Found'});
+        }
+        return _json(200, {'encoding': 'base64', 'content': base64.encode(utf8.encode(file))});
       case ('POST', '$base/actions/workflows/deploy.yml/dispatches'):
         final (status, body) = dispatchAnswer;
         if (status == 200) {
@@ -273,6 +282,43 @@ void main() {
       expect(r.errorOrNull?.message, contains('Never'));
       expect(gh.log, isEmpty);
       await ci.dispose();
+    });
+
+    group('a deploy.yml without the contract inputs', () {
+      const handWritten = '''
+on:
+  push: {branches: [main]}
+  workflow_dispatch:
+    inputs:
+      diagnose: {type: boolean, default: false}
+jobs:
+  build: {runs-on: ubuntu-latest}
+  deploy: {needs: build, environment: production, runs-on: ubuntu-latest}
+''';
+
+      test('gets only the inputs it declares, run from the ref', () async {
+        final gh = WriteGitHub()..workflowFile = handWritten;
+        final (:ci, journal: _) = make(gh);
+        expect((await ci.dispatchDeploy('sandbox', VaultEnv.prod, ref: 'main')).isOk, isTrue);
+        expect(gh.bodies['POST $base/actions/workflows/deploy.yml/dispatches'], {
+          'ref': 'main',
+          'inputs': <String, Object?>{},
+          'return_run_details': true,
+        });
+        await ci.dispose();
+      });
+
+      test('another environment than its jobs deploy to is refused before anything is sent', () async {
+        final gh = WriteGitHub()..workflowFile = handWritten;
+        final (:ci, journal: _) = make(gh);
+        final r = await ci.dispatchDeploy('sandbox', VaultEnv.staging, ref: 'main');
+        expect(
+          r.errorOrNull?.message,
+          allOf(contains("Couldn't start the deploy"), contains('always deploys to production')),
+        );
+        expect(writes(gh), isEmpty);
+        await ci.dispose();
+      });
     });
 
     test('a rejected dispatch (422) still puts the variable back and says why', () async {

@@ -10,16 +10,36 @@ import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import '../../../core/widgets/status_dot.dart';
+import '../../settings/presentation/bind_server_dialog.dart';
 import '../../settings/presentation/settings_page.dart';
 import '../../terminal/presentation/terminal_controller.dart';
 import '../../vault/presentation/vault_controller.dart';
 import 'deployments_providers.dart';
 
 /// Why This machine is off for a project without a recipe in its clone.
-const kNoLocalRecipe = "No .workpulse/deploy.yml in this project's local clone";
+const kNoLocalClone = 'No local clone of this project: set its folder in Settings → Accounts & projects';
 
 /// Why GitHub-hosted is off for a project whose overflow policy is Never.
 const kHostedNotAllowed = "This project's overflow policy is Never (Settings → Pipelines)";
+
+/// Why Runner host (direct) is off for a public repo.
+const kHostPublicRepo = 'Runner hosts only run private repos';
+
+/// Why Runner host (direct) is off without a reachable host.
+const kNoDirectHost = 'No online runner host with a server profile to connect to';
+
+/// The runner host a direct deploy of [project] runs on: an online host
+/// with a server profile, a pinned one when the project is pinned.
+RunnerHost? directDeployHost(PipelineProject project, List<RunnerHost> hosts, DateTime now) {
+  final ok = [
+    for (final h in hosts)
+      if (h.serverId != null && h.health(now) == HostHealth.online) h,
+  ];
+  if (project.hostMode == HostMode.pinned) {
+    return ok.where((h) => project.pinnedHostIds.contains(h.id)).firstOrNull;
+  }
+  return ok.firstOrNull;
+}
 
 /// Opens the Deploy dialog for [project]. Completes with where the deploy
 /// runs once one was started (null: cancelled). A deploy from this machine
@@ -35,16 +55,21 @@ Future<DeployTarget?> showDeployDialog(
   String? initialRef,
   VaultEnv? initialEnv,
   DeployTarget? initialTarget,
-}) => showDialog<DeployTarget>(
-  context: context,
-  builder: (_) => DeployDialog(
-    project: project,
-    projectName: projectName,
-    initialRef: initialRef,
-    initialEnv: initialEnv,
-    initialTarget: initialTarget,
-  ),
-);
+}) {
+  // Read the recipe again: one read before a merge would offer old
+  // environments and variables.
+  ProviderScope.containerOf(context, listen: false).invalidate(deployRecipeProvider(project.projectId));
+  return showDialog<DeployTarget>(
+    context: context,
+    builder: (_) => DeployDialog(
+      project: project,
+      projectName: projectName,
+      initialRef: initialRef,
+      initialEnv: initialEnv,
+      initialTarget: initialTarget,
+    ),
+  );
+}
 
 /// Whether a runner host that may take [project]'s deploys is online (not
 /// gated): any `wp-deploy` host for the pool, a pinned host when pinned.
@@ -154,8 +179,36 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
   /// Why This machine can't be picked; null when it can.
   String? get _laptopReason {
     final r = ref.read(deployRecipeProvider(_id));
-    if (r.isLoading) return 'Reading .workpulse/deploy.yml…';
-    return _recipe == null ? (_recipeError ?? kNoLocalRecipe) : null;
+    final clone = ref.read(deployHasCloneProvider(_id));
+    if (r.isLoading || clone.isLoading) return 'Reading .workpulse/deploy.yml…';
+    // The recipe may come from GitHub, but the deploy runs in a worktree of
+    // the local clone.
+    if (clone.value != true) return kNoLocalClone;
+    if (_recipe != null) return null;
+    if (_recipeError case final e?) return e;
+    // No recipe found, but the clone is there: the deployer fetches origin
+    // and reads the recipe at the deployed commit, so let its check (the
+    // plan) say whether that commit has one.
+    return null;
+  }
+
+  RunnerHost? get _directHost {
+    final hosts = ref.read(runnerHostsProvider).value ?? const <RunnerHost>[];
+    return directDeployHost(widget.project, hosts, DateTime.now());
+  }
+
+  bool get _publicRepo =>
+      (ref.read(projectsProvider).value ?? const <Project>[])
+          .where((p) => p.id == _id)
+          .firstOrNull
+          ?.isPublic ??
+      false;
+
+  /// Why Runner host (direct) can't be picked; null when it can.
+  String? get _hostReason {
+    if (_laptopReason case final r?) return r;
+    if (_publicRepo) return kHostPublicRepo;
+    return _directHost == null ? kNoDirectHost : null;
   }
 
   bool get _hostOnline {
@@ -168,10 +221,23 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
       _runOnPicked ??
       switch (widget.initialTarget) {
         DeployTarget.laptop when _laptopReason == null => DeployTarget.laptop,
+        DeployTarget.host when _hostReason == null => DeployTarget.host,
         DeployTarget.hosted when _hostedAllowed => DeployTarget.hosted,
-        _ => !_hostOnline && _laptopReason == null ? DeployTarget.laptop : DeployTarget.pool,
+        _ =>
+          defaultTargetWithoutMinutes(
+                minutes: ref.read(actionsMinutesValueProvider),
+                laptopAvailable: _laptopReason == null,
+                hostAvailable: _hostReason == null,
+              ) ??
+              (!_hostOnline && _laptopReason == null ? DeployTarget.laptop : DeployTarget.pool),
       };
   bool get _laptop => _runOn == DeployTarget.laptop;
+
+  /// Runs the recipe without GitHub Actions (this machine or a host).
+  bool get _direct => _runOn == DeployTarget.laptop || _runOn == DeployTarget.host;
+
+  /// The recipe's checks are skipped when GitHub already passed this commit.
+  bool get _checksPassed => _head?.valueOrNull?.ci == CiState.passed;
   bool get _hostedAllowed => widget.project.overflow is! NeverOverflow;
   bool get _needsTypedProd => _env == VaultEnv.prod && _confirmProd;
   String get _id => widget.project.projectId;
@@ -240,7 +306,7 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
       !_looking &&
       _ref.text.trim().isNotEmpty &&
       !_refUnknown &&
-      (!_laptop || (!_planning && _planKeyDone == _plannedKey && (_plan?.valueOrNull?.canStart ?? false))) &&
+      (!_direct || (!_planning && _planKeyDone == _plannedKey && (_plan?.valueOrNull?.canStart ?? false))) &&
       (!_needsTypedProd || _confirm.text.trim() == 'prod');
 
   /// What a check of This machine depends on; a new key checks again.
@@ -274,8 +340,18 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
     });
     final target = _runOn;
     final AppResult<Object?> r;
-    if (target == DeployTarget.laptop) {
-      final run = await ref.read(localDeployerProvider).run(_plan!.valueOrNull!);
+    if (target == DeployTarget.laptop || target == DeployTarget.host) {
+      final host = target == DeployTarget.host ? _directHost : null;
+      if (target == DeployTarget.host && host == null) {
+        setState(() {
+          _busy = false;
+          _error = kNoDirectHost;
+        });
+        return;
+      }
+      final run = await ref
+          .read(localDeployerProvider)
+          .run(_plan!.valueOrNull!, runChecks: !_checksPassed, host: host);
       if (run case Ok(:final value)) unawaited(ref.read(terminalTabsProvider.notifier).openDeploy(value));
       r = run;
     } else {
@@ -307,6 +383,31 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
     router?.go(AppRoute.settings.path);
   }
 
+  /// Binds the server-connection variables in [names] to a server profile
+  /// (picked, or added on the spot); the check runs again once bound.
+  Future<void> _connectServer(List<String> names) async {
+    final env = _env;
+    final choice = await showBindServerDialog(context, projectId: _id, environment: env, names: names);
+    if (choice == null || !mounted) return;
+    final store = ref.read(deploySecretBindingStoreProvider);
+    for (final MapEntry(key: name, value: field) in choice.fields.entries) {
+      final r = await store.bind(
+        DeploySecretBinding.server(
+          projectId: _id,
+          environment: env,
+          envVar: name,
+          serverId: choice.serverId,
+          field: field,
+        ),
+      );
+      if (!mounted) return;
+      if (r case Err(:final error)) {
+        setState(() => _error = error.message);
+        return;
+      }
+    }
+  }
+
   void _openVault() {
     final router = GoRouter.maybeOf(context);
     Navigator.of(context).pop();
@@ -317,11 +418,20 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
   Widget build(BuildContext context) {
     // Rebuilds once the recipe and hosts are read; the getters read them.
     ref.watch(deployRecipeProvider(_id));
+    ref.watch(deployHasCloneProvider(_id));
     ref.watch(runnerHostsProvider);
+    ref.watch(projectsProvider);
+    final minutes = ref.watch(actionsMinutesValueProvider);
     final unlocked = ref.watch(vaultSessionProvider.select((s) => s.unlocked));
     final bindings = ref.watch(deploySecretBindingsProvider(_id)).value ?? const <DeploySecretBinding>[];
     final laptopReason = _laptopReason;
-    if (_laptop && !_looking && !_refUnknown && _ref.text.trim().isNotEmpty) {
+    final hostReason = _hostReason;
+    final minutesNote = switch (minutes) {
+      null => '',
+      final m when m.exhausted => ' · Actions minutes used up',
+      final m => ' · ${m.left} Actions min left',
+    };
+    if (_direct && !_looking && !_refUnknown && _ref.text.trim().isNotEmpty) {
       final key = _planKey(unlocked, bindings);
       if (key != _plannedKey) {
         _plannedKey = key;
@@ -351,23 +461,34 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const FieldLabel('Environment'),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Segmented<VaultEnv>(
-                key: const Key('deploy.dialog.env'),
-                semanticLabel: 'Environment',
-                options: {for (final e in _envs) e: e.name},
-                value: _env,
-                selectedBg: prod ? AppColors.prodBg : AppColors.navActive,
-                selectedFg: prod ? AppColors.prodText : AppColors.textStrong,
-                onChanged: _busy
-                    ? (_) {}
-                    : (e) => setState(() {
-                        _picked = e;
-                        _error = null;
-                      }),
+            if (_envs.length == 1)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: StatusPill(
+                  key: const Key('deploy.dialog.env.fixed'),
+                  label: _env.name,
+                  fg: prod ? AppColors.prodText : AppColors.textStrong,
+                  bg: prod ? AppColors.prodBg : AppColors.navActive,
+                ),
+              )
+            else
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Segmented<VaultEnv>(
+                  key: const Key('deploy.dialog.env'),
+                  semanticLabel: 'Environment',
+                  options: {for (final e in _envs) e: e.name},
+                  value: _env,
+                  selectedBg: prod ? AppColors.prodBg : AppColors.navActive,
+                  selectedFg: prod ? AppColors.prodText : AppColors.textStrong,
+                  onChanged: _busy
+                      ? (_) {}
+                      : (e) => setState(() {
+                          _picked = e;
+                          _error = null;
+                        }),
+                ),
               ),
-            ),
             if (_recipeError case final e?)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -378,12 +499,14 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
                 ),
               )
             else if (widget.environments == null && _recipe != null)
-              const Padding(
-                padding: EdgeInsets.only(top: 6),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
                 child: Text(
-                  'Environments from .workpulse/deploy.yml',
-                  key: Key('deploy.dialog.recipeHint'),
-                  style: TextStyle(fontSize: 12, color: AppColors.textFaint),
+                  _envs.length == 1
+                      ? 'The only environment in .workpulse/deploy.yml'
+                      : 'Environments from .workpulse/deploy.yml',
+                  key: const Key('deploy.dialog.recipeHint'),
+                  style: const TextStyle(fontSize: 12, color: AppColors.textFaint),
                 ),
               ),
             const SizedBox(height: 18),
@@ -407,8 +530,8 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
               text: widget.project.hostMode == HostMode.hostedOnly
                   ? 'Where RUNS_ON_DEPLOY points (this project uses GitHub-hosted runners only)'
                   : _hostOnline
-                  ? 'A wp-deploy runner on your runner hosts'
-                  : 'No allowed runner host is online: the deploy waits for one',
+                  ? 'A wp-deploy runner on your runner hosts$minutesNote'
+                  : 'No allowed runner host is online: the deploy waits for one$minutesNote',
               icon: Icons.dns_outlined,
               selected: _runOn == DeployTarget.pool,
               onTap: _busy ? null : () => _pickRunOn(DeployTarget.pool),
@@ -416,7 +539,8 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
             _RunOnOption(
               key: const Key('deploy.dialog.runOn.hosted'),
               title: 'GitHub-hosted',
-              text: 'ubuntu-24.04 for this deploy only: RUNS_ON_DEPLOY is switched, then put back',
+              text:
+                  'ubuntu-24.04 for this deploy only: RUNS_ON_DEPLOY is switched, then put back$minutesNote',
               icon: Icons.cloud_outlined,
               selected: _runOn == DeployTarget.hosted,
               disabledReason: _hostedAllowed ? null : kHostedNotAllowed,
@@ -433,11 +557,24 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
               disabledReason: laptopReason,
               onTap: _busy ? null : () => _pickRunOn(DeployTarget.laptop),
             ),
-            if (_laptop)
+            _RunOnOption(
+              key: const Key('deploy.dialog.runOn.host'),
+              title: 'Runner host (direct)',
+              text:
+                  'Runs .workpulse/deploy.yml on ${_directHost?.name ?? 'a runner host'} over SSH, '
+                  'no Actions minutes; recorded on GitHub',
+              icon: Icons.terminal,
+              selected: _runOn == DeployTarget.host,
+              disabledReason: hostReason,
+              onTap: _busy ? null : () => _pickRunOn(DeployTarget.host),
+            ),
+            if (_direct)
               _LaptopCheck(
                 plan: _plan,
+                checksPassed: _checksPassed,
                 checking: _planning || _looking,
                 onBind: _busy ? null : _openBindings,
+                onConnect: _busy ? null : _connectServer,
                 onUnlock: _busy ? null : _openVault,
               ),
             if (_needsTypedProd) ...[
@@ -489,6 +626,7 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
                               DeployTarget.hosted =>
                                 'Switching to GitHub-hosted, dispatching, switching back…',
                               DeployTarget.laptop => 'Checking out, recording on GitHub, starting…',
+                              DeployTarget.host => 'Packing the commit, connecting to the host…',
                               DeployTarget.pool => 'Dispatching…',
                             },
                             maxLines: 2,
@@ -726,11 +864,24 @@ class _ProdConfirm extends StatelessWidget {
 /// This machine's check: the commit and command, or what blocks it (missing
 /// bindings with a way to bind them, a locked vault, a recipe problem).
 class _LaptopCheck extends StatelessWidget {
-  const _LaptopCheck({required this.plan, required this.checking, this.onBind, this.onUnlock});
+  const _LaptopCheck({
+    required this.plan,
+    required this.checking,
+    this.checksPassed = false,
+    this.onBind,
+    this.onConnect,
+    this.onUnlock,
+  });
 
   final AppResult<LocalDeployPlan>? plan;
+
+  /// GitHub already passed the commit: the recipe's checks are skipped.
+  final bool checksPassed;
   final bool checking;
   final VoidCallback? onBind;
+
+  /// Binds the given server-connection variables to a server profile.
+  final void Function(List<String> names)? onConnect;
   final VoidCallback? onUnlock;
 
   @override
@@ -761,31 +912,67 @@ class _LaptopCheck extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 12),
         ),
+        if (p.recipe.checks.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            checksPassed
+                ? 'Checks skipped: GitHub CI already passed this commit'
+                : 'Runs first, deploys only if all pass: ${p.recipe.checks.map((c) => c.name).join(', ')}',
+            key: const Key('deploy.dialog.laptop.checks'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: muted,
+          ),
+        ],
         if (p.missingBindings case final missing when missing.isNotEmpty) ...[
           const SizedBox(height: 6),
           Text(
-            'No vault entry bound for ${p.environment.name}:',
+            'Nothing bound for ${p.environment.name}:',
             key: const Key('deploy.dialog.laptop.missing'),
             style: danger,
           ),
-          for (final n in missing)
-            Padding(
-              padding: const EdgeInsets.only(left: 10, top: 2),
-              child: Text(
-                n,
-                key: Key('deploy.dialog.laptop.missing.$n'),
-                style: AppText.mono.copyWith(fontSize: 12, color: AppColors.dangerText),
+          Padding(
+            padding: const EdgeInsets.only(left: 10, top: 2),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 2,
+              children: [
+                for (final n in missing)
+                  Text(
+                    n,
+                    key: Key('deploy.dialog.laptop.missing.$n'),
+                    style: AppText.mono.copyWith(fontSize: 12, color: AppColors.dangerText),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if ([
+                    for (final n in missing)
+                      if (ServerSecretField.guess(n) != null) n,
+                  ]
+                  case final server when server.isNotEmpty)
+                FilledButton.icon(
+                  key: const Key('deploy.dialog.laptop.connect'),
+                  onPressed: onConnect == null ? null : () => onConnect!(server),
+                  icon: const Icon(Icons.dns_outlined, size: 16),
+                  label: Text(
+                    server.length == missing.length
+                        ? 'Connect a server'
+                        : 'Connect a server (${server.length})',
+                  ),
+                ),
+              OutlinedButton.icon(
+                key: const Key('deploy.dialog.laptop.bind'),
+                onPressed: onBind,
+                icon: const Icon(Icons.link, size: 16),
+                label: const Text('Set values'),
               ),
-            ),
-          const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(
-              key: const Key('deploy.dialog.laptop.bind'),
-              onPressed: onBind,
-              icon: const Icon(Icons.link, size: 16),
-              label: const Text('Bind vault entry'),
-            ),
+            ],
           ),
         ] else if (p.needsVault && p.vaultLocked) ...[
           const SizedBox(height: 6),

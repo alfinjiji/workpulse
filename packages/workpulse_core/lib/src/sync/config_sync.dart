@@ -6,6 +6,7 @@ import '../crypto/crypto_box.dart';
 import '../failures.dart';
 import '../ports/ports.dart';
 import '../result.dart';
+import 'multi_sync.dart';
 import 'notes_sync.dart';
 
 /// The settings that sync between a user's devices.
@@ -154,8 +155,11 @@ final class ConfigSyncing extends ConfigSyncStatus {
 }
 
 final class ConfigSynced extends ConfigSyncStatus {
-  const ConfigSynced(this.at);
+  const ConfigSynced(this.at, {this.warning});
   final DateTime at;
+
+  /// A backend that was skipped while the others synced.
+  final String? warning;
 }
 
 final class ConfigSyncFailed extends ConfigSyncStatus {
@@ -189,7 +193,7 @@ class ConfigSync {
 
   final ConfigSyncLocal _local;
   final ConfigSyncRemote _remote;
-  final VaultRepo _vault;
+  final SyncSealer _vault;
   final DateTime Function() _clock;
   Future<ConfigSyncStatus>? _running;
 
@@ -225,7 +229,7 @@ class ConfigSync {
         final file = ConfigFile.decode(text);
         if (file == null) return const ConfigSyncOutdated();
         id = file.id;
-        if (file.blob.keyFingerprint == fingerprint) {
+        if (file.blob.keyFingerprint == fingerprint || await _vault.canOpen(file.blob.keyFingerprint)) {
           remote = ConfigFile.decodeBody(
             _value(await _vault.openBlob(file.blob, context: ConfigFile.context)),
           );
@@ -248,7 +252,7 @@ class ConfigSync {
       final merged = <ConfigKind, List<SyncRecord>>{};
       for (final kind in ConfigKind.values) {
         final theirs = remote[kind] ?? const <SyncRecord>[];
-        var mine = read[kind] ?? const <ConfigItem>[];
+        var mine = _settleDeletes(read[kind] ?? const <ConfigItem>[], theirs, now);
         if (first && kind == ConfigKind.server) mine = _dedupeServers(mine, theirs, now);
         merged[kind] = mergeRecords(
           // A real edit counts as changed, so newest wins. A seed counts as
@@ -277,9 +281,47 @@ class ConfigSync {
       }
       await _local.apply(merged, read: read);
       await _local.setSyncedFile(id);
-      return ConfigSynced(now);
+      final r = _remote;
+      return ConfigSynced(now, warning: r is SyncWarnings ? (r as SyncWarnings).warning : null);
     }
     return const ConfigSyncFailed('Another device keeps writing; trying again later.');
+  }
+
+  /// Tombstones written before this rule existed may delete items their
+  /// device never had: a phone that linked and unlinked a repo of its own
+  /// before its first sync deleted the desktop's link of it. Up to this date,
+  /// such a tombstone doesn't beat an item of unknown age.
+  static final repairDeletesBefore = DateTime.utc(2027, 1, 15);
+
+  /// A delete only reaches what the deleting device knew about:
+  /// - a delete made here before this device ever synced the item is about
+  ///   this device's own copy, so the other devices' copy stays;
+  /// - an item here of unknown age (from before edits were recorded) beats an
+  ///   old tombstone (see [repairDeletesBefore]), and is dated [now] so the
+  ///   other devices take it back.
+  static List<ConfigItem> _settleDeletes(List<ConfigItem> mine, List<SyncRecord> theirs, DateTime now) {
+    final byId = {for (final r in theirs) r.id: r};
+    final out = <ConfigItem>[];
+    for (final i in mine) {
+      final r = byId[i.record.id];
+      if (r != null && i.record.deleted && !r.deleted && i.syncedHash == null) continue;
+      if (r != null &&
+          r.deleted &&
+          !i.record.deleted &&
+          i.record.updatedAt.millisecondsSinceEpoch == 0 &&
+          r.updatedAt.isBefore(repairDeletesBefore)) {
+        final after = r.updatedAt.add(const Duration(milliseconds: 1));
+        out.add(
+          ConfigItem(
+            SyncRecord(id: i.record.id, updatedAt: now.isAfter(after) ? now : after, data: i.record.data),
+            inUse: i.inUse,
+          ),
+        );
+        continue;
+      }
+      out.add(i);
+    }
+    return out;
   }
 
   /// On the first sync, the same project, host, port and user on both sides is

@@ -1,4 +1,5 @@
 import '../models/agents.dart';
+import '../models/deploy_board.dart';
 import '../models/docker.dart';
 import '../models/github.dart';
 import '../models/notes.dart';
@@ -668,10 +669,39 @@ abstract final class Seed {
   /// Each project's `.workpulse/deploy.yml`, as text.
   static const deployRecipes = {
     'nestofar': '''
-version: 1
+version: 2
+checks:
+  - name: Lint
+    run: make lint
+  - name: Test
+    run: make test
 command: make deploy ENV=\$DEPLOY_ENV
 environments: [staging, prod]
 env: [DATABASE_URL, STRIPE_SECRET_KEY, SSH_DEPLOY_KEY]
+publish:
+  - kind: github-release
+  - kind: docker
+    image: ghcr.io/alfinjiji/nestofar
+''',
+    'expense-tracker': '''
+version: 2
+checks:
+  - name: Install
+    run: flutter pub get
+  - name: Test
+    run: flutter test
+command: ./scripts/deploy.sh \$DEPLOY_ENV
+environments: [staging, prod]
+env: [FIREBASE_TOKEN]
+publish:
+  - kind: github-release
+  - kind: play
+    package: com.alfinjiji.expense
+    track: production
+    secret: PLAY_SERVICE_ACCOUNT_JSON
+  - kind: appstore
+    bundleId: com.alfinjiji.expense
+    secret: APP_STORE_CONNECT_KEY
 ''',
   };
 
@@ -1280,4 +1310,61 @@ env: [DATABASE_URL, STRIPE_SECRET_KEY, SSH_DEPLOY_KEY]
       ),
     ];
   }
+  // --- Release board -------------------------------------------------------------
+
+  /// Each repo's newest GitHub release.
+  static final releases = <String, ReleaseInfo>{
+    'nestofar': ReleaseInfo(
+      tag: 'v2.8.0',
+      publishedAt: now.subtract(const Duration(hours: 1)),
+      url: Uri.parse('https://github.com/alfinjiji/nestofar/releases/tag/v2.8.0'),
+    ),
+    'core-be': ReleaseInfo(tag: 'v2.4.1', publishedAt: now.subtract(const Duration(days: 2))),
+    'expense-tracker': ReleaseInfo(tag: 'v3.4.0', publishedAt: now.subtract(const Duration(days: 1))),
+  };
+
+  /// Commit → tag, so deployed commits show as versions.
+  static const tagsBySha = {
+    'c4da9561e2f0a7b3d8e94c1f5a6b2d7e8f9a0b1c': 'v2.8.0',
+    '2aac8a2b7c1d3e4f5a6b7c8d9e0f1a2b3c4d5e6f': 'v2.7.3',
+    '8709c36a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e': 'v2.4.1',
+  };
+
+  /// The default branch's head commit per repo.
+  static const boardHeads = {
+    'nestofar': 'c4da9561e2f0a7b3d8e94c1f5a6b2d7e8f9a0b1c',
+    'core-be': '8709c36a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e',
+    'expense-tracker': '5be1d0c2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8',
+  };
+
+  /// The default branch's checks per repo.
+  static const boardChecks = {
+    'nestofar': BoardChecks(state: CiState.passed, byWorkPulse: true),
+    'core-be': BoardChecks(state: CiState.failed, failing: 'Test'),
+    'expense-tracker': BoardChecks(state: CiState.running),
+  };
+
+  /// A sample status for [target].
+  static PublishStatus publishStatus(PublishTarget target, ReleaseInfo? release) => switch (target.kind) {
+    PublishKind.githubRelease => PublishStatus(
+      target: target,
+      state: release == null ? PublishState.missing : PublishState.ok,
+      version: release?.tag,
+      url: release?.url,
+    ),
+    PublishKind.docker => PublishStatus(target: target, state: PublishState.ok, version: '2.8.0'),
+    PublishKind.play => PublishStatus(
+      target: target,
+      state: PublishState.rollingOut,
+      version: '340 (3.4.0)',
+      detail: '20% rollout',
+    ),
+    PublishKind.appstore => PublishStatus(
+      target: target,
+      state: PublishState.inReview,
+      version: '3.4.0',
+      detail: 'In review',
+    ),
+    _ => PublishStatus(target: target, state: PublishState.ok, version: release?.tag.replaceFirst('v', '')),
+  };
 }

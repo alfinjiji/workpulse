@@ -80,6 +80,12 @@ class PullsController extends Notifier<PullsView> {
     _save();
   }
 
+  /// Shows exactly [ids] (empty: every project).
+  void setProjects(Set<String> ids) {
+    state = state.copyWith(projectIds: ids);
+    _save();
+  }
+
   void allProjects() {
     state = state.copyWith(projectIds: const {});
     _save();

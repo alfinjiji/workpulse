@@ -2,11 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
-import '../../../core/link_opener.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import 'deploy_widgets.dart';
+import 'run_details.dart';
 import 'deployments_page.dart';
 import 'deployments_providers.dart';
 
@@ -153,162 +153,173 @@ class _RunRowState extends ConsumerState<_RunRow> {
       ].join('\n'),
     };
     const sub = TextStyle(fontSize: 12, color: AppColors.textMuted);
-    return Padding(
+    return InkWell(
       key: Key('deploy.run.${run.id}'),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: Row(
-        children: [
-          Expanded(
-            flex: flex[0],
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: StatusPill(label: label, fg: look.fg, bg: look.bg, dot: look.dot),
+      // The whole row opens what is running: jobs, steps, why, logs.
+      onTap: () => showRunDetails(context, id, run),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Row(
+          children: [
+            Expanded(
+              flex: flex[0],
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: StatusPill(label: label, fg: look.fg, bg: look.bg, dot: look.dot),
+              ),
             ),
-          ),
-          Expanded(
-            flex: flex[1],
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${run.name} #${run.runNumber}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                ),
-                if (run.displayTitle case final t? when t != run.name)
-                  Text(t, maxLines: 1, overflow: TextOverflow.ellipsis, style: sub),
-              ],
-            ),
-          ),
-          Expanded(
-            flex: flex[2],
-            child: Text(
-              run.headBranch,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppText.mono.copyWith(color: AppColors.textSecondary),
-            ),
-          ),
-          Expanded(
-            flex: flex[3],
-            child: Text(run.shortSha, style: AppText.mono.copyWith(color: AppColors.textSecondary)),
-          ),
-          Expanded(
-            flex: flex[4],
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  run.actor,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 13),
-                ),
-                Text('${eventLabel(run.event)} · ${formatRelative(run.createdAt)}', maxLines: 1, style: sub),
-              ],
-            ),
-          ),
-          Expanded(
-            flex: flex[5],
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Tooltip(
-                  key: Key('deploy.run.${run.id}.duration'),
-                  message: durationTip,
-                  waitDuration: const Duration(milliseconds: 300),
-                  child: Text(duration, style: const TextStyle(fontSize: 13)),
-                ),
-                if (_error case final e?)
-                  Tooltip(
-                    message: e,
-                    child: Text(
-                      e,
-                      key: Key('deploy.run.${run.id}.error'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: AppColors.dangerText),
-                    ),
-                  )
-                else
+            Expanded(
+              flex: flex[1],
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    runNote(run, hosts),
-                    key: Key('deploy.run.${run.id}.note'),
+                    '${run.name} #${run.runNumber}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                  ),
+                  if (run.displayTitle case final t? when t != run.name)
+                    Text(t, maxLines: 1, overflow: TextOverflow.ellipsis, style: sub),
+                ],
+              ),
+            ),
+            Expanded(
+              flex: flex[2],
+              child: Text(
+                run.headBranch,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.mono.copyWith(color: AppColors.textSecondary),
+              ),
+            ),
+            Expanded(
+              flex: flex[3],
+              child: Text(run.shortSha, style: AppText.mono.copyWith(color: AppColors.textSecondary)),
+            ),
+            Expanded(
+              flex: flex[4],
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    run.actor,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                  Text(
+                    '${eventLabel(run.event)} · ${formatRelative(run.createdAt)}',
+                    maxLines: 1,
                     style: sub,
                   ),
-              ],
+                ],
+              ),
             ),
-          ),
-          Expanded(
-            flex: flex[6],
-            child: Row(
-              children: [
-                _ActionIcon(
-                  key: Key('deploy.run.${run.id}.open'),
-                  tooltip: 'Open on GitHub',
-                  icon: Icons.open_in_new,
-                  onPressed: () => ref.read(linkOpenerProvider).open(run.htmlUrl),
-                ),
-                if (_busy)
-                  SizedBox.square(
-                    key: Key('deploy.run.${run.id}.busy'),
-                    dimension: 30,
-                    child: const Center(
-                      child: SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)),
-                    ),
-                  )
-                else ...[
-                  if (run.isActive)
-                    _ActionIcon(
-                      key: Key('deploy.run.${run.id}.cancel'),
-                      tooltip: 'Cancel',
-                      icon: Icons.stop_circle_outlined,
-                      onPressed: () => _act((ci) => ci.cancel(id, run.id)),
-                    ),
-                  if (canMoveToHosted(run, hostedAllowed: widget.hostedAllowed, now: now))
-                    _ActionIcon(
-                      key: Key('deploy.run.${run.id}.hosted'),
-                      tooltip: 'Re-run on GitHub-hosted (cancels it, then runs it on ubuntu-24.04)',
-                      icon: Icons.cloud_upload_outlined,
-                      onPressed: () => _act((ci) => ci.rerunOnHosted(id, run.id)),
-                    ),
-                  if (!run.isActive && run.isFailed)
-                    _ActionIcon(
-                      key: Key('deploy.run.${run.id}.rerunFailed'),
-                      tooltip: 'Re-run failed jobs',
-                      icon: Icons.replay,
-                      onPressed: () => _act((ci) => ci.rerun(id, run.id, failedOnly: true)),
-                    ),
-                  if (widget.project case final project?
-                      when !run.isActive && run.isFailed && isDeployRun(run))
-                    _ActionIcon(
-                      key: Key('deploy.run.${run.id}.local'),
-                      tooltip: 'Deploy this commit from this machine (${run.shortSha})',
-                      icon: Icons.laptop_outlined,
-                      onPressed: () => openDeploy(
-                        context,
-                        ref,
-                        project,
-                        initialRef: run.headSha,
-                        initialEnv: deployEnvOf(run),
-                        initialTarget: DeployTarget.laptop,
+            Expanded(
+              flex: flex[5],
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Tooltip(
+                    key: Key('deploy.run.${run.id}.duration'),
+                    message: durationTip,
+                    waitDuration: const Duration(milliseconds: 300),
+                    child: Text(duration, style: const TextStyle(fontSize: 13)),
+                  ),
+                  if (_error case final e?)
+                    Tooltip(
+                      message: e,
+                      child: Text(
+                        e,
+                        key: Key('deploy.run.${run.id}.error'),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, color: AppColors.dangerText),
                       ),
-                    ),
-                  if (!run.isActive)
-                    _ActionIcon(
-                      key: Key('deploy.run.${run.id}.rerun'),
-                      tooltip: 'Re-run all jobs',
-                      icon: run.isFailed ? Icons.replay_circle_filled_outlined : Icons.replay,
-                      onPressed: () => _act((ci) => ci.rerun(id, run.id)),
+                    )
+                  else
+                    Text(
+                      runNote(run, hosts),
+                      key: Key('deploy.run.${run.id}.note'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: sub,
                     ),
                 ],
-              ],
+              ),
             ),
-          ),
-        ],
+            Expanded(
+              flex: flex[6],
+              child: Row(
+                children: [
+                  _ActionIcon(
+                    key: Key('deploy.run.${run.id}.details'),
+                    tooltip: 'Details: jobs, steps and logs',
+                    icon: Icons.list_alt,
+                    onPressed: () => showRunDetails(context, id, run),
+                  ),
+                  if (_busy)
+                    SizedBox.square(
+                      key: Key('deploy.run.${run.id}.busy'),
+                      dimension: 30,
+                      child: const Center(
+                        child: SizedBox.square(
+                          dimension: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
+                    )
+                  else ...[
+                    if (run.isActive)
+                      _ActionIcon(
+                        key: Key('deploy.run.${run.id}.cancel'),
+                        tooltip: 'Cancel',
+                        icon: Icons.stop_circle_outlined,
+                        onPressed: () => _act((ci) => ci.cancel(id, run.id)),
+                      ),
+                    if (canMoveToHosted(run, hostedAllowed: widget.hostedAllowed, now: now))
+                      _ActionIcon(
+                        key: Key('deploy.run.${run.id}.hosted'),
+                        tooltip: 'Re-run on GitHub-hosted (cancels it, then runs it on ubuntu-24.04)',
+                        icon: Icons.cloud_upload_outlined,
+                        onPressed: () => _act((ci) => ci.rerunOnHosted(id, run.id)),
+                      ),
+                    if (!run.isActive && run.isFailed)
+                      _ActionIcon(
+                        key: Key('deploy.run.${run.id}.rerunFailed'),
+                        tooltip: 'Re-run failed jobs',
+                        icon: Icons.replay,
+                        onPressed: () => _act((ci) => ci.rerun(id, run.id, failedOnly: true)),
+                      ),
+                    if (widget.project case final project?
+                        when !run.isActive && run.isFailed && isDeployRun(run))
+                      _ActionIcon(
+                        key: Key('deploy.run.${run.id}.local'),
+                        tooltip: 'Deploy this commit from this machine (${run.shortSha})',
+                        icon: Icons.laptop_outlined,
+                        onPressed: () => openDeploy(
+                          context,
+                          ref,
+                          project,
+                          initialRef: run.headSha,
+                          initialEnv: deployEnvOf(run),
+                          initialTarget: DeployTarget.laptop,
+                        ),
+                      ),
+                    if (!run.isActive)
+                      _ActionIcon(
+                        key: Key('deploy.run.${run.id}.rerun'),
+                        tooltip: 'Re-run all jobs',
+                        icon: run.isFailed ? Icons.replay_circle_filled_outlined : Icons.replay,
+                        onPressed: () => _act((ci) => ci.rerun(id, run.id)),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

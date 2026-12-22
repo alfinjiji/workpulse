@@ -1,37 +1,70 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../layout/phone_scope.dart';
 import '../theme/app_theme.dart';
 
 /// Title + description on the left, a control on the right.
 class SettingsRow extends StatelessWidget {
-  const SettingsRow({super.key, required this.title, this.subtitle, required this.trailing});
+  const SettingsRow({
+    super.key,
+    required this.title,
+    this.subtitle,
+    required this.trailing,
+    this.compact = false,
+  });
 
   final String title;
   final String? subtitle;
   final Widget trailing;
 
+  /// The control is icon-sized (a menu, a swatch), so it stays beside the
+  /// text on a phone too.
+  final bool compact;
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 12),
-    child: Row(
+  Widget build(BuildContext context) {
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Column(
+        Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+        if (subtitle != null) ...[
+          const SizedBox(height: 3),
+          Text(subtitle!, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+        ],
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // On a phone, buttons and pickers go under the text; switches stay beside it.
+          final inline =
+              box.maxWidth >= 480 ||
+              compact ||
+              trailing is SettingsSwitch ||
+              trailing is Switch ||
+              trailing is Icon;
+          if (inline) {
+            return Row(
+              children: [
+                Expanded(child: text),
+                const SizedBox(width: 16),
+                trailing,
+              ],
+            );
+          }
+          return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-              if (subtitle != null) ...[
-                const SizedBox(height: 3),
-                Text(subtitle!, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
-              ],
+              text,
+              const SizedBox(height: 10),
+              Align(alignment: Alignment.centerLeft, child: trailing),
             ],
-          ),
-        ),
-        const SizedBox(width: 16),
-        trailing,
-      ],
-    ),
-  );
+          );
+        },
+      ),
+    );
+  }
 }
 
 /// A labelled switch with the row's title as its semantic label.
@@ -104,7 +137,47 @@ class SettingsSection extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => isPhone(context) ? _phone() : _desktop();
+
+  /// On a phone the app bar names the screen, so the group gets a small
+  /// heading, its action goes under the description, and the card is the
+  /// same as the phone's other grouped lists.
+  Widget _phone() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 12, 4, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title.toUpperCase(), style: AppText.overline.copyWith(color: AppColors.textFaint)),
+            if (subtitle != null) ...[
+              const SizedBox(height: 6),
+              Text(subtitle!, style: const TextStyle(fontSize: 13, height: 1.35, color: AppColors.textMuted)),
+            ],
+            if (action != null) ...[const SizedBox(height: 12), action!],
+          ],
+        ),
+      ),
+      if (children.isNotEmpty)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            border: Border.all(color: AppColors.borderStrong),
+            borderRadius: BorderRadius.circular(AppRadii.xl),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, c) in children.indexed) ...[if (i > 0) const Divider(height: 1), c],
+            ],
+          ),
+        ),
+    ],
+  );
+
+  Widget _desktop() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Row(
