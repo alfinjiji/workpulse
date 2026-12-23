@@ -19,12 +19,13 @@ void main() {
   String location(ProviderContainer container) => container.read(routerProvider).state.uri.path;
 
   testWidgets('every sidebar item navigates to its route', (tester) async {
-    // With the pipelines preview and Agents (beta) on, so every screen shows.
+    // With every preview on, so every screen shows.
     final container = await pumpApp(
       tester,
       overrides: [
         pipelinesEnabledProvider.overrideWithValue(true),
         agentsEnabledProvider.overrideWithValue(true),
+        hostedAppsEnabledProvider.overrideWithValue(true),
       ],
     );
     expect(location(container), AppRoute.board.path);

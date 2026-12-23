@@ -132,6 +132,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       // Watched: turning the preview on or off renumbers the keys.
       pipelines: ref.watch(pipelinesEnabledProvider),
       agents: ref.watch(agentsEnabledProvider),
+      hosted: ref.watch(hostedAppsEnabledProvider),
     );
     void refresh() {
       final id = ref.read(selectedProjectProvider);

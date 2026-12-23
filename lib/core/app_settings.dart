@@ -39,6 +39,7 @@ class AppSettings {
     this.workspaceRoots = const ['~/projects', '~/work'],
     this.projectColors = const {},
     this.pipelinesEnabled = true,
+    this.hostedAppsEnabled = false,
     this.agentsEnabled = false,
     this.agentConcurrency = 1,
     this.agentProjects = const {},
@@ -94,6 +95,9 @@ class AppSettings {
   /// Settings → Pipelines and the Deployments screen. On by default; only
   /// projects opted in under Settings → Pipelines are read.
   final bool pipelinesEnabled;
+
+  /// Preview: the Hosted apps screen.
+  final bool hostedAppsEnabled;
 
   /// Agents (beta): the Agents and Chats screens, Settings → Agents and the
   /// agent parts of the board. Off by default.
@@ -166,6 +170,7 @@ class AppSettings {
     List<String>? workspaceRoots,
     Map<String, int>? projectColors,
     bool? pipelinesEnabled,
+    bool? hostedAppsEnabled,
     bool? agentsEnabled,
     int? agentConcurrency,
     Map<String, ProjectAgentSettings>? agentProjects,
@@ -198,6 +203,7 @@ class AppSettings {
     workspaceRoots: workspaceRoots ?? this.workspaceRoots,
     projectColors: projectColors ?? this.projectColors,
     pipelinesEnabled: pipelinesEnabled ?? this.pipelinesEnabled,
+    hostedAppsEnabled: hostedAppsEnabled ?? this.hostedAppsEnabled,
     agentsEnabled: agentsEnabled ?? this.agentsEnabled,
     agentConcurrency: agentConcurrency ?? this.agentConcurrency,
     agentProjects: agentProjects ?? this.agentProjects,
@@ -243,6 +249,7 @@ class AppSettings {
     'workspaceRoots': workspaceRoots,
     'projectColors': projectColors,
     'pipelinesEnabled': pipelinesEnabled,
+    'hostedAppsEnabled': hostedAppsEnabled,
     'agentsEnabled': agentsEnabled,
     'agentConcurrency': agentConcurrency,
     'agentProjects': {for (final e in agentProjects.entries) e.key: e.value.toJson()},
@@ -291,6 +298,7 @@ class AppSettings {
             if (e.value is int) '${e.key}': e.value as int,
       },
       pipelinesEnabled: pick('pipelinesEnabled', d.pipelinesEnabled),
+      hostedAppsEnabled: pick('hostedAppsEnabled', d.hostedAppsEnabled),
       agentsEnabled: pick('agentsEnabled', d.agentsEnabled),
       agentConcurrency: pick('agentConcurrency', d.agentConcurrency).clamp(1, 4),
       agentProjects: {

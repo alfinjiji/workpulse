@@ -9,6 +9,7 @@ import '../../features/auth/presentation/login_page.dart';
 import '../../features/board/presentation/board_page.dart';
 import '../../features/deployments/presentation/deployments_page.dart';
 import '../../features/docker/presentation/local_projects_page.dart';
+import '../../features/hosted/presentation/hosted_page.dart';
 import '../../features/pulls/presentation/pulls_page.dart';
 import '../../features/terminal/presentation/terminal_page.dart';
 import '../../features/vault/presentation/vault_page.dart';
@@ -39,6 +40,8 @@ final routerProvider = Provider<GoRouter>((ref) {
   // …and when Agents (beta) is turned off on an agents screen.
   ref.listen(agentsEnabledProvider, (_, _) => authChanged.value++);
 
+  ref.listen(hostedAppsEnabledProvider, (_, _) => authChanged.value++);
+
   final router = GoRouter(
     initialLocation: AppRoute.board.path,
     refreshListenable: authChanged,
@@ -51,6 +54,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (signedIn && atLogin) return AppRoute.board.path;
       final route = AppRoute.fromLocation(state.uri.path);
       if (route != null && route.needsDocker && !ref.read(capabilitiesProvider).hasDocker) {
+        return AppRoute.board.path;
+      }
+      if (route != null && route.needsHosted && !ref.read(hostedAppsEnabledProvider)) {
         return AppRoute.board.path;
       }
       if (route != null && route.needsSystem && !ref.read(capabilitiesProvider).hasSystemMonitor) {
@@ -83,6 +89,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           _route(AppRoute.pulls, PullsPage.new),
           _route(AppRoute.deployments, DeploymentsPage.new),
           _route(AppRoute.local, LocalProjectsPage.new),
+          _route(AppRoute.hosted, HostedPage.new),
           _route(AppRoute.terminal, TerminalPage.new),
           _route(AppRoute.vault, VaultPage.new),
           _route(AppRoute.notes, NotesPage.new),

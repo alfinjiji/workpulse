@@ -811,6 +811,8 @@ abstract interface class HostedAppRepo {
 
   Future<List<HostedCheck>> check(HostedAppManifest manifest, String folder);
 
+  Future<HostedExisting> existing(HostedAppManifest manifest, String folder);
+
   /// Writes settings and secret files, then starts the app. [secrets] maps a
   /// secret file name to its value. Files that already exist in `generated`,
   /// and settings or secrets not given, are left as they are.
@@ -824,4 +826,15 @@ abstract interface class HostedAppRepo {
   Future<AppResult<void>> start(HostedAppManifest manifest, HostedInstall install);
   Future<AppResult<void>> stop(HostedAppManifest manifest, HostedInstall install);
   Future<AppResult<void>> restart(HostedAppManifest manifest, HostedInstall install);
+
+  /// Backs up the data, pulls and builds the new version, and puts the old one
+  /// back if it does not come up healthy.
+  Future<AppResult<void>> update(HostedAppManifest manifest, HostedInstall install);
+}
+
+/// Stops this machine from sleeping while it is on mains power. It runs as its
+/// own user service, so it holds with WorkPulse closed.
+abstract interface class KeepAwake {
+  Future<bool> isOn();
+  Future<AppResult<void>> set({required bool on});
 }

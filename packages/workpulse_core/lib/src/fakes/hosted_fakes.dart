@@ -20,12 +20,21 @@ class FakeHostedAppRepo implements HostedAppRepo {
   Stream<String> get output => _out.stream;
 
   @override
-  Future<AppResult<HostedAppManifest>> manifest(String folder) async => HostedAppManifest.parse(
-    '{"id":"demo","name":"Demo","composeProject":"demo","composeFile":"compose.yaml","port":8787}',
-  );
+  Future<List<HostedCheck>> check(HostedAppManifest manifest, String folder) async => checks;
+
+  HostedExisting onDisk = const HostedExisting();
+  AppFailure? failUpdate;
+  int updates = 0;
 
   @override
-  Future<List<HostedCheck>> check(HostedAppManifest manifest, String folder) async => checks;
+  Future<HostedExisting> existing(HostedAppManifest manifest, String folder) async => onDisk;
+
+  @override
+  Future<AppResult<void>> update(HostedAppManifest manifest, HostedInstall install) async {
+    updates++;
+    if (failUpdate case final failure?) return Err(failure);
+    return _set(manifest, HostedState.running);
+  }
 
   @override
   Future<AppResult<void>> install(
@@ -56,9 +65,33 @@ class FakeHostedAppRepo implements HostedAppRepo {
   Future<AppResult<void>> restart(HostedAppManifest manifest, HostedInstall install) =>
       _set(manifest, HostedState.running);
 
+  @override
+  Future<AppResult<HostedAppManifest>> manifest(String folder) async => folder.trim().isEmpty
+      ? const Err(NotFoundFailure('Choose a folder'))
+      : HostedAppManifest.parse(demoManifest);
+
+  static const demoManifest =
+      '{"id":"demo","name":"Demo app","composeProject":"demo","composeFile":"compose.yaml","port":8787,'
+      '"approvalsPath":"/approvals","publicUrlSetting":"PUBLIC_URL",'
+      '"settings":[{"key":"PUBLIC_URL","label":"Public address"}],'
+      '"secrets":[{"file":"api_secret","label":"API secret"}],"generated":["token_key"]}';
+
   Future<AppResult<void>> _set(HostedAppManifest manifest, HostedState state) async {
     if (!installed.containsKey(manifest.id)) return const Err(NotFoundFailure('Not installed'));
     installed[manifest.id] = HostedStatus(state: state);
+    return const Ok(null);
+  }
+}
+
+class FakeKeepAwake implements KeepAwake {
+  bool on = false;
+
+  @override
+  Future<bool> isOn() async => on;
+
+  @override
+  Future<AppResult<void>> set({required bool on}) async {
+    this.on = on;
     return const Ok(null);
   }
 }

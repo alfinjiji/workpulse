@@ -47,6 +47,7 @@ class HostedAppManifest {
     this.settings = const [],
     this.secrets = const [],
     this.generated = const [],
+    this.startLast = const [],
   });
 
   final String id;
@@ -79,6 +80,11 @@ class HostedAppManifest {
   /// Files in `secrets/` holding 32 random bytes in base64, created once and
   /// never replaced: stored data may be encrypted with them.
   final List<String> generated;
+
+  /// Services that act on the outside world, such as a publishing worker. An
+  /// update starts them only after the rest is healthy, so a rolled-back
+  /// version can never have done something the restored data does not know.
+  final List<String> startLast;
 
   static final _name = RegExp(r'^[a-z0-9][a-z0-9_-]*$');
   static final _envKey = RegExp(r'^[A-Z][A-Z0-9_]*$');
@@ -123,9 +129,10 @@ class HostedAppManifest {
             HostedSecret(file: s['file'] as String, label: s['label'] as String),
         ],
         generated: strings('generated'),
+        startLast: strings('startLast'),
       );
 
-      for (final n in [manifest.id, manifest.composeProject, ...manifest.profiles]) {
+      for (final n in [manifest.id, manifest.composeProject, ...manifest.profiles, ...manifest.startLast]) {
         if (!_name.hasMatch(n)) return bad('"$n" is not a valid name');
       }
       for (final s in manifest.settings) {

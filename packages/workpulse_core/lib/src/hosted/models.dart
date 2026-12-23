@@ -76,3 +76,15 @@ class HostedStatus {
   final String? account;
   final String? problem;
 }
+
+/// What a folder already holds, so installing over a hand-made setup keeps it.
+@immutable
+class HostedExisting {
+  const HostedExisting({this.settings = const {}, this.secretFiles = const {}});
+
+  /// Values already in `.env`.
+  final Map<String, String> settings;
+
+  /// Names of the files in `secrets/` that are not empty. Never their content.
+  final Set<String> secretFiles;
+}
