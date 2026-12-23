@@ -303,6 +303,7 @@ final projectSwitcherProvider = Provider<ProjectSwitcher>((ref) {
     store: ref.watch(runtimeStoreProvider),
     projects: () async => (await local.snapshot()).visible,
     startTimeout: () => Duration(seconds: ref.read(appSettingsProvider).startTimeoutSeconds),
+    hosted: () => HostedInstalls(ref.read(runtimeStoreProvider)).protectedProjects(),
   );
   // Finish or roll back a switch the last run did not complete.
   if (ref.watch(capabilitiesProvider).hasDocker) unawaited(service.recover());

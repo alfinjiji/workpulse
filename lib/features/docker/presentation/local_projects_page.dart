@@ -67,7 +67,7 @@ class LocalProjectsPage extends ConsumerWidget {
     final roots = ref.watch(appSettingsProvider.select((s) => s.workspaceRoots));
     final active = [for (final p in stack) ...p.composeProjects];
     final strays = (ref.watch(runningStacksProvider).value ?? const <String>{})
-        .where((s) => !active.contains(s))
+        .where((s) => !active.contains(s) && !hostedComposeProjects.contains(s))
         .toList();
     final folders = snapshot.all.fold(0, (n, p) => n + p.stacks.length);
     final theme = Theme.of(context);
