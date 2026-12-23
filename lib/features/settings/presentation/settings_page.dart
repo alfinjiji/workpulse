@@ -1007,7 +1007,7 @@ class _Updates extends ConsumerWidget {
             ),
           ],
         ),
-        if (caps.hasLocalDeploy || caps.hasLocalAgents) ...[
+        if (caps.hasLocalDeploy || caps.hasLocalAgents || caps.hasDocker) ...[
           const SizedBox(height: 18),
           SettingsSection(
             title: 'Preview features',
@@ -1025,6 +1025,16 @@ class _Updates extends ConsumerWidget {
                     onChanged: kDemoBuild
                         ? null
                         : (v) => controller.update((s) => s.copyWith(pipelinesEnabled: v)),
+                  ),
+                ),
+              if (caps.hasDocker)
+                SettingsRow(
+                  title: 'Hosted apps',
+                  subtitle: 'Install and run apps that stay on, such as a Claude connector.',
+                  trailing: SettingsSwitch(
+                    label: 'Hosted apps preview',
+                    value: settings.hostedAppsEnabled,
+                    onChanged: (v) => controller.update((s) => s.copyWith(hostedAppsEnabled: v)),
                   ),
                 ),
               if (caps.hasLocalAgents)

@@ -10,6 +10,7 @@ enum AppRoute {
   pulls('/pulls', 'Pull requests', Icons.merge_outlined),
   deployments('/deployments', 'Deployments', Icons.rocket_launch_outlined, needsPipelines: true),
   local('/local', 'Local & Docker', Icons.inventory_2_outlined, needsDocker: true),
+  hosted('/hosted', 'Hosted apps', Icons.cloud_outlined, needsDocker: true, needsHosted: true),
   terminal('/terminal', 'Terminal', Icons.terminal),
   vault('/vault', 'Vault', Icons.lock_outline),
   notes('/notes', 'Notes', Icons.sticky_note_2_outlined),
@@ -32,6 +33,7 @@ enum AppRoute {
     this.needsSystem = false,
     this.needsPipelines = false,
     this.needsAgents = false,
+    this.needsHosted = false,
   });
 
   final String path;
@@ -48,6 +50,9 @@ enum AppRoute {
 
   /// Only shown (and routable) while Agents (beta) is on.
   final bool needsAgents;
+
+  /// Only shown (and routable) while the Hosted apps preview is on.
+  final bool needsHosted;
 
   static AppRoute? fromLocation(String location) {
     for (final r in values) {

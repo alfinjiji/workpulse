@@ -16,7 +16,11 @@ class SwitchWarningDialog extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final containers = [for (final n in from.composeProjects) ...?ref.watch(containersProvider(n)).value];
+    // Hosted apps keep running through a switch, so they are not listed.
+    final containers = [
+      for (final n in from.composeProjects.where((n) => !hostedComposeProjects.contains(n)))
+        ...?ref.watch(containersProvider(n)).value,
+    ];
     final now = DateTime.now();
 
     Widget step(int n, InlineSpan text, String command) => Padding(

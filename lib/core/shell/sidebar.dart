@@ -16,15 +16,20 @@ import '../../features/update/presentation/update_tile.dart';
 /// The screens in the sidebar, in order. Ctrl+1 … Ctrl+9 follow this list,
 /// so a hidden screen (no Docker, pipelines preview off) shifts the numbers
 /// of the ones after it and the tooltips always match the keys.
-List<AppRoute> sidebarRoutes(Capabilities caps, {bool pipelines = false, bool agents = false}) => AppRoute
-    .values
+List<AppRoute> sidebarRoutes(
+  Capabilities caps, {
+  bool pipelines = false,
+  bool agents = false,
+  bool hosted = false,
+}) => AppRoute.values
     .where(
       (r) =>
           r.inSidebar &&
           (!r.needsDocker || caps.hasDocker) &&
           (!r.needsSystem || caps.hasSystemMonitor) &&
           (!r.needsPipelines || pipelines) &&
-          (!r.needsAgents || agents),
+          (!r.needsAgents || agents) &&
+          (!r.needsHosted || hosted),
     )
     .toList();
 
@@ -44,7 +49,12 @@ class Sidebar extends ConsumerWidget {
     final release = ref.watch(latestReleaseProvider).value;
 
     final agents = ref.watch(agentsEnabledProvider);
-    final items = sidebarRoutes(caps, pipelines: ref.watch(pipelinesEnabledProvider), agents: agents);
+    final items = sidebarRoutes(
+      caps,
+      pipelines: ref.watch(pipelinesEnabledProvider),
+      agents: agents,
+      hosted: ref.watch(hostedAppsEnabledProvider),
+    );
     final waitingRuns = agents ? ref.watch(agentRunsWaitingProvider) : 0;
     final chatsNeedingYou = agents
         ? (ref.watch(agentThreadsProvider).value ?? const <AgentThread>[]).where((t) => t.needsYou).length

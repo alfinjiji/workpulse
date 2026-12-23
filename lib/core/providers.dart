@@ -21,6 +21,8 @@ import '../features/agents/data/lesson_capture.dart';
 import '../features/agents/data/ollama_local_model.dart';
 import '../features/agents/data/resource_governor.dart';
 import '../features/auth/data/github_auth.dart';
+import '../features/hosted/data/docker_hosted_app_repo.dart';
+import '../features/hosted/data/systemd_keep_awake.dart';
 import '../features/board/data/github_board_repo.dart';
 import '../features/deployments/data/db_deploy_secret_binding_store.dart';
 import '../features/deployments/data/db_pipeline_project_store.dart';
@@ -287,6 +289,33 @@ final composeLogProvider = NotifierProvider<ComposeLog, List<String>>(ComposeLog
 
 final runtimeStoreProvider = Provider<RuntimeStore>((ref) => DbRuntimeStore(ref.watch(databaseProvider)));
 
+String get _home => Platform.environment['HOME'] ?? '';
+
+final hostedAppRepoProvider = Provider<HostedAppRepo>(
+  (ref) => ref.watch(githubDemoProvider)
+      ? FakeHostedAppRepo()
+      : DockerHostedAppRepo(backupRoot: p.join(_home, '.local', 'share', 'workpulse', 'backups')),
+);
+
+final keepAwakeProvider = Provider<KeepAwake>(
+  (ref) => ref.watch(githubDemoProvider)
+      ? FakeKeepAwake()
+      : SystemdKeepAwake(unitDir: p.join(_home, '.config', 'systemd', 'user')),
+);
+
+/// Which apps are installed on this machine.
+final hostedInstallsProvider = Provider<HostedInstalls>(
+  (ref) =>
+      HostedInstalls(ref.watch(githubDemoProvider) ? FakeRuntimeStore() : ref.watch(runtimeStoreProvider)),
+);
+
+/// The Hosted apps screen is a preview, off until turned on in Settings.
+final hostedAppsEnabledProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(capabilitiesProvider).hasDocker &&
+      ref.watch(appSettingsProvider.select((s) => s.hostedAppsEnabled)),
+);
+
 final projectSwitcherProvider = Provider<ProjectSwitcher>((ref) {
   final local = ref.watch(localProjectsServiceProvider);
   if (ref.watch(githubDemoProvider)) {
@@ -303,6 +332,7 @@ final projectSwitcherProvider = Provider<ProjectSwitcher>((ref) {
     store: ref.watch(runtimeStoreProvider),
     projects: () async => (await local.snapshot()).visible,
     startTimeout: () => Duration(seconds: ref.read(appSettingsProvider).startTimeoutSeconds),
+    hosted: () => HostedInstalls(ref.read(runtimeStoreProvider)).protectedProjects(),
   );
   // Finish or roll back a switch the last run did not complete.
   if (ref.watch(capabilitiesProvider).hasDocker) unawaited(service.recover());

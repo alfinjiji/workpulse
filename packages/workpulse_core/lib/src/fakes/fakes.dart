@@ -21,6 +21,7 @@ import '../sync/outbox.dart';
 import '../update/release_assets.dart';
 import '../ports/ports.dart';
 import '../result.dart';
+import '../switching/hosted_apps.dart';
 import 'seed.dart';
 import 'value_stream.dart';
 
@@ -622,7 +623,7 @@ class FakeProjectSwitcher implements ProjectSwitcher {
 
   @override
   Future<AppResult<void>> stopOthers() async {
-    final keep = {for (final p in _state.value.stack) ...p.composeProjects};
+    final keep = {...hostedComposeProjects, for (final p in _state.value.stack) ...p.composeProjects};
     final running = await compose.engine.watchRunningProjects().first;
     for (final p in running.where((p) => !keep.contains(p))) {
       compose.engine.setProjectRunning(p, false);

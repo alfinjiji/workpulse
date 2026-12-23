@@ -3,6 +3,8 @@ import 'dart:typed_data';
 import '../agents/workflow_engine.dart';
 import '../crypto/crypto_box.dart';
 import '../failures.dart';
+import '../hosted/manifest.dart';
+import '../hosted/models.dart';
 import '../models/agents.dart';
 import '../models/cleanup.dart';
 import '../models/deploy_board.dart';
@@ -796,4 +798,43 @@ abstract interface class DeviceAuth {
 
   /// Asks, with [reason] on the system sheet.
   Future<DeviceAuthResult> confirm(String reason);
+}
+
+/// Installs and runs hosted apps: long-running compose projects that keep
+/// going whatever project is active.
+abstract interface class HostedAppRepo {
+  /// Lines from the running command, for the details panel. Never secrets.
+  Stream<String> get output;
+
+  /// Reads [kHostedManifestPath] in [folder].
+  Future<AppResult<HostedAppManifest>> manifest(String folder);
+
+  Future<List<HostedCheck>> check(HostedAppManifest manifest, String folder);
+
+  Future<HostedExisting> existing(HostedAppManifest manifest, String folder);
+
+  /// Writes settings and secret files, then starts the app. [secrets] maps a
+  /// secret file name to its value. Files that already exist in `generated`,
+  /// and settings or secrets not given, are left as they are.
+  Future<AppResult<void>> install(
+    HostedAppManifest manifest,
+    HostedInstall install, {
+    Map<String, String> secrets,
+  });
+
+  Future<HostedStatus> status(HostedAppManifest manifest, HostedInstall install);
+  Future<AppResult<void>> start(HostedAppManifest manifest, HostedInstall install);
+  Future<AppResult<void>> stop(HostedAppManifest manifest, HostedInstall install);
+  Future<AppResult<void>> restart(HostedAppManifest manifest, HostedInstall install);
+
+  /// Backs up the data, pulls and builds the new version, and puts the old one
+  /// back if it does not come up healthy.
+  Future<AppResult<void>> update(HostedAppManifest manifest, HostedInstall install);
+}
+
+/// Stops this machine from sleeping while it is on mains power. It runs as its
+/// own user service, so it holds with WorkPulse closed.
+abstract interface class KeepAwake {
+  Future<bool> isOn();
+  Future<AppResult<void>> set({required bool on});
 }
