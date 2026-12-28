@@ -610,7 +610,7 @@ class _SyncActions extends ConsumerWidget {
       children: [
         Tooltip(
           message: decision.summary,
-          child: FilledButton.icon(
+          child: FilledButton(
             key: Key('board.row.$id.syncProd'),
             style: FilledButton.styleFrom(
               backgroundColor: blocked ? AppColors.borderStrong : AppColors.accent,
@@ -620,8 +620,7 @@ class _SyncActions extends ConsumerWidget {
               textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
             ),
             onPressed: () => syncProd(context, ref, project),
-            icon: Icon(blocked ? Icons.block : Icons.sync_rounded, size: 15),
-            label: const Text('Sync prod', maxLines: 1, overflow: TextOverflow.ellipsis),
+            child: const Text('Sync prod', maxLines: 1, overflow: TextOverflow.fade, softWrap: false),
           ),
         ),
         const SizedBox(height: 2),

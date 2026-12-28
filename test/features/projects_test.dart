@@ -70,6 +70,8 @@ void main() {
 
       final sidebarItem = find.byKey(const Key('project.expense-tracker'));
       expect(find.descendant(of: sidebarItem, matching: find.text('FinTrack')), findsOneWidget);
+      await tester.ensureVisible(sidebarItem);
+      await tester.pumpAndSettle();
       await tester.tap(sidebarItem);
       await tester.pumpAndSettle();
       expect(find.text('FinTrack'), findsWidgets); // board title

@@ -18,6 +18,7 @@ import '../../features/settings/presentation/settings_page.dart';
 import '../../features/usage/presentation/system_page.dart';
 import '../../features/notifications/presentation/notifications_page.dart';
 import '../../features/update/presentation/update_page.dart';
+import '../../features/servers/presentation/server_ops_page.dart';
 import '../../features/servers/presentation/servers_page.dart';
 import '../../features/projects/presentation/projects_page.dart';
 import '../shell/more_page.dart';
@@ -90,6 +91,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           _route(AppRoute.deployments, DeploymentsPage.new),
           _route(AppRoute.local, LocalProjectsPage.new),
           _route(AppRoute.hosted, HostedPage.new),
+          _route(AppRoute.fleet, ServerOpsPage.new),
           _route(AppRoute.terminal, TerminalPage.new),
           _route(AppRoute.vault, VaultPage.new),
           _route(AppRoute.notes, NotesPage.new),

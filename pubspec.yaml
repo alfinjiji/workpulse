@@ -72,6 +72,7 @@ flutter:
     - packages/workpulse_core/lib/src/notify/
     - packages/workpulse_core/lib/src/pipelines/
     - packages/workpulse_core/lib/src/ports/
+    - packages/workpulse_core/lib/src/servers/
     - packages/workpulse_core/lib/src/switching/
     - packages/workpulse_core/lib/src/sync/
     - packages/workpulse_core/lib/src/system/

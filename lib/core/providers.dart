@@ -733,7 +733,8 @@ final sshConnectorProvider = Provider<SshConnector>((ref) {
 
 /// Server monitoring and maintenance over SSH (sample data in demo mode).
 final serverOpsProvider = Provider<ServerOps>(
-  (ref) => ref.watch(githubDemoProvider) ? FakeServerOps() : SshServerOps(ssh: ref.watch(sshConnectorProvider)),
+  (ref) =>
+      ref.watch(githubDemoProvider) ? FakeServerOps() : SshServerOps(ssh: ref.watch(sshConnectorProvider)),
 );
 
 /// How often an open Servers page samples each server; zero (tests) samples once.

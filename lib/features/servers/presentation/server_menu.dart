@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/providers.dart';
+import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/atoms.dart';
 import '../../vault/presentation/vault_controller.dart';
@@ -21,6 +23,7 @@ class ServerMenu extends ConsumerWidget {
     iconSize: 18,
     icon: const Icon(Icons.more_horiz, color: AppColors.textSecondary),
     onSelected: (v) => switch (v) {
+      'health' => context.go('${AppRoute.fleet.path}?server=${Uri.encodeQueryComponent(server.id)}'),
       'edit' => showDialog<ServerProfile>(
         context: context,
         builder: (_) => AddServerDialog(projectId: server.projectId, existing: server),
@@ -28,6 +31,7 @@ class ServerMenu extends ConsumerWidget {
       _ => removeServer(context, ref, server),
     },
     itemBuilder: (_) => const [
+      PopupMenuItem(value: 'health', child: Text('Health & cleanup')),
       PopupMenuItem(value: 'edit', child: Text('Edit…')),
       PopupMenuItem(
         value: 'remove',
