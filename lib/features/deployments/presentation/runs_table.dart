@@ -152,6 +152,9 @@ class _RunRowState extends ConsumerState<_RunRow> {
         if (finished != null && !run.isActive) 'Finished ${_stamp(finished)}',
       ].join('\n'),
     };
+    // Deployed again through the Deploy dialog: it has the check gate and
+    // the typed confirmation, a plain re-run has neither.
+    final viaDialog = rerunMayDeployProd(run);
     const sub = TextStyle(fontSize: 12, color: AppColors.textMuted);
     return InkWell(
       key: Key('deploy.run.${run.id}'),
@@ -278,14 +281,14 @@ class _RunRowState extends ConsumerState<_RunRow> {
                         icon: Icons.stop_circle_outlined,
                         onPressed: () => _act((ci) => ci.cancel(id, run.id)),
                       ),
-                    if (canMoveToHosted(run, hostedAllowed: widget.hostedAllowed, now: now))
+                    if (!viaDialog && canMoveToHosted(run, hostedAllowed: widget.hostedAllowed, now: now))
                       _ActionIcon(
                         key: Key('deploy.run.${run.id}.hosted'),
                         tooltip: 'Re-run on GitHub-hosted (cancels it, then runs it on ubuntu-24.04)',
                         icon: Icons.cloud_upload_outlined,
                         onPressed: () => _act((ci) => ci.rerunOnHosted(id, run.id)),
                       ),
-                    if (!run.isActive && run.isFailed)
+                    if (!viaDialog && !run.isActive && run.isFailed)
                       _ActionIcon(
                         key: Key('deploy.run.${run.id}.rerunFailed'),
                         tooltip: 'Re-run failed jobs',
@@ -296,18 +299,36 @@ class _RunRowState extends ConsumerState<_RunRow> {
                         when !run.isActive && run.isFailed && isDeployRun(run))
                       _ActionIcon(
                         key: Key('deploy.run.${run.id}.local'),
-                        tooltip: 'Deploy this commit from this machine (${run.shortSha})',
+                        tooltip: deployedRefOf(run) == null
+                            ? "Deploy from this machine (this run doesn't say which ref it deployed: check it in the dialog)"
+                            : 'Deploy this again from this machine',
                         icon: Icons.laptop_outlined,
                         onPressed: () => openDeploy(
                           context,
                           ref,
                           project,
-                          initialRef: run.headSha,
+                          initialRef: deployedRefOf(run) ?? run.headSha,
                           initialEnv: deployEnvOf(run),
                           initialTarget: DeployTarget.laptop,
                         ),
                       ),
-                    if (!run.isActive)
+                    if (viaDialog && !run.isActive)
+                      if (widget.project case final project?)
+                        _ActionIcon(
+                          key: Key('deploy.run.${run.id}.deployAgain'),
+                          tooltip: deployedRefOf(run) == null
+                              ? "Deploy again… (this run doesn't say which ref it deployed: check it in the dialog)"
+                              : 'Deploy again… (opens the Deploy dialog: checks and confirmation first)',
+                          icon: Icons.rocket_launch_outlined,
+                          onPressed: () => openDeploy(
+                            context,
+                            ref,
+                            project,
+                            initialRef: deployedRefOf(run) ?? run.headSha,
+                            initialEnv: deployEnvOf(run),
+                          ),
+                        ),
+                    if (!viaDialog && !run.isActive)
                       _ActionIcon(
                         key: Key('deploy.run.${run.id}.rerun'),
                         tooltip: 'Re-run all jobs',
@@ -354,15 +375,6 @@ class _ActionIcon extends StatelessWidget {
 /// `Deploy prod (main)`, `Deploy Frontend to Production`).
 bool isDeployRun(WorkflowRun run) =>
     RegExp(r'\bdeploy', caseSensitive: false).hasMatch('${run.name} ${run.displayTitle ?? ''}');
-
-/// The environment a deploy run targeted, from its names (the template's
-/// run-name is `Deploy <env> (<ref>)`); null when they don't say.
-VaultEnv? deployEnvOf(WorkflowRun run) {
-  final text = '${run.displayTitle ?? ''} ${run.name}'.toLowerCase();
-  if (RegExp(r'\b(prod|production)\b').hasMatch(text)) return VaultEnv.prod;
-  if (RegExp(r'\b(staging|stage)\b').hasMatch(text)) return VaultEnv.staging;
-  return null;
-}
 
 /// Local `2026-12-08 09:58`.
 String _stamp(DateTime t) {

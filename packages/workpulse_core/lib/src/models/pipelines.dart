@@ -118,6 +118,7 @@ class WorkflowRun {
     required this.htmlUrl,
     this.conclusion,
     this.displayTitle,
+    this.path,
     this.hostName,
     this.startedAt,
     this.finishedAt,
@@ -146,6 +147,9 @@ class WorkflowRun {
 
   /// The commit or PR title GitHub shows for the run.
   final String? displayTitle;
+
+  /// The workflow file (`.github/workflows/deploy.yml`); null when unknown.
+  final String? path;
 
   /// The WorkPulse host that ran it, filled from its jobs' `runner_name`.
   /// Null for GitHub-hosted runs or before the jobs are known.
@@ -194,6 +198,7 @@ class WorkflowRun {
     updatedAt: updatedAt ?? this.updatedAt,
     htmlUrl: htmlUrl,
     displayTitle: displayTitle,
+    path: path,
     hostName: hostName == null ? this.hostName : hostName(),
     startedAt: startedAt,
     finishedAt: finishedAt == null ? this.finishedAt : finishedAt(),
@@ -214,6 +219,7 @@ class WorkflowRun {
     updatedAt: _date(j['updated_at']) ?? _requiredDate(j, 'created_at'),
     htmlUrl: Uri.parse(_string(j['html_url']) ?? ''),
     displayTitle: _string(j['display_title']),
+    path: _string(j['path']),
     startedAt: _date(j['run_started_at']),
   );
 

@@ -16,7 +16,7 @@ import 'run_details.dart';
 
 /// Deployments on a phone: the runs of the pipeline projects synced from the
 /// desktop, a run's jobs and steps, re-run and cancel (each asks first).
-/// Starting deploys stays on the desktop (it may need this machine).
+/// Runs that may deploy prod can't be re-run here. Starting deploys stays on the desktop (it may need this machine).
 class PhoneDeployments extends ConsumerStatefulWidget {
   const PhoneDeployments({super.key});
 
@@ -256,6 +256,7 @@ class _RunDetailState extends ConsumerState<_RunDetail> {
     final (label, look) = runLook(run);
     final failed = run.conclusion == RunConclusion.failure || run.conclusion == RunConclusion.timedOut;
     final name = '${run.name} #${run.runNumber}';
+    final viaDialog = rerunMayDeployProd(run);
     return ListView(
       key: const Key('deploy.detail'),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -303,7 +304,7 @@ class _RunDetailState extends ConsumerState<_RunDetail> {
                 icon: const Icon(Icons.stop_circle_outlined, size: 18),
                 label: const Text('Cancel'),
               )
-            else ...[
+            else if (!viaDialog) ...[
               if (failed)
                 FilledButton.icon(
                   key: const Key('deploy.rerunFailed'),
@@ -342,6 +343,16 @@ class _RunDetailState extends ConsumerState<_RunDetail> {
             ),
           ],
         ),
+        if (viaDialog && !run.isActive)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              'This run may deploy to prod. Deploy it again from the desktop, where the checks and the '
+              'confirmation run first.',
+              key: Key('deploy.rerun.desktopOnly'),
+              style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+            ),
+          ),
         const PhoneSectionTitle('Jobs'),
         // Jobs, steps, why a job didn't start, and logs (same as desktop).
         RunJobsView(key: ValueKey('jobs.$_reload'), projectId: widget.projectId, run: run),

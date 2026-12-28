@@ -173,6 +173,18 @@ the `ref` input, so a job that waits for a runner still deploys that commit.
 A workflow without a `ref` input runs from the branch or tag as it is when
 the deploy is dispatched.
 
+Re-running a deploy run would skip this gate, and a run dispatched with a
+branch name would check out that branch as it is today. So WorkPulse doesn't
+re-run a run that may deploy prod (anything that isn't clearly staging): on
+the desktop, **Deploy again…** opens the Deploy dialog at the ref the run
+names (a branch: at its commit now); on a phone, deploy it again from the desktop. A stuck one is
+cancelled first, then deployed again on GitHub-hosted from the dialog. A CI
+run with a deploy job that isn't clearly staging, a preview or the docs is
+refused too, unless that job was skipped or not listed yet (then the
+workflow's own `needs` decides, as on a push). Only names are read: a
+workflow whose name and file say neither "deploy" nor "prod" isn't noticed,
+nor is a CI job that deploys prod without "deploy" in its name.
+
 When Sync prod hands over to the Deploy dialog with checks still to run, they
 run even if GitHub's have passed since, so only a direct deploy is offered.
 

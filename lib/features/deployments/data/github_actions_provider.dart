@@ -289,6 +289,36 @@ class GitHubActionsProvider implements CiProvider {
     return null;
   }
 
+  /// Why [run] can't be re-run: it, or one of its jobs, deploys prod (or
+  /// that can't be read). Null when it can.
+  Future<AppFailure?> _prodRerun(RepoRef rr, Map<String, Object?> run) async {
+    const refused = ConflictFailure(kNoProdRerun);
+    final parsed = _tryRun(run);
+    if (parsed == null) return const UnknownFailure("Couldn't read what this run does");
+    if (rerunMayDeployProd(parsed)) return refused;
+    const unread = UnknownFailure("Couldn't read all the run's jobs, so it isn't clear if it deploys prod");
+    var read = 0;
+    for (var page = 1; page <= 5; page++) {
+      final r = await client.get(
+        '/repos/${rr.fullName}/actions/runs/${parsed.id}/jobs?filter=latest&per_page=100&page=$page',
+      );
+      if (r case Err(:final error)) return error;
+      if (r case Ok(value: {'total_count': final int total, 'jobs': final List<Object?> jobs})) {
+        try {
+          if (WorkflowJob.listFromJson({'jobs': jobs}).any(jobDeployedProd)) return refused;
+        } on FormatException {
+          return unread;
+        }
+        read += jobs.length;
+        if (read >= total) return null;
+        if (jobs.isEmpty) return unread;
+      } else {
+        return unread;
+      }
+    }
+    return unread;
+  }
+
   @override
   Future<AppResult<void>> rerun(String projectId, int runId, {bool failedOnly = false}) async {
     final what = failedOnly ? "Couldn't re-run the failed jobs" : "Couldn't re-run";
@@ -299,6 +329,9 @@ class GitHubActionsProvider implements CiProvider {
     final r = await _locked(rr.fullName, () async {
       final pending = await _restorePending(rr);
       if (pending case Err(:final error)) return Err<void, AppFailure>(error);
+      final run = await _getRun(rr, runId);
+      if (run case Err(:final error)) return Err<void, AppFailure>(_writeError(error, what, rr));
+      if (await _prodRerun(rr, run.valueOrNull!) case final f?) return Err<void, AppFailure>(f);
       final r = await client.post(
         '/repos/${rr.fullName}/actions/runs/$runId/${failedOnly ? 'rerun-failed-jobs' : 'rerun'}',
         const {},
@@ -327,6 +360,7 @@ class GitHubActionsProvider implements CiProvider {
       if (pending case Err(:final error)) return Err<void, AppFailure>(error);
       var run = await _getRun(rr, runId);
       if (run case Err(:final error)) return Err<void, AppFailure>(_writeError(error, what, rr));
+      if (await _prodRerun(rr, run.valueOrNull!) case final f?) return Err<void, AppFailure>(f);
       final path = run.valueOrNull!.str('path');
       final attempt = run.valueOrNull!.integer('run_attempt') ?? 1;
       if (run.valueOrNull!.str('status') != 'completed') {
@@ -870,6 +904,7 @@ const _runKeys = [
   'updated_at',
   'run_started_at',
   'html_url',
+  'path',
   'display_title',
 ];
 

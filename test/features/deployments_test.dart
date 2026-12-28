@@ -783,6 +783,28 @@ environments: [staging, prod]
       expect(find.byKey(Key('deploy.run.${failed.id}.cancel')), findsOneWidget);
     });
 
+    testWidgets('a prod deploy run is not re-run: it opens the Deploy dialog with the gate', (tester) async {
+      final c = await openDeployments(tester);
+      final runs = Seed.runs('nestofar');
+      final prod = runs.firstWhere((r) => r.displayTitle == 'Deploy prod (main)');
+      setChecks(c, prod.headSha, const BoardChecks(state: CiState.failed, failing: 'Test'));
+      for (final action in ['rerun', 'rerunFailed', 'hosted']) {
+        expect(find.byKey(Key('deploy.run.${prod.id}.$action')), findsNothing, reason: action);
+      }
+      await tester.ensureVisible(find.byKey(Key('deploy.run.${prod.id}.deployAgain')));
+      await tapKey(tester, 'deploy.run.${prod.id}.deployAgain');
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('deploy.dialog')), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('deploy.dialog.ref'))).controller!.text,
+        prod.headSha,
+      );
+      expect(find.text('Deploy to prod'), findsOneWidget);
+      expect(find.byKey(const Key('deploy.dialog.confirm')), findsOneWidget);
+      final after = await tester.runAsync(() => c.read(ciProviderProvider).watchRuns('nestofar').first);
+      expect(after!.firstWhere((r) => r.id == prod.id).isActive, isFalse, reason: 'nothing started');
+    });
+
     testWidgets('a failed deploy can be deployed again from this machine, prefilled', (tester) async {
       await openDeployments(tester);
       final runs = Seed.runs('nestofar');
@@ -810,7 +832,7 @@ environments: [staging, prod]
         runNumber: 1,
         headBranch: 'main',
         headSha: 'abc',
-        event: 'push',
+        event: title == null ? 'push' : 'workflow_dispatch',
         actor: 'me',
         status: RunStatus.completed,
         createdAt: DateTime(2026),

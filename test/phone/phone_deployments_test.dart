@@ -64,6 +64,21 @@ void main() {
     expect(find.byKey(const Key('deploy.runs')), findsOneWidget);
   });
 
+  testWidgets('phone: a prod deploy run cannot be re-run here', (tester) async {
+    await openDeployments(tester);
+    await tester.tap(find.byKey(const Key('more.deployments')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('deploy.project.nestofar')));
+    await tester.pumpAndSettle();
+    final prod = Seed.runs('nestofar').firstWhere((r) => r.displayTitle == 'Deploy prod (main)');
+    await tester.scrollUntilVisible(find.byKey(Key('deploy.run.${prod.id}')), 200, scrollable: runList);
+    await tester.tap(find.byKey(Key('deploy.run.${prod.id}')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('deploy.rerun.desktopOnly')), findsOneWidget);
+    expect(find.byKey(const Key('deploy.rerun')), findsNothing);
+    expect(find.byKey(const Key('deploy.rerunFailed')), findsNothing);
+  });
+
   testWidgets('phone: a running run cancels after asking', (tester) async {
     final c = await openDeployments(tester);
     await tester.tap(find.byKey(const Key('more.deployments')));

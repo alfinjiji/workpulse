@@ -103,7 +103,9 @@ void main() {
       final head = (await ci.refHead('nestofar', 'fix/61-upload-retry')).valueOrNull!;
       expect(head.ci, CiState.failed);
       expect(head.shortSha, hasLength(7));
-      final queued = (await ci.watchRuns('nestofar').first).firstWhere((r) => r.status == RunStatus.queued);
+      final queued = (await ci.watchRuns('nestofar').first).firstWhere(
+        (r) => r.name == 'CI' && r.status == RunStatus.queued,
+      );
       expect((await ci.rerunOnHosted('nestofar', queued.id)).isOk, isTrue);
     });
   });
