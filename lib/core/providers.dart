@@ -52,6 +52,7 @@ import '../features/servers/data/db_server_repo.dart';
 import '../features/settings/data/config_sync_scheduler.dart';
 import '../features/settings/data/drift_config_sync.dart';
 import '../features/servers/data/ssh_key_scanner.dart';
+import '../features/servers/data/ssh_server_ops.dart';
 import '../features/terminal/data/pty_session.dart';
 import '../features/usage/data/auto_clean_scheduler.dart';
 import '../features/usage/data/disk_tools.dart';
@@ -729,6 +730,16 @@ final sshConnectorProvider = Provider<SshConnector>((ref) {
   ref.onDispose(ssh.dispose);
   return ssh;
 });
+
+/// Server monitoring and maintenance over SSH (sample data in demo mode).
+final serverOpsProvider = Provider<ServerOps>(
+  (ref) => ref.watch(githubDemoProvider) ? FakeServerOps() : SshServerOps(ssh: ref.watch(sshConnectorProvider)),
+);
+
+/// How often an open Servers page samples each server; zero (tests) samples once.
+final serverPollIntervalProvider = Provider<Duration>(
+  (ref) => ref.watch(resourceIntervalProvider) == Duration.zero ? Duration.zero : const Duration(seconds: 15),
+);
 
 final systemMonitorProvider = Provider<SystemMonitor>((ref) {
   if (ref.watch(githubDemoProvider)) return FakeSystemMonitor();

@@ -65,6 +65,7 @@ class GitHubReleaseBoardSource implements ReleaseBoardSource {
           if (t['commit'] case {'sha': final String sha} when t['name'] is String) sha: t['name']! as String,
     };
     final (recipe, recipeError) = results[4] as (DeployRecipe?, String?);
+    final behindBy = await _prodBehindBy(r, head: head.$1, deployments: deployments, tags: tags);
     final publish = recipe == null || recipe.publish.isEmpty
         ? const <PublishStatus>[]
         : await _publish.statuses(project, recipe.publish, release: release);
@@ -83,8 +84,27 @@ class GitHubReleaseBoardSource implements ReleaseBoardSource {
         recipeError: recipeError,
         publish: publish,
         isPrivate: meta['private'] != false,
+        prodBehindBy: behindBy,
       ),
     );
+  }
+
+  /// Commits the default branch's [head] is ahead of prod's last successful
+  /// deploy (GitHub compare); null when prod was never deployed or it can't
+  /// be read. Only full SHAs go into the URL.
+  Future<int?> _prodBehindBy(
+    String r, {
+    required String? head,
+    required List<Deployment> deployments,
+    required Map<String, String> tags,
+  }) async {
+    final prod = lastGoodVersion(deployments, VaultEnv.prod, tags)?.sha;
+    if (head == null || prod == null || !isFullCommitSha(head) || !isFullCommitSha(prod)) return null;
+    if (prod == head) return 0;
+    return switch (await _get('/repos/$r/compare/$prod...$head')) {
+      Ok(value: {'ahead_by': final int n}) => n,
+      _ => null,
+    };
   }
 
   /// The default branch's head commit and what its checks say.

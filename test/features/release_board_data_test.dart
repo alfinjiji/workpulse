@@ -293,6 +293,57 @@ publish:
     });
   });
 
+  test('prod drift: commits main is ahead of the last good prod deploy (compare by full SHA)', () async {
+    const project = Project(id: 'shop', name: 'Shop', repo: RepoRef('acme', 'shop'));
+    final head = 'a' * 40, prod = 'b' * 40;
+    final seen = <http.Request>[];
+    Map<String, Object?> routes({required String deployedSha}) => {
+      '/repos/acme/shop': {'default_branch': 'main'},
+      '/repos/acme/shop/branches/main': {
+        'commit': {'sha': head},
+      },
+      '/repos/acme/shop/deployments?per_page=30': [
+        {
+          'id': 5,
+          'sha': deployedSha,
+          'ref': deployedSha,
+          'environment': 'production',
+          'creator': {'login': 'me'},
+          'created_at': '2026-12-20T10:00:00Z',
+          'updated_at': '2026-12-20T10:05:00Z',
+        },
+      ],
+      '/repos/acme/shop/deployments/5/statuses?per_page=1': [
+        {'state': 'success', 'created_at': '2026-12-20T10:05:00Z'},
+      ],
+      '/repos/acme/shop/compare/$prod...$head': {'ahead_by': 7, 'status': 'ahead'},
+    };
+    final source = GitHubReleaseBoardSource(
+      client: fakeGitHub(routes(deployedSha: prod), seen),
+      cache: MemoryApiCache(),
+      publish: _NoPublish(),
+    );
+    expect((await source.load(project)).valueOrNull!.prodBehindBy, 7);
+    expect(seen.where((r) => r.url.path.contains('/compare/')), hasLength(1));
+
+    final same = GitHubReleaseBoardSource(
+      client: fakeGitHub(routes(deployedSha: head), seen..clear()),
+      cache: MemoryApiCache(),
+      publish: _NoPublish(),
+    );
+    expect((await same.load(project)).valueOrNull!.prodBehindBy, 0);
+    expect(seen.where((r) => r.url.path.contains('/compare/')), isEmpty, reason: 'nothing to compare');
+
+    // A deployment whose sha isn't a full SHA never reaches the URL.
+    final odd = GitHubReleaseBoardSource(
+      client: fakeGitHub(routes(deployedSha: '../x'), seen..clear()),
+      cache: MemoryApiCache(),
+      publish: _NoPublish(),
+    );
+    expect((await odd.load(project)).valueOrNull!.prodBehindBy, isNull);
+    expect(seen.where((r) => r.url.path.contains('/compare/')), isEmpty);
+  });
+
   test('jobs GitHub refused to start (billing) read as Not run, not Failed', () async {
     const project = Project(id: 'shop', name: 'Shop', repo: RepoRef('acme', 'shop'));
     Map<String, Object?> job(int id, String conclusion, {int seconds = 7, int annotations = 1}) => {

@@ -18,6 +18,7 @@ import '../models/project.dart';
 import '../models/release.dart';
 import '../models/servers.dart';
 import '../models/system.dart';
+import '../servers/server_ops.dart';
 import '../models/vault.dart';
 import '../pipelines/pipeline_settings.dart';
 import '../pipelines/repo_prepare.dart';
@@ -311,6 +312,20 @@ abstract interface class SshConnector {
     Duration timeout = const Duration(seconds: 20),
     List<int>? stdin,
   });
+}
+
+/// Agentless monitoring and maintenance of linked servers, over the same SSH
+/// login as [SshConnector] (vault key, pinned host key). Only the fixed
+/// commands of core `servers/server_ops.dart` are ever sent.
+abstract interface class ServerOps {
+  /// Runs the read-only probe ([kServerProbeScript]) and parses it. The
+  /// CPU share needs two samples: the caller fills it in
+  /// ([cpuPercentBetween]). Fails when the server can't be reached.
+  Future<AppResult<ServerStats>> sample(ServerProfile server);
+
+  /// Runs [action]'s allow-listed command ([maintenanceCommand]). A non-zero
+  /// exit is an [Ok] with that exit code; fails on a connection problem.
+  Future<AppResult<MaintenanceResult>> run(ServerProfile server, MaintenanceAction action);
 }
 
 abstract interface class SystemMonitor {

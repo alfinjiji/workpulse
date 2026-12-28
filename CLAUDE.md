@@ -39,3 +39,12 @@ Keep output terse (grep failures); screenshot (Xvfb + xdotool) only for new scre
 
 CI (`.github/workflows/ci.yml`): `static` (format, analyze, codegen, core + agent tests) ‖ `test-app` (2 shards) ‖ `build` → `check` (the required gate); plus docker/ssh integration. Keep the whole CI < 8 min: no real sleeps or long timers in tests (fake clocks).
 Jobs run on the runner host pool when repo variable `RUNS_ON` is set; WorkPulse is public → keep it unset. When hosts/CI are unavailable, run the checks above locally and say so in the PR.
+
+## Security (mandatory for every change)
+Never introduce a vulnerability. Before committing, check the diff against this list and run the `security-reviewer` agent (`.claude/agents/security-reviewer.md`) on it; fix what it finds.
+- Remote commands (SSH `exec`, runner hosts, server ops): only fixed, allow-listed command strings built in core. Never interpolate user/GitHub/server text into a shell command; anything that must vary is validated against a strict regex (e.g. container names) and single-quoted. Secrets go over stdin or env, never argv.
+- Privilege: `sudo -n` only (never prompt, never store sudo passwords); never `rm -rf` with a variable path; never prune Docker volumes.
+- Prod: deploys pin a full commit SHA (never a moving branch) and pass the gate (`decideProdSync`): real CI failures block, only billing-refused jobs fall back to local checks, nothing unverified deploys. Prod deploys and prod-server actions need the typed confirmation (when `confirmProd` is on).
+- Secrets: vault only; never logged, never in commit statuses/deployment payloads/UI errors (mask with `secret_mask.dart`). Host keys stay pinned (`ServerProfile.hostKeyFingerprint`).
+- Untrusted input (GitHub API, server output, repo files): parse defensively, never `eval`/execute it, bound its size, show it as text.
+- Every change is verified: unit tests for core logic, widget tests for UI, plus the Checks below.

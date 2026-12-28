@@ -141,6 +141,7 @@ class RepoBoardSnapshot {
     this.recipeError,
     this.publish = const [],
     this.isPrivate = true,
+    this.prodBehindBy,
   });
 
   final String projectId;
@@ -163,6 +164,10 @@ class RepoBoardSnapshot {
   final String? recipeError;
   final List<PublishStatus> publish;
   final bool isPrivate;
+
+  /// How many commits the default branch's head is ahead of prod's last
+  /// successful deploy (GitHub compare); null when unknown or never deployed.
+  final int? prodBehindBy;
 
   /// The repo has a recipe, so WorkPulse can check and deploy it.
   bool get isSetUp => recipe != null;
