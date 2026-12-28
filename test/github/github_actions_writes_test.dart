@@ -97,16 +97,26 @@ class WriteGitHub {
         onJobsPoll?.call();
         final polls = _jobsPolls[runId] = (_jobsPolls[runId] ?? 0) + 1;
         final run = runs[runId];
-        if (run == null || polls < jobsAfter) return _json(200, {'jobs': <Object?>[]});
+        if (deployJob != null && runId == 5) {
+          return _json(200, {
+            'total_count': totalJobs,
+            'jobs': [
+              {'id': 1, 'name': 'deploy / deploy prod', 'status': 'completed', 'conclusion': deployJob},
+            ],
+          });
+        }
+        if (run == null || polls < jobsAfter) return _json(200, {'total_count': 0, 'jobs': <Object?>[]});
         return _json(200, {
+          'total_count': 1,
           'jobs': [
             {
               'id': 1,
               'run_attempt': run['run_attempt'],
               'status': 'queued',
-              'labels': jsonDecode(_labels[runId]!) is String
-                  ? [jsonDecode(_labels[runId]!)]
-                  : jsonDecode(_labels[runId]!),
+              'labels': switch (jsonDecode(_labels[runId] ?? hosted)) {
+                final String one => [one],
+                final many => many,
+              },
             },
           ],
         });
@@ -171,6 +181,10 @@ class WriteGitHub {
   });
 
   final _labels = <int, String>{};
+
+  /// How run 5's prod deploy job ended (null: it has none).
+  String? deployJob;
+  int totalJobs = 1;
 
   /// How the commit's CI job ended.
   var ciConclusion = 'success';
@@ -469,6 +483,8 @@ jobs:
   group('re-run and cancel', () {
     test('re-run all or only the failed jobs; cancel; 409 in words', () async {
       final gh = WriteGitHub();
+      gh.runs[5] = WriteGitHub._run(5, 'CI', '.github/workflows/ci.yml', 'a' * 40, 'completed', 'failure')
+        ..['run_attempt'] = 1;
       final (:ci, journal: _) = make(gh);
       expect((await ci.rerun('sandbox', 5)).isOk, isTrue);
       expect((await ci.rerun('sandbox', 5, failedOnly: true)).isOk, isTrue);
@@ -490,7 +506,16 @@ jobs:
 
     test('re-run on GitHub-hosted: cancels the stuck run, re-runs it with RUNS_ON_DEPLOY switched', () async {
       final gh = WriteGitHub()..vars['RUNS_ON_DEPLOY'] = pool;
-      gh.runs[9] = {'id': 9, 'status': 'queued', 'run_attempt': 1, 'path': '.github/workflows/deploy.yml'};
+      gh.runs[9] = {
+        'id': 9,
+        'name': 'Deploy',
+        'event': 'workflow_dispatch',
+        'display_title': 'Deploy staging (main)',
+        'created_at': '2026-12-01T10:00:00Z',
+        'status': 'queued',
+        'run_attempt': 1,
+        'path': '.github/workflows/deploy.yml',
+      };
       final (:ci, :journal) = make(gh);
       final r = await ci.rerunOnHosted('sandbox', 9);
       expect(r.isOk, isTrue, reason: '${r.errorOrNull}');
@@ -507,9 +532,39 @@ jobs:
       await ci.dispose();
     });
 
+    test('a run that deploys prod is never re-run', () async {
+      final gh = WriteGitHub()..vars['RUNS_ON_DEPLOY'] = pool;
+      Map<String, Object?> run(int id, String file) =>
+          WriteGitHub._run(id, 'Run', '.github/workflows/$file', 'a' * 40, 'completed', 'failure')
+            ..['run_attempt'] = 1;
+      gh.runs[5] = run(5, 'ci.yml');
+      gh.runs[9] = run(9, 'deploy.yml')..['status'] = 'queued';
+      final (:ci, journal: _) = make(gh);
+      expect((await ci.rerun('sandbox', 9)).errorOrNull?.message, kNoProdRerun);
+      expect((await ci.rerunOnHosted('sandbox', 9)).errorOrNull?.message, kNoProdRerun);
+      // CI that calls deploy.yml: the job says so.
+      gh.deployJob = 'failure';
+      expect((await ci.rerun('sandbox', 5, failedOnly: true)).errorOrNull?.message, kNoProdRerun);
+      expect(writes(gh), isEmpty, reason: 'not even cancelled');
+      gh.deployJob = 'skipped';
+      // More jobs than could be read: any of them may deploy.
+      gh.totalJobs = 900;
+      expect((await ci.rerun('sandbox', 5)).errorOrNull?.message, contains("Couldn't read all"));
+      expect(writes(gh), isEmpty);
+      gh.totalJobs = 1;
+      expect((await ci.rerun('sandbox', 5, failedOnly: true)).isOk, isTrue);
+      await ci.dispose();
+    });
+
     test('a CI run switches RUNS_ON; refused when the overflow policy is Never', () async {
       final gh = WriteGitHub()..vars['RUNS_ON'] = '["self-hosted","workpulse","wp-ci"]';
-      gh.runs[4] = {'id': 4, 'status': 'completed', 'run_attempt': 2, 'path': '.github/workflows/ci.yml'};
+      gh.runs[4] = {
+        'created_at': '2026-12-01T10:00:00Z',
+        'id': 4,
+        'status': 'completed',
+        'run_attempt': 2,
+        'path': '.github/workflows/ci.yml',
+      };
       final (:ci, journal: _) = make(gh);
       expect((await ci.rerunOnHosted('sandbox', 4)).isOk, isTrue);
       expect(writes(gh), [

@@ -6,6 +6,7 @@ import '../models/pipelines.dart';
 import '../models/project.dart';
 import '../pipelines/check_gate.dart';
 import '../pipelines/deploy_recipe.dart';
+import '../pipelines/deploy_runs.dart';
 import '../pipelines/host_manage.dart';
 import '../pipelines/pipeline_settings.dart';
 import '../models/vault.dart';
@@ -201,6 +202,7 @@ class FakeCiProvider implements CiProvider {
     await Future<void>.delayed(latency);
     final run = _run(projectId, runId);
     if (run == null) return const Err(NotFoundFailure('Run not found'));
+    if (rerunMayDeployProd(run)) return const Err(ConflictFailure(kNoProdRerun));
     if (run.isActive) return const Err(ConflictFailure('The run is still going'));
     if (failedOnly && !run.isFailed) return const Err(ConflictFailure('No failed jobs to re-run'));
     if (failWrites) return const Err(NetworkFailure());
@@ -216,6 +218,7 @@ class FakeCiProvider implements CiProvider {
     await Future<void>.delayed(latency);
     final run = _run(projectId, runId);
     if (run == null) return const Err(NotFoundFailure('Run not found'));
+    if (rerunMayDeployProd(run)) return const Err(ConflictFailure(kNoProdRerun));
     if (failWrites) return const Err(NetworkFailure());
     _replace(
       projectId,

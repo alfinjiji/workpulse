@@ -484,7 +484,8 @@ abstract interface class CiProvider {
     DeployTarget runOn = DeployTarget.pool,
   });
 
-  /// Runs [runId] again; with [failedOnly], only its failed jobs.
+  /// Runs [runId] again; with [failedOnly], only its failed jobs. This and
+  /// [rerunOnHosted] refuse a run that deploys prod ([kNoProdRerun]).
   Future<AppResult<void>> rerun(String projectId, int runId, {bool failedOnly = false});
 
   /// Moves a run stuck in the queue to GitHub-hosted runners: cancels it

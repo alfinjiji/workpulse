@@ -47,6 +47,7 @@ export 'src/pipelines/capacity.dart';
 export 'src/pipelines/check_gate.dart';
 export 'src/pipelines/deploy_dispatch.dart';
 export 'src/pipelines/deploy_recipe.dart';
+export 'src/pipelines/deploy_runs.dart';
 export 'src/pipelines/deploy_values.dart';
 export 'src/pipelines/overflow.dart';
 export 'src/pipelines/pipeline_settings.dart';
