@@ -2,7 +2,9 @@ import '../failures.dart';
 import '../models/deploy_board.dart';
 import '../models/pipelines.dart';
 import '../models/project.dart';
+import '../models/vault.dart';
 import '../pipelines/deploy_recipe.dart';
+import '../pipelines/prod_sync.dart';
 import '../pipelines/repo_prepare.dart';
 import '../ports/ports.dart';
 import '../result.dart';
@@ -59,8 +61,16 @@ class FakeReleaseBoardSource implements ReleaseBoardSource {
         recipe: recipe,
         recipeError: recipeError,
         publish: [for (final t in recipe?.publish ?? const <PublishTarget>[]) Seed.publishStatus(t, release)],
+        prodBehindBy: _behind(project.id),
       ),
     );
+  }
+
+  /// 0 when prod last deployed the head, else 4 commits (null: never deployed).
+  static int? _behind(String projectId) {
+    final prod = lastGoodVersion(Seed.deployments(projectId), VaultEnv.prod, Seed.tagsBySha)?.sha;
+    if (prod == null) return null;
+    return prod == Seed.boardHeads[projectId] ? 0 : 4;
   }
 
   @override

@@ -7,6 +7,7 @@ import '../pipelines/deploy_recipe.dart';
 import '../pipelines/host_manage.dart';
 import '../pipelines/pipeline_settings.dart';
 import '../models/vault.dart';
+import '../pipelines/prod_sync.dart';
 import '../ports/ports.dart';
 import '../result.dart';
 import 'seed.dart';
@@ -675,7 +676,9 @@ class FakeLocalDeployer implements LocalDeployer {
           localPath: path,
           environment: environment,
           ref: ref,
-          sha: (ref.hashCode & 0xFFFFFFFF).toRadixString(16).padLeft(8, '0').padRight(40, 'c'),
+          sha: isFullCommitSha(ref)
+              ? ref
+              : (ref.hashCode & 0xFFFFFFFF).toRadixString(16).padLeft(8, '0').padRight(40, 'c'),
           recipe: parseDeployRecipe(text),
           bindings: await bindings.watch(project.projectId).first,
           vaultUnlocked: vault?.isUnlocked ?? true,

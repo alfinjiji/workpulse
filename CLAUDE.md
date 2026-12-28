@@ -19,6 +19,8 @@ Branch names: always name the branch after the feature being built (e.g. `feat/<
 - Pipelines (behind `pipelinesEnabled`): `lib/features/deployments/` (`data/`: GitHub Actions `CiProvider`, `SshRunnerHostRepo` (install/drain/config over SSH), drift stores, `LocalDeployer`, `GitHubDeployRecipeSource` (default branch, falls back to `FileDeployRecipeSource`), `agent_bundle.dart`; `presentation/`: runs, deploy dialog, hosts tab, queue panel). Settings editors: `lib/features/settings/presentation/{runner_hosts_section,host_settings_dialog,project_pipeline_dialog,queue_policy_section,deploy_secrets_section}.dart`.
 - Pure pipeline logic in core `src/pipelines/` (capacity, queue `planDispatch`, overflow `decideOverflow`, `pipeline_settings` editors, host probe, `host_manage` (`buildAgentConfig`), deploy recipe); models in `models/pipelines.dart`.
 - Ports added: `CiProvider`, `RunnerHostRepo`, `PipelineProjectStore`, `PipelineQueueStore`, `LocalDeployer`, `DeploySecretBindingStore`, `DeployRecipeSource`, `SshConnector.exec`.
+- Sync prod (Release board → Sync prod, `deployments/presentation/prod_sync_dialog.dart`): core `pipelines/prod_sync.dart` `decideProdSync` pins main's head SHA and gates it (CI passed → deploy; Actions billing-refused or no CI → recipe checks on this machine first; failed/running → blocked); deploys via `LocalDeployer` at that SHA. `RepoBoardSnapshot.prodBehindBy` = GitHub compare.
+- Servers page (`/fleet`, `servers/presentation/server_ops_*.dart`): `ServerOps` port (`servers/data/ssh_server_ops.dart`, fake `FakeServerOps`); probe, parser, health and the maintenance allow-list in core `servers/server_ops.dart`. Polls every 15 s while open (`serverPollIntervalProvider`, zero in tests).
 - `packages/workpulse_runner_agent`: `wp_agent` (pure Dart, depends on core) run on runner hosts by `infra/runners` (compose, `make up`). Docs: `infra/runners/README.md`, `docs/pipelines/`, README → Pipelines.
 
 ## Gotchas
@@ -39,3 +41,12 @@ Keep output terse (grep failures); screenshot (Xvfb + xdotool) only for new scre
 
 CI (`.github/workflows/ci.yml`): `static` (format, analyze, codegen, core + agent tests) ‖ `test-app` (2 shards) ‖ `build` → `check` (the required gate); plus docker/ssh integration. Keep the whole CI < 8 min: no real sleeps or long timers in tests (fake clocks).
 Jobs run on the runner host pool when repo variable `RUNS_ON` is set; WorkPulse is public → keep it unset. When hosts/CI are unavailable, run the checks above locally and say so in the PR.
+
+## Security (mandatory for every change)
+Never introduce a vulnerability. Before committing, check the diff against this list and run the `security-reviewer` agent (`.claude/agents/security-reviewer.md`) on it; fix what it finds.
+- Remote commands (SSH `exec`, runner hosts, server ops): only fixed, allow-listed command strings built in core. Never interpolate user/GitHub/server text into a shell command; anything that must vary is validated against a strict regex (e.g. container names) and single-quoted. Secrets go over stdin or env, never argv.
+- Privilege: `sudo -n` only (never prompt, never store sudo passwords); never `rm -rf` with a variable path; never prune Docker volumes.
+- Prod: deploys pin a full commit SHA (never a moving branch) and pass the gate (`decideProdSync`): real CI failures block, only billing-refused jobs fall back to local checks, nothing unverified deploys. Prod deploys and prod-server actions need the typed confirmation (when `confirmProd` is on).
+- Secrets: vault only; never logged, never in commit statuses/deployment payloads/UI errors (mask with `secret_mask.dart`). Host keys stay pinned (`ServerProfile.hostKeyFingerprint`).
+- Untrusted input (GitHub API, server output, repo files): parse defensively, never `eval`/execute it, bound its size, show it as text.
+- Every change is verified: unit tests for core logic, widget tests for UI, plus the Checks below.

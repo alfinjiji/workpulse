@@ -11,6 +11,8 @@ enum AppRoute {
   deployments('/deployments', 'Deployments', Icons.rocket_launch_outlined, needsPipelines: true),
   local('/local', 'Local & Docker', Icons.inventory_2_outlined, needsDocker: true),
   hosted('/hosted', 'Hosted apps', Icons.cloud_outlined, needsDocker: true, needsHosted: true),
+  // Desktop: health and cleanup of linked servers (the phone's `servers` lists them).
+  fleet('/fleet', 'Servers', Icons.dns_outlined),
   terminal('/terminal', 'Terminal', Icons.terminal),
   vault('/vault', 'Vault', Icons.lock_outline),
   notes('/notes', 'Notes', Icons.sticky_note_2_outlined),

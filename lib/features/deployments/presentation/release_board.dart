@@ -13,6 +13,7 @@ import 'deploy_widgets.dart';
 import 'deployments_page.dart';
 import 'deployments_providers.dart';
 import 'prepare_repo_dialog.dart';
+import 'prod_sync_dialog.dart';
 import 'run_details.dart';
 import 'running_deploys.dart';
 
@@ -176,7 +177,8 @@ class _Kpis extends ConsumerWidget {
     final m = minutes.value?.valueOrNull;
     final behind = [
       for (final r in rows)
-        if (r.prodBehind) r.repo.name,
+        if ((r.prodBehindBy ?? 0) > 0 && (r.recipe?.environments.contains(VaultEnv.prod) ?? false))
+          '${r.repo.name} (${r.prodBehindBy})',
     ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(0, 0, 24, 12),
@@ -206,10 +208,10 @@ class _Kpis extends ConsumerWidget {
             ),
             _Kpi(
               key: const Key('board.kpi.behind'),
-              label: 'Prod behind staging',
-              value: '${summary.prodBehind}',
-              valueColor: summary.prodBehind > 0 ? AppColors.warning : null,
-              note: behind.isEmpty ? 'Prod runs what staging runs' : behind.join(', '),
+              label: 'Prod behind main',
+              value: '${behind.length}',
+              valueColor: behind.isNotEmpty ? AppColors.warning : null,
+              note: behind.isEmpty ? 'Prod runs the newest commit of main' : behind.join(', '),
             ),
             _Kpi(
               key: const Key('board.kpi.ready'),
@@ -529,6 +531,7 @@ class _Cells extends ConsumerWidget {
               key: Key('board.row.$id.prod'),
               version: s.prod,
               behind: s.prodBehind,
+              behindMain: envs.contains(VaultEnv.prod) ? s.prodBehindBy : null,
               active: prod,
               tags: s.tagsBySha,
               notUsed: !envs.contains(VaultEnv.prod) && s.prod == null,
@@ -556,6 +559,8 @@ class _Cells extends ConsumerWidget {
                 ? _Deploying(id: id, name: project.name, deploy: running.first)
                 : s.upToDate
                 ? _UpToDate(id: id, onRedeploy: () => deployFromBoard(context, ref, project))
+                : _syncable(ref, s)
+                ? _SyncActions(id: id, project: project, decision: decideProdSync(s))
                 : OutlinedButton(
                     key: Key('board.row.$id.deploy'),
                     onPressed: () => deployFromBoard(context, ref, project),
@@ -571,25 +576,69 @@ class _Cells extends ConsumerWidget {
 /// Opens the Deploy dialog for a board row, turning pipelines on for the
 /// project first when they are off.
 Future<void> deployFromBoard(BuildContext context, WidgetRef ref, Project project) async {
-  final repo = project.repo;
-  if (repo == null) return;
-  final existing = (ref.read(pipelineProjectsProvider).value ?? const <PipelineProject>[])
-      .where((p) => p.projectId == project.id)
-      .firstOrNull;
-  var pipeline = existing;
-  if (pipeline == null || !pipeline.enabled) {
-    final saved = await ref
-        .read(pipelineProjectStoreProvider)
-        .save(
-          (pipeline ?? PipelineProject(projectId: project.id, repo: repo, enabled: true)).copyWith(
-            enabled: true,
-          ),
-        );
-    pipeline = saved.valueOrNull;
-  }
+  final pipeline = await ensurePipelineProject(ref, project);
   if (pipeline == null || !context.mounted) return;
   await openDeploy(context, ref, pipeline);
   if (context.mounted) ref.invalidate(boardRowProvider(project.id));
+}
+
+/// Whether the row offers Sync prod: this machine can deploy and prod is not
+/// on the default branch's head yet.
+bool _syncable(WidgetRef ref, RepoBoardSnapshot s) {
+  if (!ref.watch(capabilitiesProvider).hasLocalDeploy) return false;
+  return switch (decideProdSync(s).verdict) {
+    ProdSyncVerdict.notSetUp || ProdSyncVerdict.prodNotInRecipe || ProdSyncVerdict.upToDate => false,
+    _ => true,
+  };
+}
+
+/// Sync prod (the primary action: prod to main's newest verified commit)
+/// and the full Deploy dialog for anything else.
+class _SyncActions extends ConsumerWidget {
+  const _SyncActions({required this.id, required this.project, required this.decision});
+
+  final String id;
+  final Project project;
+  final ProdSyncDecision decision;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final blocked = !decision.canSync;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Tooltip(
+          message: decision.summary,
+          child: FilledButton(
+            key: Key('board.row.$id.syncProd'),
+            style: FilledButton.styleFrom(
+              backgroundColor: blocked ? AppColors.borderStrong : AppColors.accent,
+              foregroundColor: blocked ? AppColors.textMuted : AppColors.onAccent,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              minimumSize: const Size(0, 30),
+              textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+            ),
+            onPressed: () => syncProd(context, ref, project),
+            child: const Text('Sync prod', maxLines: 1, overflow: TextOverflow.fade, softWrap: false),
+          ),
+        ),
+        const SizedBox(height: 2),
+        TextButton(
+          key: Key('board.row.$id.deploy'),
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            minimumSize: const Size(0, 22),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            foregroundColor: AppColors.textMuted,
+            textStyle: const TextStyle(fontSize: 11.5),
+          ),
+          onPressed: () => deployFromBoard(context, ref, project),
+          child: const Text('Deploy…'),
+        ),
+      ],
+    );
+  }
 }
 
 /// Every environment runs the default branch's newest commit: nothing to
@@ -715,6 +764,7 @@ class _EnvCell extends ConsumerWidget {
     super.key,
     required this.version,
     this.behind = false,
+    this.behindMain,
     this.active,
     this.tags = const {},
     this.notUsed = false,
@@ -722,6 +772,9 @@ class _EnvCell extends ConsumerWidget {
 
   final EnvVersion? version;
   final bool behind;
+
+  /// Commits the default branch is ahead of this environment (prod only).
+  final int? behindMain;
   final ActiveDeploy? active;
   final Map<String, String> tags;
 
@@ -772,8 +825,12 @@ class _EnvCell extends ConsumerWidget {
       child: _Version(
         v.label,
         colors: colors,
-        note: behind ? 'behind' : (v.state == DeploymentState.success ? null : label.toLowerCase()),
-        noteColors: behind ? publishLook(PublishState.inReview) : null,
+        note: (behindMain ?? 0) > 0
+            ? '$behindMain behind main'
+            : behind
+            ? 'behind'
+            : (v.state == DeploymentState.success ? null : label.toLowerCase()),
+        noteColors: behind || (behindMain ?? 0) > 0 ? publishLook(PublishState.inReview) : null,
       ),
     );
   }
