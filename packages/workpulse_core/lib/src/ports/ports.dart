@@ -473,11 +473,14 @@ abstract interface class CiProvider {
   /// [runOn] [DeployTarget.hosted] runs it on a GitHub-hosted runner for this
   /// dispatch only (the repo's `RUNS_ON_DEPLOY` is switched and put back once
   /// GitHub has placed the job). [DeployTarget.laptop] isn't a CI dispatch
-  /// and fails.
+  /// and fails. [sha]: the full commit [ref] was checked at; a workflow with
+  /// a `ref` input gets it instead of [ref], so a job that starts later still
+  /// deploys the checked commit. Prod is refused without it.
   Future<AppResult<void>> dispatchDeploy(
     String projectId,
     VaultEnv environment, {
     required String ref,
+    String? sha,
     DeployTarget runOn = DeployTarget.pool,
   });
 
@@ -653,8 +656,9 @@ abstract interface class LocalDeployer {
   /// status; the checkout is removed in every case.
   ///
   /// Fails without starting when the plan is blocked, a secret can't be
-  /// read, a deploy of the project is already running, or [host] can't run
-  /// it (no server, a public repo).
+  /// read, a deploy of the project is already running, [host] can't run it
+  /// (no server, a public repo), or [runChecks] is asked for on prod while
+  /// the recipe at that commit has no checks ([noProdChecksReason]).
   Future<AppResult<LocalDeployRun>> run(LocalDeployPlan plan, {bool runChecks = true, RunnerHost? host});
 
   /// Startup: deploys the last session left running are marked failed

@@ -9,6 +9,7 @@ import '../pipelines/pipeline_settings.dart';
 import '../pipelines/queue.dart';
 import '../failures.dart';
 import '../result.dart';
+import 'deploy_board.dart';
 import 'github.dart';
 import 'servers.dart';
 import 'vault.dart';
@@ -90,6 +91,10 @@ enum RunConclusion {
   final String json;
 
   bool get isFailure => this == failure || this == timedOut || this == startupFailure;
+
+  /// Whether a check that ended like this lets its commit through. An allow
+  /// list: cancelled, stale and unknown ones don't.
+  bool get passes => this == success || this == neutral || this == skipped;
 
   /// Null while the run is still going.
   static RunConclusion? parse(Object? v) =>
@@ -549,20 +554,26 @@ enum CiState {
   passed,
   failed;
 
-  /// The overall state of a commit's runs: failed if any failed, else
-  /// running if any is still going, else passed.
+  /// The overall state of a commit's runs: failed if any ended without
+  /// passing ([RunConclusion.passes]), else running if any is still going,
+  /// else passed.
   static CiState of(Iterable<WorkflowRun> runs) {
     if (runs.isEmpty) return none;
-    if (runs.any((r) => r.isFailed)) return failed;
+    if (runs.any((r) => !r.isActive && !(r.conclusion?.passes ?? false))) return failed;
     if (runs.any((r) => r.isActive)) return running;
     return passed;
   }
 }
 
-/// The commit a branch, tag or SHA points at, and its CI state.
+/// The commit a branch, tag or SHA points at, and what its checks say.
 @immutable
 class RefHead {
-  const RefHead({required this.ref, required this.sha, required this.message, this.ci = CiState.none});
+  const RefHead({
+    required this.ref,
+    required this.sha,
+    required this.message,
+    this.checks = BoardChecks.none,
+  });
 
   /// What the user typed.
   final String ref;
@@ -570,7 +581,9 @@ class RefHead {
 
   /// The commit message's first line.
   final String message;
-  final CiState ci;
+  final BoardChecks checks;
+
+  CiState get ci => checks.state;
 
   String get shortSha => sha.length > 7 ? sha.substring(0, 7) : sha;
 }

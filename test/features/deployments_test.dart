@@ -79,6 +79,14 @@ Future<void> openTab(WidgetTester tester, DeploymentsTab tab) async {
   await tester.pumpAndSettle();
 }
 
+const _passed = BoardChecks(state: CiState.passed);
+
+/// What the fake CI says about [ref]'s commit, by name and by SHA.
+void setChecks(ProviderContainer c, String ref, BoardChecks checks) {
+  final ci = c.read(ciProviderProvider) as FakeCiProvider;
+  ci.checks[ref] = ci.checks[fakeRefSha('nestofar', ref)] = checks;
+}
+
 /// A [CiProvider] whose streams the test scripts; each watch is counted.
 class ScriptedCi implements CiProvider {
   ScriptedCi({required this.runs, Stream<List<Deployment>> Function(String id, int call)? deployments})
@@ -453,7 +461,8 @@ void main() {
     });
 
     testWidgets('prod is blocked until "prod" is typed', (tester) async {
-      await openDeployments(tester);
+      final c = await openDeployments(tester);
+      setChecks(c, 'main', _passed);
       await openDialog(tester);
       await tester.tap(
         find.descendant(of: find.byKey(const Key('deploy.dialog.env')), matching: find.text('prod')),
@@ -518,7 +527,7 @@ void main() {
 
     testWidgets('with Confirm prod off, prod deploys without typing', (tester) async {
       final store = MemorySettingsStore()..values[AppSettingsController.key] = {'confirmProd': false};
-      await pumpApp(
+      final c = await pumpApp(
         tester,
         settings: store,
         overrides: [
@@ -526,6 +535,7 @@ void main() {
           runnerHostRepoProvider.overrideWithValue(FakeRunnerHostRepo(hosts: freshHosts())),
         ],
       );
+      setChecks(c, 'main', _passed);
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('nav.deployments')));
@@ -609,6 +619,141 @@ void main() {
         find.descendant(of: find.byKey(const Key('deploy.refreshed')), matching: find.text('Refreshed')),
         findsOneWidget,
       );
+    });
+  });
+
+  group('Deploy dialog: check gate', () {
+    const recipe = '''
+version: 2
+checks:
+  - name: Test
+    run: make test
+command: make deploy
+environments: [staging, prod]
+''';
+    const bare = 'version: 1\ncommand: make deploy\nenvironments: [staging, prod]\n';
+
+    FilledButton submit(WidgetTester tester) =>
+        tester.widget<FilledButton>(find.byKey(const Key('deploy.dialog.submit')));
+
+    /// The dialog on prod with "prod" typed, running on [runOn].
+    Future<(FakeCiProvider, FakeLocalDeployer)> open(
+      WidgetTester tester,
+      BoardChecks checks, {
+      String text = recipe,
+      String runOn = 'laptop',
+      String env = 'prod',
+    }) async {
+      final deployer = FakeLocalDeployer(recipes: {'nestofar': text});
+      final c = await openDeployments(
+        tester,
+        overrides: [
+          localDeployerProvider.overrideWithValue(deployer),
+          deployRecipeSourceProvider.overrideWithValue(FakeDeployRecipeSource({'nestofar': text})),
+        ],
+      );
+      setChecks(c, 'main', checks);
+      await tester.tap(find.byKey(const Key('deploy.deploy')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: find.byKey(const Key('deploy.dialog.env')), matching: find.text(env)),
+      );
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'deploy.dialog.runOn.$runOn');
+      if (env == 'prod') {
+        await tester.enterText(find.byKey(const Key('deploy.dialog.confirm')), 'prod');
+        await tester.pump();
+      }
+      return (c.read(ciProviderProvider) as FakeCiProvider, deployer);
+    }
+
+    Future<void> deploy(WidgetTester tester) async {
+      await tester.ensureVisible(find.byKey(const Key('deploy.dialog.submit')));
+      await tester.tap(find.byKey(const Key('deploy.dialog.submit')));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pumpAndSettle();
+    }
+
+    for (final (name, checks) in [
+      ('failed', const BoardChecks(state: CiState.failed, failing: 'Test')),
+      ('running', const BoardChecks(state: CiState.running)),
+      ('unread', const BoardChecks(state: CiState.none, unread: true)),
+    ]) {
+      testWidgets('$name checks block prod on every target', (tester) async {
+        final (_, deployer) = await open(tester, checks);
+        for (final target in ['laptop', 'host', 'pool']) {
+          await tester.ensureVisible(find.byKey(Key('deploy.dialog.runOn.$target')));
+          await tapKey(tester, 'deploy.dialog.runOn.$target');
+          expect(find.byKey(Key('deploy.dialog.gate.$name')), findsOneWidget, reason: target);
+          expect(submit(tester).onPressed, isNull, reason: target);
+        }
+        expect(deployer.runs, isEmpty);
+      });
+    }
+
+    testWidgets('no CI: the recipe checks run first, or prod is blocked without any', (tester) async {
+      final (_, deployer) = await open(tester, BoardChecks.none);
+      expect(find.textContaining('Runs first, deploys only if all pass: Test'), findsOneWidget);
+      await deploy(tester);
+      expect(deployer.lastRun!.runChecks, isTrue);
+    });
+
+    testWidgets('no CI and no recipe checks: nothing can verify prod', (tester) async {
+      await open(tester, BoardChecks.none, text: bare);
+      expect(find.byKey(const Key('deploy.dialog.gate.nothingToRun')), findsOneWidget);
+      expect(submit(tester).onPressed, isNull);
+    });
+
+    testWidgets('no CI: GitHub Actions deploys stay allowed, and say nothing was checked', (tester) async {
+      final (ci, _) = await open(tester, BoardChecks.none, runOn: 'pool');
+      expect(find.byKey(const Key('deploy.dialog.gate.unchecked')), findsOneWidget);
+      expect(submit(tester).onPressed, isNotNull);
+      await deploy(tester);
+      expect(ci.lastDispatchSha, fakeRefSha('nestofar', 'main'), reason: 'pinned to the checked commit');
+    });
+
+    testWidgets('passed checks skip the recipe checks', (tester) async {
+      final (_, deployer) = await open(tester, _passed);
+      expect(find.textContaining('Checks skipped'), findsOneWidget);
+      await deploy(tester);
+      expect(deployer.lastRun!.runChecks, isFalse);
+    });
+
+    testWidgets('a ref that moved between the check and the plan blocks prod until checked again', (
+      tester,
+    ) async {
+      final (_, deployer) = await open(tester, _passed, env: 'staging');
+      deployer.shas['main'] = 'd' * 40;
+      await tester.tap(
+        find.descendant(of: find.byKey(const Key('deploy.dialog.env')), matching: find.text('prod')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('deploy.dialog.confirm')), 'prod');
+      await tester.pump();
+      expect(find.textContaining('moved to another commit'), findsOneWidget);
+      expect(submit(tester).onPressed, isNull);
+      deployer.shas.clear();
+      await tester.ensureVisible(find.byKey(const Key('deploy.dialog.gate.again')));
+      await tapKey(tester, 'deploy.dialog.gate.again');
+      expect(submit(tester).onPressed, isNotNull);
+    });
+
+    testWidgets('checks that fail while the dialog is open stop the deploy', (tester) async {
+      final (ci, deployer) = await open(tester, _passed);
+      ci.checks['main'] = ci.checks[fakeRefSha('nestofar', 'main')] = const BoardChecks(
+        state: CiState.failed,
+        failing: 'Test',
+      );
+      await deploy(tester);
+      expect(deployer.runs, isEmpty);
+      expect(find.byKey(const Key('deploy.dialog.gate.failed')), findsOneWidget);
+      expect(submit(tester).onPressed, isNull);
+    });
+
+    testWidgets('staging with failed CI still deploys, after the recipe checks', (tester) async {
+      final (_, deployer) = await open(tester, const BoardChecks(state: CiState.failed), env: 'staging');
+      await deploy(tester);
+      expect(deployer.lastRun!.runChecks, isTrue);
     });
   });
 

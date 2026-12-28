@@ -494,4 +494,41 @@ jobs:
       isFalse,
     );
   });
+
+  group('checksOfCommit conclusions', () {
+    BoardChecks of(Object? conclusion) => checksOfCommit(
+      checkRuns: [
+        {'name': 'lint', 'status': 'completed', 'conclusion': 'success'},
+        {'name': 'test', 'status': 'completed', 'conclusion': conclusion},
+      ],
+    );
+    test('success, neutral and skipped pass', () {
+      for (final c in ['success', 'neutral', 'skipped']) {
+        expect(of(c).state, CiState.passed, reason: c);
+      }
+    });
+    test('anything else fails, known or not', () {
+      for (final c in [
+        'failure',
+        'timed_out',
+        'cancelled',
+        'action_required',
+        'stale',
+        'startup_failure',
+        'brand_new',
+        null,
+        7,
+      ]) {
+        expect((of(c).state, of(c).failing), (CiState.failed, 'test'), reason: '$c');
+      }
+    });
+    test('an unknown commit status fails too', () {
+      final c = checksOfCommit(
+        statuses: [
+          {'context': 'ext', 'state': 'brand_new'},
+        ],
+      );
+      expect((c.state, c.failing), (CiState.failed, 'ext'));
+    });
+  });
 }

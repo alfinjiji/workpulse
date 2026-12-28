@@ -288,7 +288,9 @@ BoardChecks checksOfCommit({
       running = true;
     } else if (const {'failure', 'cancelled'}.contains(r['conclusion']) && notStarted.contains(r['id'])) {
       refused = true;
-    } else if (const {'failure', 'timed_out', 'cancelled', 'action_required'}.contains(r['conclusion'])) {
+    } else if (!(RunConclusion.parse(r['conclusion'])?.passes ?? false)) {
+      // Anything but a known good conclusion (stale, startup_failure, one
+      // this version doesn't know) proves nothing: it counts as failed.
       failing ??= '${r['name'] ?? 'check'}';
     }
   }
@@ -302,9 +304,11 @@ BoardChecks checksOfCommit({
     }
     if (ours && s['state'] == 'success') oursPassed = true;
     switch (s['state']) {
+      case 'success':
+        break;
       case 'pending':
         running = true;
-      case 'failure' || 'error':
+      default:
         failing ??= ours ? _failingStep(s['description']) : '${s['context'] ?? 'status'}';
     }
   }

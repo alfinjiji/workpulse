@@ -184,6 +184,9 @@ class GitLocalDeployer implements LocalDeployer {
     RunnerHost? host,
   }) async {
     if (plan.blocker case final b?) return Err(VaultFailure(b));
+    if (runChecks) {
+      if (noProdChecksReason(plan.environment, plan.recipe) case final why?) return Err(ConflictFailure(why));
+    }
     if (_active.containsKey(_slot(plan))) {
       return Err(ConflictFailure('A ${plan.environment.name} deploy of this project is already running'));
     }
@@ -288,6 +291,11 @@ class GitLocalDeployer implements LocalDeployer {
     }
     if (recipe.env.any((n) => !secrets.containsKey(n))) {
       return fail(const VaultFailure('The recipe changed: check its deploy secrets again'));
+    }
+
+    // Checked again on the recipe that is about to run.
+    if (runChecks) {
+      if (noProdChecksReason(plan.environment, recipe) case final why?) return fail(ConflictFailure(why));
     }
 
     final run = _LocalRun(plan, secrets.values.toList(), where: 'this machine');

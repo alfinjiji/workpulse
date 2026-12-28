@@ -131,14 +131,34 @@ class WriteGitHub {
         if (req.url.queryParameters['head_sha'] case final sha?) {
           return _json(200, {
             'workflow_runs': [
-              _run(1, 'CI', '.github/workflows/ci.yml', sha, 'completed', 'success'),
-              _run(2, 'Deploy', '.github/workflows/deploy.yml', sha, 'completed', 'failure'),
+              {
+                ..._run(1, 'CI', '.github/workflows/ci.yml', sha, 'completed', 'success'),
+                'check_suite_id': 11,
+              },
+              {
+                ..._run(2, 'Deploy', '.github/workflows/deploy.yml', sha, 'completed', 'failure'),
+                'event': 'workflow_dispatch',
+                'check_suite_id': 12,
+              },
             ],
           });
         }
         return _json(200, {'workflow_runs': <Object?>[]});
       case ('GET', '$base/deployments'):
         return _json(200, <Object?>[]);
+      case ('GET', _) when path.startsWith('$base/commits/') && path.endsWith('/check-runs'):
+        Map<String, Object?> check(String name, int suite, String conclusion) => {
+          'name': name,
+          'status': 'completed',
+          'conclusion': conclusion,
+          'check_suite': {'id': suite},
+        };
+        return _json(200, {
+          'total_count': 2,
+          'check_runs': [check('test', 11, ciConclusion), check('deploy', 12, 'failure')],
+        });
+      case ('GET', _) when path.startsWith('$base/commits/') && path.endsWith('/status'):
+        return _json(200, {'total_count': 0, 'statuses': <Object?>[]});
       case ('GET', _) when path.startsWith('$base/commits/'):
         final ref = Uri.decodeComponent(path.substring('$base/commits/'.length));
         if (ref == 'nope') return _json(422, {'message': 'No commit found for SHA: nope'});
@@ -151,6 +171,9 @@ class WriteGitHub {
   });
 
   final _labels = <int, String>{};
+
+  /// How the commit's CI job ended.
+  var ciConclusion = 'success';
 
   static bool _isDeploy(Map<String, Object?> run) => '${run['path']}'.endsWith('/deploy.yml');
 
@@ -212,10 +235,10 @@ void main() {
           ..defaultBranch = 'trunk'
           ..vars['RUNS_ON_DEPLOY'] = pool;
         final (:ci, journal: _) = make(gh);
-        expect((await ci.dispatchDeploy('sandbox', VaultEnv.prod, ref: ' feat/x ')).isOk, isTrue);
+        expect((await ci.dispatchDeploy('sandbox', VaultEnv.staging, ref: ' feat/x ')).isOk, isTrue);
         expect(gh.bodies['POST $base/actions/workflows/deploy.yml/dispatches'], {
           'ref': 'trunk',
-          'inputs': {'environment': 'prod', 'ref': 'feat/x'},
+          'inputs': {'environment': 'staging', 'ref': 'feat/x'},
           'return_run_details': true,
         });
         expect(writes(gh), ['POST $base/actions/workflows/deploy.yml/dispatches']);
@@ -226,6 +249,25 @@ void main() {
         await ci.dispose();
       },
     );
+
+    test('a checked commit is dispatched by SHA, never by branch name', () async {
+      final gh = WriteGitHub()..defaultBranch = 'trunk';
+      final (:ci, journal: _) = make(gh);
+      final sha = 'a' * 40;
+      expect((await ci.dispatchDeploy('sandbox', VaultEnv.prod, ref: 'main', sha: sha)).isOk, isTrue);
+      expect(gh.bodies['POST $base/actions/workflows/deploy.yml/dispatches'], {
+        'ref': 'trunk',
+        'inputs': {'environment': 'prod', 'ref': sha},
+        'return_run_details': true,
+      });
+      expect((await ci.dispatchDeploy('sandbox', VaultEnv.prod, ref: 'main', sha: 'abc')).isErr, isTrue);
+      expect(
+        (await ci.dispatchDeploy('sandbox', VaultEnv.prod, ref: 'main')).isErr,
+        isTrue,
+        reason: 'no commit',
+      );
+      await ci.dispose();
+    });
 
     test('GitHub-hosted: switches RUNS_ON_DEPLOY, dispatches, waits for the job, puts it back', () async {
       final gh = WriteGitHub()
@@ -299,7 +341,7 @@ jobs:
       test('gets only the inputs it declares, run from the ref', () async {
         final gh = WriteGitHub()..workflowFile = handWritten;
         final (:ci, journal: _) = make(gh);
-        expect((await ci.dispatchDeploy('sandbox', VaultEnv.prod, ref: 'main')).isOk, isTrue);
+        expect((await ci.dispatchDeploy('sandbox', VaultEnv.prod, ref: 'main', sha: 'a' * 40)).isOk, isTrue);
         expect(gh.bodies['POST $base/actions/workflows/deploy.yml/dispatches'], {
           'ref': 'main',
           'inputs': <String, Object?>{},
@@ -403,7 +445,8 @@ jobs:
       final (:ci, journal: _) = make(gh);
       Future<AppResult<void>>? poolDeploy;
       // Started while RUNS_ON_DEPLOY is switched to GitHub-hosted.
-      gh.onJobsPoll = () => poolDeploy ??= ci.dispatchDeploy('sandbox', VaultEnv.prod, ref: 'main');
+      gh.onJobsPoll = () =>
+          poolDeploy ??= ci.dispatchDeploy('sandbox', VaultEnv.prod, ref: 'main', sha: 'a' * 40);
       final hostedDeploy = await ci.dispatchDeploy(
         'sandbox',
         VaultEnv.staging,
@@ -494,6 +537,10 @@ jobs:
         (head.sha, head.shortSha, head.message, head.ci),
         ('abcdef1234567890', 'abcdef1', 'Fix upload retries', CiState.passed),
       );
+      // A cancelled test run proves nothing: it doesn't read as passed.
+      gh.ciConclusion = 'cancelled';
+      final cancelled = (await ci.refHead('sandbox', 'feat/x')).valueOrNull!;
+      expect((cancelled.ci, cancelled.checks.failing), (CiState.failed, 'test'));
       expect((await ci.refHead('sandbox', 'nope')).errorOrNull, isA<NotFoundFailure>());
       expect((await ci.refHead('sandbox', '  ')).errorOrNull, isA<NotFoundFailure>());
       await ci.dispose();

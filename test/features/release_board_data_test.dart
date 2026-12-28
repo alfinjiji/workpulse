@@ -202,6 +202,10 @@ publish:
           ],
         },
         '/repos/acme/shop/commits/c3/status?per_page=100': {'statuses': <Object?>[]},
+        '/repos/acme/shop/actions/runs?head_sha=c3&per_page=100': {
+          'total_count': 0,
+          'workflow_runs': <Object?>[],
+        },
         '/repos/acme/shop/deployments?per_page=30': [
           {
             'id': 3,
@@ -367,6 +371,10 @@ publish:
         'check_runs': [job(1, 'failure'), job(2, 'failure'), job(3, 'success', seconds: 600)],
       },
       '/repos/acme/shop/commits/c3/status?per_page=100': {'statuses': <Object?>[]},
+      '/repos/acme/shop/actions/runs?head_sha=c3&per_page=100': {
+        'total_count': 0,
+        'workflow_runs': <Object?>[],
+      },
       '/repos/acme/shop/check-runs/1/annotations': [
         {'annotation_level': 'failure', 'message': refused},
       ],
@@ -425,6 +433,19 @@ publish:
             ],
           },
           '/repos/acme/shop/commits/c3/status?per_page=100': {'statuses': <Object?>[]},
+          '/repos/acme/shop/actions/runs?head_sha=c3&per_page=100': {
+            'total_count': 1,
+            'workflow_runs': [
+              {
+                'name': 'CI',
+                'path': '.github/workflows/ci.yml',
+                'event': 'push',
+                'status': 'completed',
+                'conclusion': 'failure',
+                'check_suite_id': 7,
+              },
+            ],
+          },
           '/repos/acme/shop/check-runs/1/annotations': [
             {'annotation_level': 'failure', 'message': cancelled},
           ],

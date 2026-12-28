@@ -15,7 +15,8 @@ import '../result.dart';
 ///
 /// - `ref` declared: the workflow runs from the default branch and checks
 ///   out `inputs.ref`. Otherwise it runs from [ref] itself, which must then be
-///   a branch or tag (GitHub can't dispatch a bare commit).
+///   a branch or tag (GitHub can't dispatch a bare commit). A deploy pinned
+///   to a commit sends that commit as `ref`, never the branch name.
 /// - `environment` declared: sent (as the option that names it, so
 ///   `production` works for prod). Otherwise the workflow picks its own
 ///   target, read from its jobs' `environment:`; a deploy to any other
@@ -46,18 +47,20 @@ final _sha = RegExp(r'^[0-9a-f]{7,40}$', caseSensitive: false);
 
 /// Works out the dispatch for deploying [ref] to [environment] with the
 /// workflow file [workflowYaml] (`null` when it couldn't be read: the
-/// contract's inputs are assumed). [file] names the workflow in messages.
+/// contract's inputs are assumed). [sha] pins the `ref` input to the commit
+/// [ref] was checked at. [file] names the workflow in messages.
 AppResult<DeployDispatch> planDeployDispatch({
   required String? workflowYaml,
   required VaultEnv environment,
   required String ref,
   required String defaultBranch,
+  String? sha,
   String file = 'deploy.yml',
 }) {
   ref = ref.trim();
   final contract = DeployDispatch(
     workflowRef: defaultBranch,
-    inputs: {'environment': environment.name, 'ref': ref},
+    inputs: {'environment': environment.name, 'ref': sha ?? ref},
   );
   final Object? doc;
   try {
@@ -125,7 +128,7 @@ AppResult<DeployDispatch> planDeployDispatch({
   // Ref.
   final String workflowRef;
   if (declared.containsKey('ref')) {
-    inputs['ref'] = ref;
+    inputs['ref'] = sha ?? ref;
     workflowRef = defaultBranch;
   } else {
     if (_sha.hasMatch(ref)) {
