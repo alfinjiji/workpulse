@@ -54,6 +54,13 @@ void main() {
     expect(d.summary, contains('billing'));
   });
 
+  test("checks that couldn't all be read block, even with recipe checks", () {
+    final d = decideProdSync(snap(checks: const BoardChecks(state: CiState.none, unread: true)));
+    expect(d.verdict, ProdSyncVerdict.cannotVerify);
+    expect(d.canSync, isFalse);
+    expect(d.summary, contains("Couldn't read"));
+  });
+
   test('a commit with no CI at all is verified locally too', () {
     final d = decideProdSync(snap(checks: BoardChecks.none));
     expect(d.verdict, ProdSyncVerdict.verifyLocally);

@@ -17,6 +17,7 @@ import '../models/vault.dart';
 //   checks on this machine first; the deploy only happens if they all pass.
 // - A real failure, or checks still running → blocked. A failing test is
 //   never "retried locally" to get around it.
+// - GitHub's checks couldn't all be read → blocked: one may have failed.
 // - Nothing can verify the commit (no CI and no recipe checks) → blocked.
 
 /// What a Sync prod would do with the default branch's head.
@@ -63,6 +64,7 @@ class ProdSyncDecision {
     this.behindBy,
     this.failing,
     this.checksRefused = false,
+    this.checksUnread = false,
     this.checkCount = 0,
   });
 
@@ -86,6 +88,9 @@ class ProdSyncDecision {
   /// GitHub refused to start the checks (Actions billing).
   final bool checksRefused;
 
+  /// GitHub's checks couldn't all be read: one may have failed.
+  final bool checksUnread;
+
   /// How many recipe checks run locally for [ProdSyncVerdict.verifyLocally].
   final int checkCount;
 
@@ -107,6 +112,8 @@ class ProdSyncDecision {
     ProdSyncVerdict.ciRunning => 'Checks on $branch @ $shortSha are still running',
     ProdSyncVerdict.ciFailed =>
       'Checks failed on $branch @ $shortSha${failing == null ? '' : ' ($failing)'}: fix them first',
+    ProdSyncVerdict.cannotVerify when checksUnread =>
+      "Couldn't read all of GitHub's checks on $branch @ $shortSha: refresh and try again",
     ProdSyncVerdict.cannotVerify =>
       "Nothing can verify $branch @ $shortSha: GitHub didn't run checks and $_recipe has none",
     ProdSyncVerdict.deploy => 'Checks passed: deploy $branch @ $shortSha to prod',
@@ -149,6 +156,7 @@ ProdSyncDecision decideProdSync(RepoBoardSnapshot s) {
     behindBy: s.prodBehindBy,
     failing: failing,
     checksRefused: s.checks.notStarted,
+    checksUnread: s.checks.unread,
     checkCount: checkCount,
   );
   if (recipe == null) return d(ProdSyncVerdict.notSetUp);
@@ -164,7 +172,11 @@ ProdSyncDecision decideProdSync(RepoBoardSnapshot s) {
     CiState.failed => d(ProdSyncVerdict.ciFailed, sha: head, prodSha: prodSha, failing: s.checks.failing),
     CiState.running => d(ProdSyncVerdict.ciRunning, sha: head, prodSha: prodSha),
     CiState.passed => d(ProdSyncVerdict.deploy, sha: head, prodSha: prodSha),
-    CiState.none when recipe.checks.isEmpty => d(ProdSyncVerdict.cannotVerify, sha: head, prodSha: prodSha),
+    CiState.none when s.checks.unread || recipe.checks.isEmpty => d(
+      ProdSyncVerdict.cannotVerify,
+      sha: head,
+      prodSha: prodSha,
+    ),
     CiState.none => d(
       ProdSyncVerdict.verifyLocally,
       sha: head,

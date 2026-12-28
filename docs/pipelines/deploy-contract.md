@@ -154,6 +154,12 @@ once every check passed; a failing check stops there.
 Checks are skipped when GitHub CI already passed the commit (the Deploy
 dialog says so).
 
+Sync prod runs them when GitHub refused to start the jobs (Actions billing).
+A matrix job that GitHub cancelled because a refused job is in its matrix
+counts as refused too. Any other cancelled job blocks, and so do checks that
+couldn't all be read from GitHub. A recipe with `checks: []` can't be synced
+to prod while GitHub refuses the jobs, because nothing can verify the commit.
+
 ## Deploying on a runner host (direct)
 
 The Deploy dialog's **Runner host (direct)** runs the same recipe on a

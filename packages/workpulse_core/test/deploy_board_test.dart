@@ -425,6 +425,24 @@ jobs:
       expect(ours.state, CiState.passed);
       expect(ours.byWorkPulse, isTrue);
       expect(ours.notRun, isFalse);
+      // The rest of a refused matrix, cancelled with it.
+      final matrix = checksOfCommit(checkRuns: [run(1, 'failure'), run(2, 'cancelled')], notStarted: {1, 2});
+      expect((matrix.state, matrix.notRun), (CiState.none, true));
+      // Any other cancelled job still blocks.
+      final cancelled = checksOfCommit(checkRuns: [run(1, 'failure'), run(2, 'cancelled')], notStarted: {1});
+      expect((cancelled.state, cancelled.failing), (CiState.failed, 'job 2'));
+      expect(
+        isMatrixCancelledMessage(
+          'The strategy configuration was canceled because "build.backend___backend___docke" failed',
+        ),
+        isTrue,
+      );
+      expect(isMatrixCancelledMessage('The run was canceled by @someone.'), isFalse);
+      // Checks that couldn't all be read never count as passed.
+      final green = checksOfCommit(checkRuns: [run(1, 'success')], incomplete: true);
+      expect((green.state, green.unread), (CiState.none, true));
+      final red = checksOfCommit(checkRuns: [run(1, 'failure')], incomplete: true);
+      expect(red.state, CiState.failed);
       // A real failure still wins.
       final real = checksOfCommit(checkRuns: [run(1, 'failure'), run(2, 'failure')], notStarted: {1});
       expect(real.state, CiState.failed);

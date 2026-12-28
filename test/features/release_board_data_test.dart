@@ -196,12 +196,12 @@ publish:
         '/repos/acme/shop/branches/main': {
           'commit': {'sha': 'c3'},
         },
-        '/repos/acme/shop/commits/c3/check-runs?per_page=50': {
+        '/repos/acme/shop/commits/c3/check-runs?per_page=100': {
           'check_runs': [
             {'name': 'test', 'status': 'completed', 'conclusion': 'success'},
           ],
         },
-        '/repos/acme/shop/commits/c3/status': {'statuses': <Object?>[]},
+        '/repos/acme/shop/commits/c3/status?per_page=100': {'statuses': <Object?>[]},
         '/repos/acme/shop/deployments?per_page=30': [
           {
             'id': 3,
@@ -363,16 +363,18 @@ publish:
       '/repos/acme/shop/branches/main': {
         'commit': {'sha': 'c3'},
       },
-      '/repos/acme/shop/commits/c3/check-runs?per_page=50': {
+      '/repos/acme/shop/commits/c3/check-runs?per_page=100': {
         'check_runs': [job(1, 'failure'), job(2, 'failure'), job(3, 'success', seconds: 600)],
       },
-      '/repos/acme/shop/commits/c3/status': {'statuses': <Object?>[]},
+      '/repos/acme/shop/commits/c3/status?per_page=100': {'statuses': <Object?>[]},
       '/repos/acme/shop/check-runs/1/annotations': [
         {'annotation_level': 'failure', 'message': refused},
       ],
       '/repos/acme/shop/check-runs/2/annotations': [
         {'annotation_level': 'failure', 'message': refused},
       ],
+      '/repos/acme/shop/actions/jobs/1': {'runner_name': '', 'steps': <Object?>[]},
+      '/repos/acme/shop/actions/jobs/2': {'runner_name': null, 'steps': <Object?>[]},
     }, seen);
     final source = GitHubReleaseBoardSource(client: gh, cache: MemoryApiCache(), publish: _NoPublish());
     final checks = (await source.load(project)).valueOrNull!.checks;
@@ -383,6 +385,80 @@ publish:
       hasLength(2),
       reason: 'only failed jobs are read',
     );
+  });
+
+  test('a matrix job cancelled by a refused sibling did not fail; any other cancelled job did', () async {
+    const refused =
+        'The job was not started because recent account payments have failed or your spending limit needs to be increased.';
+    const matrix = 'The strategy configuration was canceled because "build.backend___backend___docke" failed';
+    Future<BoardChecks> load({
+      String sibling = refused,
+      String cancelled = matrix,
+      int suite = 7,
+      int seconds = 6,
+      bool ran = false,
+      int? total,
+      bool readable = true,
+    }) async {
+      Map<String, Object?> job(int id, String name, String conclusion, int suite, int seconds) => {
+        'id': id,
+        'name': name,
+        'status': 'completed',
+        'conclusion': conclusion,
+        'check_suite': {'id': suite},
+        'started_at': '2026-12-28T08:13:15Z',
+        'completed_at': DateTime.utc(2026, 12, 28, 8, 13, 15 + seconds).toIso8601String(),
+        'output': {'annotations_count': 1},
+      };
+      final gh = fakeGitHub(
+        {
+          '/repos/acme/shop': {'default_branch': 'main'},
+          '/repos/acme/shop/branches/main': {
+            'commit': {'sha': 'c3'},
+          },
+          '/repos/acme/shop/commits/c3/check-runs?per_page=100': {
+            'total_count': ?total,
+            // GitHub lists the cancelled job first.
+            'check_runs': [
+              job(1, 'Build nginx image', 'cancelled', suite, seconds),
+              job(2, 'Build backend image', 'failure', 7, 6),
+            ],
+          },
+          '/repos/acme/shop/commits/c3/status?per_page=100': {'statuses': <Object?>[]},
+          '/repos/acme/shop/check-runs/1/annotations': [
+            {'annotation_level': 'failure', 'message': cancelled},
+          ],
+          '/repos/acme/shop/check-runs/2/annotations': [
+            {'annotation_level': 'failure', 'message': sibling},
+          ],
+          '/repos/acme/shop/actions/jobs/1': {'runner_name': '', 'steps': <Object?>[]},
+          '/repos/acme/shop/actions/jobs/2': {
+            'runner_name': ran ? 'GitHub Actions 1' : '',
+            'steps': [
+              if (ran) {'name': 'Set up job'},
+            ],
+          },
+        },
+        [],
+        denied: {if (!readable) 'GET /repos/acme/shop/commits/c3/check-runs'},
+      );
+      final source = GitHubReleaseBoardSource(client: gh, cache: MemoryApiCache(), publish: _NoPublish());
+      return (await source.load(const Project(id: 'shop', name: 'Shop', repo: RepoRef('acme', 'shop'))))
+          .valueOrNull!
+          .checks;
+    }
+
+    expect((await load()).notRun, isTrue);
+    expect((await load(sibling: 'Process completed with exit code 1.')).state, CiState.failed);
+    expect((await load(cancelled: 'The run was canceled by @someone.')).failing, 'Build nginx image');
+    expect((await load(suite: 8)).failing, 'Build nginx image', reason: 'another workflow run');
+    expect((await load(seconds: 300)).failing, 'Build nginx image', reason: 'it did run');
+    expect((await load(ran: true)).state, CiState.failed, reason: 'a step can write the same text');
+    // Checks that may be missing never read as passed or not run.
+    final cut = await load(total: 500);
+    expect((cut.state, cut.unread), (CiState.none, true));
+    final denied = await load(readable: false);
+    expect((denied.state, denied.unread), (CiState.none, true));
   });
 
   group('GitHubRepoPreparer', () {
