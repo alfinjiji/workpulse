@@ -412,8 +412,10 @@ class _Cells extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = snapshot;
     final id = project.id;
-    final (ciLabel, ciColors) = s.checks.notRun
+    final (ciLabel, ciColors) = s.checks.notRun && !s.checks.unread
         ? ('Not run', ciLook(CiState.none).$2)
+        : s.checks.unread && s.checks.state == CiState.none
+        ? ('Unknown', ciLook(CiState.none).$2)
         : ciLook(s.checks.state);
     final link = ref.read(linkOpenerProvider);
     final checks = Column(

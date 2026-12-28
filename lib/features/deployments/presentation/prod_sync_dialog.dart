@@ -365,8 +365,11 @@ class _ProdSyncDialogState extends ConsumerState<ProdSyncDialog> {
       ),
       ProdSyncVerdict.cannotVerify => (
         _StepState.blocked,
-        "GitHub didn't run checks and .workpulse/deploy.yml has none, so nothing can verify $short. "
-            'Add checks to the recipe.',
+        d.checksUnread
+            ? "Couldn't read all of GitHub's checks on $short, so one may have failed. "
+                  'Close this, refresh the board and try again.'
+            : "GitHub didn't run checks and .workpulse/deploy.yml has none, so nothing can verify $short. "
+                  'Add checks to the recipe.',
         _danger,
       ),
       ProdSyncVerdict.upToDate => (_StepState.done, 'Prod already runs $short', _muted),

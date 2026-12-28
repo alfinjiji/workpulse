@@ -101,7 +101,13 @@ class ReleaseInfo {
 /// What the checks on a repo's default branch say, and who ran them.
 @immutable
 class BoardChecks {
-  const BoardChecks({required this.state, this.byWorkPulse = false, this.failing, this.notStarted = false});
+  const BoardChecks({
+    required this.state,
+    this.byWorkPulse = false,
+    this.failing,
+    this.notStarted = false,
+    this.unread = false,
+  });
 
   static const none = BoardChecks(state: CiState.none);
 
@@ -117,12 +123,22 @@ class BoardChecks {
   /// spending limit), so they didn't fail: they never ran.
   final bool notStarted;
 
+  /// GitHub's checks couldn't all be read, so a failure may be missing.
+  /// [state] is then never passed, and nothing may deploy because of it.
+  final bool unread;
+
   /// Nothing says pass or fail because GitHub didn't run the jobs.
   bool get notRun => notStarted && state == CiState.none;
 }
 
 /// What GitHub says on a job it refused to start for billing.
-bool isJobNotStartedMessage(String message) => message.contains('job was not started');
+bool isJobNotStartedMessage(String message) => message.startsWith('The job was not started because ');
+
+/// What GitHub says on a matrix job it cancelled because another job of the
+/// matrix failed (fail-fast), e.g. `The strategy configuration was canceled
+/// because "build.backend" failed`.
+bool isMatrixCancelledMessage(String message) =>
+    RegExp(r'^The strategy configuration was cancell?ed because .+ failed').hasMatch(message);
 
 /// Everything the Release board knows about one linked repo.
 @immutable
@@ -248,11 +264,15 @@ bool isBehind({EnvVersion? staging, EnvVersion? prod}) =>
 /// The state of a commit from its check runs (`GET …/commits/{sha}/check-runs`
 /// → `check_runs`) and its combined statuses (`GET …/commits/{sha}/status` →
 /// `statuses`). A `workpulse/checks` status counts like any other and marks
-/// the result as WorkPulse's when nothing else ran.
+/// the result as WorkPulse's when nothing else ran. [notStarted]: the ids of
+/// failed or cancelled jobs that never ran because GitHub refused them (or
+/// the matrix they belong to) for billing. [incomplete]: some checks
+/// couldn't be read, so the ones here can't prove the commit passed.
 BoardChecks checksOfCommit({
   List<Map<String, Object?>> checkRuns = const [],
   List<Map<String, Object?>> statuses = const [],
   Set<Object?> notStarted = const {},
+  bool incomplete = false,
 }) {
   var refused = false;
   var oursPassed = false;
@@ -266,7 +286,7 @@ BoardChecks checksOfCommit({
     others = true;
     if (r['status'] != 'completed') {
       running = true;
-    } else if (r['conclusion'] == 'failure' && notStarted.contains(r['id'])) {
+    } else if (const {'failure', 'cancelled'}.contains(r['conclusion']) && notStarted.contains(r['id'])) {
       refused = true;
     } else if (const {'failure', 'timed_out', 'cancelled', 'action_required'}.contains(r['conclusion'])) {
       failing ??= '${r['name'] ?? 'check'}';
@@ -288,6 +308,9 @@ BoardChecks checksOfCommit({
         failing ??= ours ? _failingStep(s['description']) : '${s['context'] ?? 'status'}';
     }
   }
+  if (incomplete && failing == null && !running) {
+    return BoardChecks(state: CiState.none, notStarted: refused, unread: true);
+  }
   if (!any) return BoardChecks.none;
   // Jobs GitHub didn't start prove nothing: the checks WorkPulse ran stand
   // in for them, else nothing is known.
@@ -306,6 +329,7 @@ BoardChecks checksOfCommit({
     byWorkPulse: byWorkPulse && !others,
     failing: failing,
     notStarted: refused,
+    unread: incomplete,
   );
 }
 
