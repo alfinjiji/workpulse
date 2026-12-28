@@ -70,14 +70,14 @@ void main() {
 
     test('dispatchDeploy queues a run and a deployment', () async {
       final ci = FakeCiProvider();
-      expect((await ci.dispatchDeploy('core-be', VaultEnv.prod, ref: 'main')).isOk, isTrue);
+      expect((await ci.dispatchDeploy('core-be', VaultEnv.prod, ref: 'main', sha: 'a' * 40)).isOk, isTrue);
       final run = (await ci.watchRuns('core-be').first).first;
       expect((run.name, run.status, run.event), ('Deploy', RunStatus.queued, 'workflow_dispatch'));
       final d = (await ci.watchDeployments('core-be').first).first;
       expect((d.environment, d.state, d.vaultEnv), ('production', DeploymentState.queued, VaultEnv.prod));
       ci.failWrites = true;
       expect(
-        (await ci.dispatchDeploy('core-be', VaultEnv.prod, ref: 'main')).errorOrNull,
+        (await ci.dispatchDeploy('core-be', VaultEnv.prod, ref: 'main', sha: 'a' * 40)).errorOrNull,
         isA<NetworkFailure>(),
       );
     });
@@ -134,6 +134,17 @@ void main() {
         CiState.of([run(RunStatus.inProgress), run(RunStatus.completed, RunConclusion.failure)]),
         CiState.failed,
       );
+    });
+    test('only success, neutral and skipped pass', () {
+      for (final c in RunConclusion.values) {
+        final good = const {RunConclusion.success, RunConclusion.neutral, RunConclusion.skipped}.contains(c);
+        expect(
+          CiState.of([run(RunStatus.completed, RunConclusion.success), run(RunStatus.completed, c)]),
+          good ? CiState.passed : CiState.failed,
+          reason: c.name,
+        );
+      }
+      expect(CiState.of([run(RunStatus.completed)]), CiState.failed, reason: 'no conclusion');
     });
   });
 

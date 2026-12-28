@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import '../failures.dart';
+import '../models/deploy_board.dart';
 import '../models/pipelines.dart';
 import '../models/project.dart';
+import '../pipelines/check_gate.dart';
 import '../pipelines/deploy_recipe.dart';
 import '../pipelines/host_manage.dart';
 import '../pipelines/pipeline_settings.dart';
@@ -98,6 +100,13 @@ class FakeCiProvider implements CiProvider {
     return const Err(NotFoundFailure('Job not found'));
   }
 
+  /// What [refHead] says about a ref's checks (by ref or SHA), over the
+  /// seeded runs.
+  final checks = <String, BoardChecks>{};
+
+  /// The commit the last [dispatchDeploy] was pinned to.
+  String? lastDispatchSha;
+
   /// Refs [refHead] doesn't know (no such branch, tag or commit).
   final unknownRefs = <String>{'nope'};
 
@@ -111,14 +120,22 @@ class FakeCiProvider implements CiProvider {
   Future<AppResult<RefHead>> refHead(String projectId, String ref) async {
     await Future<void>.delayed(latency);
     if (unknownRefs.contains(ref)) return Err(NotFoundFailure('No branch, tag or commit "$ref"'));
-    final runs = _runsOf(projectId).value.where((r) => r.headBranch == ref && r.name != 'Deploy');
+    final sha = fakeRefSha(projectId, ref);
+    final runs = _runsOf(projectId).value.where((r) => r.headSha == sha && r.name != 'Deploy');
     final head = runs.firstOrNull;
     return Ok(
       RefHead(
         ref: ref,
-        sha: head?.headSha ?? ref.hashCode.toUnsigned(32).toRadixString(16).padLeft(8, '0').padRight(40, 'b'),
+        sha: sha,
         message: head?.displayTitle ?? 'Latest commit on $ref',
-        ci: head == null ? CiState.none : CiState.of([head]),
+        checks:
+            checks[ref] ??
+            checks[sha] ??
+            (head != null
+                ? BoardChecks(state: CiState.of([head]))
+                : sha == Seed.boardHeads[projectId]
+                ? Seed.boardChecks[projectId] ?? BoardChecks.none
+                : BoardChecks.none),
       ),
     );
   }
@@ -128,6 +145,7 @@ class FakeCiProvider implements CiProvider {
     String projectId,
     VaultEnv environment, {
     required String ref,
+    String? sha,
     DeployTarget runOn = DeployTarget.pool,
   }) async {
     await Future<void>.delayed(latency);
@@ -135,6 +153,10 @@ class FakeCiProvider implements CiProvider {
       return const Err(UnknownFailure('Deploying from this machine is coming soon'));
     }
     if (failWrites) return const Err(NetworkFailure());
+    if (environment == VaultEnv.prod && sha == null) {
+      return const Err(UnknownFailure('A prod deploy needs the exact commit it was checked at'));
+    }
+    lastDispatchSha = sha;
     final now = DateTime.now();
     final id = _nextId++;
     final repo = Seed.pipelineProjects.where((p) => p.projectId == projectId).firstOrNull?.repo;
@@ -676,9 +698,7 @@ class FakeLocalDeployer implements LocalDeployer {
           localPath: path,
           environment: environment,
           ref: ref,
-          sha: isFullCommitSha(ref)
-              ? ref
-              : (ref.hashCode & 0xFFFFFFFF).toRadixString(16).padLeft(8, '0').padRight(40, 'c'),
+          sha: shas[ref] ?? fakeRefSha(project.projectId, ref),
           recipe: parseDeployRecipe(text),
           bindings: await bindings.watch(project.projectId).first,
           vaultUnlocked: vault?.isUnlocked ?? true,
@@ -688,6 +708,9 @@ class FakeLocalDeployer implements LocalDeployer {
       return Err(UnknownFailure(e.message));
     }
   }
+
+  /// Overrides the commit [plan] resolves a ref to (a ref that moved on).
+  final shas = <String, String>{};
 
   /// A check of this name fails (the deploy then doesn't start).
   String? failingCheck;
@@ -704,6 +727,9 @@ class FakeLocalDeployer implements LocalDeployer {
     if (plan.blocker case final b?) return Err(VaultFailure(b));
     if (host != null && host.serverId == null) {
       return const Err(NotFoundFailure('This host has no server profile'));
+    }
+    if (runChecks) {
+      if (noProdChecksReason(plan.environment, plan.recipe) case final why?) return Err(ConflictFailure(why));
     }
     final slot = '${plan.projectId}/${plan.environment.name}';
     if (!_running.add(slot)) return const Err(ConflictFailure('A deploy is already running'));
@@ -744,3 +770,13 @@ class FakeLocalDeployer implements LocalDeployer {
   @override
   Future<void> recover() async => recovered++;
 }
+
+/// The commit the fakes resolve [ref] to: a full SHA is itself, a branch its
+/// newest seeded CI run's commit, anything else a made-up one.
+String fakeRefSha(String projectId, String ref) => isFullCommitSha(ref)
+    ? ref
+    : Seed.runs(projectId)
+              .where((r) => (r.headBranch == ref || r.headSha == ref) && r.name != 'Deploy')
+              .firstOrNull
+              ?.headSha ??
+          ref.hashCode.toUnsigned(32).toRadixString(16).padLeft(8, '0').padRight(40, 'b');

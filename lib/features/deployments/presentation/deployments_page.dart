@@ -208,6 +208,7 @@ Future<void> openDeploy(
   String? initialRef,
   VaultEnv? initialEnv,
   DeployTarget? initialTarget,
+  bool mustRunChecks = false,
 }) async {
   final name = (ref.read(projectsProvider).value ?? const <Project>[])
       .where((p) => p.id == project.projectId)
@@ -227,6 +228,7 @@ Future<void> openDeploy(
     initialRef: initialRef,
     initialEnv: initialEnv,
     initialTarget: initialTarget,
+    mustRunChecks: mustRunChecks,
   )) {
     case null:
       break;

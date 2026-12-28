@@ -47,7 +47,8 @@ RunnerHost? directDeployHost(PipelineProject project, List<RunnerHost> hosts, Da
 ///
 /// [initialRef], [initialEnv] and [initialTarget] fill it in (e.g. to deploy
 /// a failed run's commit again from this machine); This machine is only
-/// preselected when it can be picked.
+/// preselected when it can be picked. [mustRunChecks]: the recipe's checks
+/// run even when GitHub's passed (handed over by Sync prod).
 Future<DeployTarget?> showDeployDialog(
   BuildContext context,
   PipelineProject project, {
@@ -55,6 +56,7 @@ Future<DeployTarget?> showDeployDialog(
   String? initialRef,
   VaultEnv? initialEnv,
   DeployTarget? initialTarget,
+  bool mustRunChecks = false,
 }) {
   // Read the recipe again: one read before a merge would offer old
   // environments and variables.
@@ -67,6 +69,7 @@ Future<DeployTarget?> showDeployDialog(
       initialRef: initialRef,
       initialEnv: initialEnv,
       initialTarget: initialTarget,
+      mustRunChecks: mustRunChecks,
     ),
   );
 }
@@ -91,7 +94,8 @@ bool deployHostOnline(PipelineProject project, List<RunnerHost> hosts, DateTime 
 /// on this machine: environment, ref (with its head commit and CI state)
 /// and where it runs. This machine is picked by default when no allowed
 /// runner host is online. Prod asks for a typed "prod" while Settings →
-/// Confirm prod is on. Errors show inline.
+/// Confirm prod is on, and follows the same check gate as Sync prod
+/// ([decideCheckGate]). Errors show inline.
 class DeployDialog extends ConsumerStatefulWidget {
   const DeployDialog({
     super.key,
@@ -101,6 +105,7 @@ class DeployDialog extends ConsumerStatefulWidget {
     this.initialRef,
     this.initialEnv,
     this.initialTarget,
+    this.mustRunChecks = false,
   });
 
   final PipelineProject project;
@@ -114,6 +119,9 @@ class DeployDialog extends ConsumerStatefulWidget {
 
   /// Preselects where it runs, when that can be picked.
   final DeployTarget? initialTarget;
+
+  /// Sync prod decided the recipe's checks must run before this deploy.
+  final bool mustRunChecks;
 
   /// The environments offered; null: the local recipe's
   /// (`.workpulse/deploy.yml`), else staging and prod.
@@ -236,8 +244,32 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
   /// Runs the recipe without GitHub Actions (this machine or a host).
   bool get _direct => _runOn == DeployTarget.laptop || _runOn == DeployTarget.host;
 
-  /// The recipe's checks are skipped when GitHub already passed this commit.
-  bool get _checksPassed => _head?.valueOrNull?.ci == CiState.passed;
+  /// The commit a direct deploy was checked for isn't the one the ref was
+  /// looked up at: the branch moved in between.
+  bool get _moved {
+    final head = _head?.valueOrNull?.sha, planned = _plan?.valueOrNull?.sha;
+    return _direct && head != null && planned != null && head != planned;
+  }
+
+  /// What the checks allow; null while the ref or this machine's plan isn't
+  /// known. Only checks read for the very commit that deploys count.
+  CheckGate? get _gate {
+    if (_looking || _head == null) return null;
+    final plan = _direct ? _plan?.valueOrNull : null;
+    if (_direct && plan == null) return null;
+    return _gateOf(_env, plan, _moved ? null : _head?.valueOrNull);
+  }
+
+  /// The gate for deploying [head] to [env]: directly with [plan], or
+  /// through GitHub Actions without one.
+  CheckGate _gateOf(VaultEnv env, LocalDeployPlan? plan, RefHead? head) => decideCheckGate(
+    environment: env,
+    checks: head?.checks ?? const BoardChecks(state: CiState.none, unread: true),
+    direct: plan != null,
+    hasRecipeChecks: plan?.recipe.checks.isNotEmpty ?? false,
+    mustRunChecks: widget.mustRunChecks,
+  );
+
   bool get _hostedAllowed => widget.project.overflow is! NeverOverflow;
   bool get _needsTypedProd => _env == VaultEnv.prod && _confirmProd;
   String get _id => widget.project.projectId;
@@ -275,6 +307,7 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
 
   void _refChanged(String _) {
     _debounce?.cancel();
+    _lookup++; // a lookup of the old text doesn't count any more
     setState(() {
       _head = null;
       _looking = _ref.text.trim().isNotEmpty;
@@ -306,9 +339,37 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
       !_looking &&
       _ref.text.trim().isNotEmpty &&
       !_refUnknown &&
+      (_gate?.allows ?? false) &&
       (!_direct || (!_planning && _planKeyDone == _plannedKey && (_plan?.valueOrNull?.canStart ?? false))) &&
       (!_needsTypedProd || _confirm.text.trim() == 'prod') &&
       ref.read(activeDeployProvider((_id, _env))) == null;
+
+  /// Looks the ref, its checks and this machine up again.
+  Future<void> _checkAgain() {
+    _debounce?.cancel();
+    setState(() {
+      _head = null;
+      _plannedKey = null;
+      _error = null;
+    });
+    return _lookUp();
+  }
+
+  /// Reads the checks of the commit about to go to prod once more: they may
+  /// have failed since the dialog opened. Null: it can't start any more.
+  Future<CheckGate?> _prodGate(String name, LocalDeployPlan? plan) async {
+    final checked = _head?.valueOrNull?.sha;
+    final again = await _ci.refHead(_id, plan?.sha ?? name);
+    if (!mounted) return null;
+    final head = again.valueOrNull;
+    final moved = head != null && head.sha != checked;
+    setState(() {
+      _head = again;
+      if (moved) _error = '$name moved to another commit: check it and deploy again';
+    });
+    final gate = _gateOf(VaultEnv.prod, plan, head);
+    return !moved && gate.allows ? gate : null;
+  }
 
   /// What a check of This machine depends on; a new key checks again.
   String _planKey(bool unlocked, List<DeploySecretBinding> bindings) =>
@@ -340,6 +401,20 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
       _error = null;
     });
     final target = _runOn;
+    // Taken once: the recipe or hosts may refresh while this waits.
+    final env = _env;
+    final name = _ref.text.trim();
+    final plan = _direct ? _plan?.valueOrNull : null;
+    var gate = _gate;
+    if (env == VaultEnv.prod) {
+      gate = await _prodGate(name, plan);
+      if (!mounted) return;
+      if (gate == null) {
+        setState(() => _busy = false);
+        return;
+      }
+    }
+    final sha = env == VaultEnv.prod ? _head?.valueOrNull?.sha : null;
     final AppResult<Object?> r;
     if (target == DeployTarget.laptop || target == DeployTarget.host) {
       final host = target == DeployTarget.host ? _directHost : null;
@@ -352,14 +427,14 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
       }
       final run = await ref
           .read(localDeployerProvider)
-          .run(_plan!.valueOrNull!, runChecks: !_checksPassed, host: host);
+          .run(plan!, runChecks: gate != CheckGate.passed, host: host);
       if (run case Ok(:final value)) {
         unawaited(ref.read(runningDeploysProvider.notifier).startLocal(value, label: _name));
       }
       r = run;
     } else {
-      r = await _ci.dispatchDeploy(_id, _env, ref: _ref.text.trim(), runOn: target);
-      if (r.isOk) ref.read(runningDeploysProvider.notifier).watchDispatch(_id, _env, label: _name);
+      r = await _ci.dispatchDeploy(_id, env, ref: name, sha: sha, runOn: target);
+      if (r.isOk) ref.read(runningDeploysProvider.notifier).watchDispatch(_id, env, label: _name);
     }
     if (!mounted) return;
     switch (r) {
@@ -582,11 +657,18 @@ class _DeployDialogState extends ConsumerState<DeployDialog> {
             if (_direct)
               _LaptopCheck(
                 plan: _plan,
-                checksPassed: _checksPassed,
+                checksPassed: _gate == CheckGate.passed,
                 checking: _planning || _looking,
                 onBind: _busy ? null : _openBindings,
                 onConnect: _busy ? null : _connectServer,
                 onUnlock: _busy ? null : _openVault,
+              ),
+            if (prod && !_refUnknown && _gate != null)
+              _GateNote(
+                gate: _gate!,
+                moved: _moved,
+                failing: _head?.valueOrNull?.checks.failing,
+                onCheckAgain: _busy ? null : _checkAgain,
               ),
             if (_needsTypedProd) ...[
               const SizedBox(height: 14),
@@ -781,7 +863,7 @@ class _HeadLine extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          _CiChip(h.ci),
+          _CiChip(h.checks),
         ],
       ),
     };
@@ -794,15 +876,18 @@ class _HeadLine extends StatelessWidget {
 }
 
 class _CiChip extends StatelessWidget {
-  const _CiChip(this.state);
-  final CiState state;
+  const _CiChip(this.checks);
+  final BoardChecks checks;
 
   @override
   Widget build(BuildContext context) {
+    final state = checks.state;
     final (label, color) = switch (state) {
       CiState.passed => ('CI passed', AppColors.success),
       CiState.failed => ('CI failed', AppColors.danger),
       CiState.running => ('CI running', AppColors.accent),
+      CiState.none when checks.unread => ('CI unknown', AppColors.idle),
+      CiState.none when checks.notStarted => ('CI not run', AppColors.idle),
       CiState.none => ('No CI runs', AppColors.idle),
     };
     return Row(
@@ -896,6 +981,71 @@ class _RunOnOption extends StatelessWidget {
       ),
     );
     return disabledReason == null ? tile : Tooltip(message: disabledReason, child: tile);
+  }
+}
+
+/// Why the commit's checks stop a prod deploy (there is no override), or
+/// that nothing checked it. Empty when the gate needs no explaining.
+class _GateNote extends StatelessWidget {
+  const _GateNote({required this.gate, required this.moved, this.failing, this.onCheckAgain});
+
+  final CheckGate gate;
+  final bool moved;
+  final String? failing;
+  final VoidCallback? onCheckAgain;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = switch (gate) {
+      CheckGate.passed || CheckGate.runChecks => null,
+      _ when moved => 'The ref moved to another commit while this was open. Check again before deploying.',
+      CheckGate.unchecked =>
+        'No checks ran for this commit, and a deploy through GitHub Actions '
+            "can't run the recipe's checks first. This machine and Runner host (direct) can.",
+      CheckGate.failed =>
+        "Can't deploy to prod: checks failed on this commit"
+            '${failing == null ? '' : ' ($failing)'}. Fix them first.',
+      CheckGate.running => "Can't deploy to prod yet: checks are still running on this commit.",
+      CheckGate.unread =>
+        "Can't deploy to prod: GitHub's checks on this commit couldn't all be read, "
+            'so one may have failed.',
+      CheckGate.nothingToRun =>
+        "Can't deploy to prod: GitHub didn't run checks and $kDeployRecipePath has none, "
+            'so nothing can verify this commit. Add checks to the recipe.',
+      CheckGate.needsDirect =>
+        "Can't deploy to prod this way: the recipe's checks must run first. "
+            'Pick This machine or Runner host (direct).',
+    };
+    if (text == null) return const SizedBox.shrink();
+    final blocked = !gate.allows;
+    final color = blocked ? AppColors.dangerText : AppColors.textMuted;
+    return Container(
+      key: Key('deploy.dialog.gate.${gate.name}'),
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: blocked ? AppColors.prodBg.withValues(alpha: .4) : AppColors.navActive,
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        border: Border.all(color: blocked ? AppColors.dangerBorder : AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Icon(blocked ? Icons.block : Icons.info_outline, size: 16, color: color),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(text, style: TextStyle(fontSize: 12.5, color: color)),
+          ),
+          if (blocked && gate != CheckGate.needsDirect) ...[
+            const SizedBox(width: 8),
+            TextButton(
+              key: const Key('deploy.dialog.gate.again'),
+              onPressed: onCheckAgain,
+              child: const Text('Check again'),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
 

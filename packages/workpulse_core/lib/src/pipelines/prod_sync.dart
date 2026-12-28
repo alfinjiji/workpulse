@@ -3,13 +3,14 @@ import 'package:meta/meta.dart';
 import '../models/deploy_board.dart';
 import '../models/pipelines.dart';
 import '../models/vault.dart';
+import 'check_gate.dart';
 
 // Sync prod to the default branch: prod should run the newest commit of the
 // default branch, but never "the branch" itself. The head is pinned to its
 // full SHA, that SHA must pass a gate, and only then is it deployed from this
 // machine (LocalDeployer). Pure: the caller fetches the board snapshot.
 //
-// The gate:
+// The gate (decideCheckGate, shared with the Deploy dialog):
 // - GitHub's checks passed (or WorkPulse's own `workpulse/checks` passed) →
 //   deploy, without running the checks again.
 // - GitHub refused to start the jobs (Actions billing: minutes or spending
@@ -168,21 +169,27 @@ ProdSyncDecision decideProdSync(RepoBoardSnapshot s) {
   if (latest != null && latest.sha == head && latest.state == DeploymentState.success) {
     return d(ProdSyncVerdict.upToDate, sha: head, prodSha: prodSha);
   }
-  return switch (s.checks.state) {
-    CiState.failed => d(ProdSyncVerdict.ciFailed, sha: head, prodSha: prodSha, failing: s.checks.failing),
-    CiState.running => d(ProdSyncVerdict.ciRunning, sha: head, prodSha: prodSha),
-    CiState.passed => d(ProdSyncVerdict.deploy, sha: head, prodSha: prodSha),
-    CiState.none when s.checks.unread || recipe.checks.isEmpty => d(
-      ProdSyncVerdict.cannotVerify,
-      sha: head,
-      prodSha: prodSha,
-    ),
-    CiState.none => d(
+  final gate = decideCheckGate(
+    environment: VaultEnv.prod,
+    checks: s.checks,
+    direct: true,
+    hasRecipeChecks: recipe.checks.isNotEmpty,
+  );
+  return switch (gate) {
+    CheckGate.failed => d(ProdSyncVerdict.ciFailed, sha: head, prodSha: prodSha, failing: s.checks.failing),
+    CheckGate.running => d(ProdSyncVerdict.ciRunning, sha: head, prodSha: prodSha),
+    CheckGate.passed => d(ProdSyncVerdict.deploy, sha: head, prodSha: prodSha),
+    CheckGate.runChecks => d(
       ProdSyncVerdict.verifyLocally,
       sha: head,
       prodSha: prodSha,
       checkCount: recipe.checks.length,
     ),
+    // The last two only happen for deploys through GitHub Actions.
+    CheckGate.unread ||
+    CheckGate.nothingToRun ||
+    CheckGate.unchecked ||
+    CheckGate.needsDirect => d(ProdSyncVerdict.cannotVerify, sha: head, prodSha: prodSha),
   };
 }
 

@@ -602,4 +602,45 @@ env: [API_KEY]
     expect(all, hasLength(kKeepLocalDeployRuns));
     expect(all.any((r) => r.id == 'old0'), isFalse, reason: 'oldest dropped');
   });
+
+  test('prod with checks to run but none in the recipe at the commit is refused', () async {
+    await git(['checkout', '-q', '-b', 'no-checks'], clone);
+    await File('$clone/.workpulse/deploy.yml')
+        .writeAsString('version: 2\nchecks: []\ncommand: echo deployed\nenvironments: [prod]\n');
+    await git(['-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-qam', 'no checks'], clone);
+    await git(['push', '-q', 'origin', 'no-checks'], clone);
+    await git(['checkout', '-q', 'main'], clone);
+    addTearDown(() async {
+      await git(['push', '-q', 'origin', '--delete', 'no-checks'], clone);
+      await git(['branch', '-q', '-D', 'no-checks'], clone);
+    });
+    final d = deployer();
+    final plan = (await d.plan(project, VaultEnv.prod, ref: 'no-checks')).valueOrNull!;
+    expect((await d.run(plan)).errorOrNull?.message, contains('has no checks'));
+    expect(gh.requests, isEmpty, reason: 'nothing recorded on GitHub');
+    expect(await rows(), isEmpty);
+
+    // A plan made from another recipe (with checks): the one at the commit
+    // is read again and decides.
+    final stale = LocalDeployPlan.of(
+      projectId: plan.projectId,
+      repo: plan.repo,
+      localPath: plan.localPath,
+      environment: VaultEnv.prod,
+      ref: plan.ref,
+      sha: plan.sha,
+      recipe: parseDeployRecipe(
+        'version: 2\nchecks:\n  - name: Test\n    run: "true"\ncommand: echo deployed\nenvironments: [prod]\n',
+      ),
+      bindings: const [],
+      vaultUnlocked: true,
+    );
+    expect((await d.run(stale)).errorOrNull?.message, contains('has no checks'));
+    expect(gh.requests, isEmpty);
+    expect(worktrees.listSync(), isEmpty, reason: 'the checkout is removed');
+
+    // GitHub's checks passed: there is nothing left to verify.
+    final run = (await d.run(plan, runChecks: false)).valueOrNull!;
+    expect(await run.exitCode, 0);
+  });
 }

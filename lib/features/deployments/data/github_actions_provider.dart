@@ -5,6 +5,7 @@ import 'package:workpulse_core/workpulse_core.dart';
 
 import '../../../core/github/api_cache.dart';
 import '../../../core/github/github_client.dart';
+import 'commit_checks.dart';
 import '../../../core/github/poller.dart';
 
 /// Where a run ran, as learned from its jobs (cached per run).
@@ -84,7 +85,7 @@ class GitHubActionsProvider implements CiProvider {
   static const settleAfter = Duration(days: 1);
 
   /// The deploy workflow WorkPulse dispatches (docs/pipelines/deploy-contract.md).
-  static const deployWorkflow = 'deploy.yml';
+  static const deployWorkflow = kDeployWorkflowFile;
 
   /// The repo variables `runs-on` reads (`fromJSON(vars.X || '"ubuntu-24.04"')`).
   static const deployVariable = 'RUNS_ON_DEPLOY';
@@ -196,16 +197,8 @@ class GitHubActionsProvider implements CiProvider {
       return Err(NotFoundFailure('No branch, tag or commit "$name" in ${rr.fullName}'));
     }
     final message = (commit.obj('commit')?.str('message') ?? '').split('\n').first;
-    // CI is a nice-to-have: the commit shows without it.
-    var ci = CiState.none;
-    final runs = await client.get('/repos/${rr.fullName}/actions/runs?head_sha=$sha&per_page=20');
-    if (runs case Ok(value: final Map<String, Object?> v)) {
-      ci = CiState.of([
-        for (final run in v.list('workflow_runs'))
-          if (!_isDeployPath(run.str('path'))) ?_tryRun(run),
-      ]);
-    }
-    return Ok(RefHead(ref: name, sha: sha, message: message, ci: ci));
+    final checks = await CommitChecksReader(client: client, cache: cache).read(rr.fullName, sha);
+    return Ok(RefHead(ref: name, sha: sha, message: message, checks: checks));
   }
 
   @override
@@ -213,6 +206,7 @@ class GitHubActionsProvider implements CiProvider {
     String projectId,
     VaultEnv environment, {
     required String ref,
+    String? sha,
     DeployTarget runOn = DeployTarget.pool,
   }) async {
     const what = "Couldn't start the deploy";
@@ -221,6 +215,12 @@ class GitHubActionsProvider implements CiProvider {
     }
     if (environment == VaultEnv.dev) return const Err(UnknownFailure('WorkPulse never deploys dev'));
     if (ref.trim().isEmpty) return const Err(UnknownFailure('$what: enter a branch, tag or commit'));
+    if (environment == VaultEnv.prod && sha == null) {
+      return const Err(UnknownFailure('A prod deploy needs the exact commit it was checked at'));
+    }
+    if (sha != null && !isFullCommitSha(sha)) {
+      return const Err(UnknownFailure('$what: the commit to deploy is not a full SHA'));
+    }
     if (runOn == DeployTarget.hosted) {
       final allowed = await _hostedAllowed(projectId);
       if (allowed case Err(:final error)) return Err(error);
@@ -238,6 +238,7 @@ class GitHubActionsProvider implements CiProvider {
       workflowYaml: await _workflowFile(rr, deployWorkflow, defaultBranch),
       environment: environment,
       ref: ref,
+      sha: sha,
       defaultBranch: defaultBranch,
       file: deployWorkflow,
     );
@@ -345,7 +346,7 @@ class GitHubActionsProvider implements CiProvider {
       return _withHostedRunsOn(
         rr,
         private: info.valueOrNull!.private,
-        variable: _isDeployPath(path) ? deployVariable : ciVariable,
+        variable: isDeployWorkflowPath(path) ? deployVariable : ciVariable,
         attempt: attempt + 1,
         write: () async {
           final r = await client.post('/repos/${rr.fullName}/actions/runs/$runId/rerun', const {});
@@ -816,9 +817,6 @@ class GitHubActionsProvider implements CiProvider {
     return !DeploymentState.parse(latest['state']).isActive && _clock().difference(created) > settleAfter;
   }
 }
-
-bool _isDeployPath(String? path) =>
-    path != null && path.split('@').first.endsWith('/${GitHubActionsProvider.deployWorkflow}');
 
 /// [GitHubActionsProvider.journal] when none is given (this session only).
 class _MemoryJournal implements RuntimeStore {

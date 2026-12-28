@@ -151,8 +151,30 @@ then `success` or `failure`) through the REST API, so it costs no Actions
 minutes and shows next to GitHub CI. The GitHub deployment is created only
 once every check passed; a failing check stops there.
 
-Checks are skipped when GitHub CI already passed the commit (the Deploy
-dialog says so).
+Checks are skipped only when every GitHub check and status of the exact
+commit was read and ended in `success`, `neutral` or `skipped` (the Deploy
+dialog says so). Any other conclusion counts as failed, and so does
+a workflow run that ended without any job. Deploys started by hand
+(`workflow_dispatch` of `deploy.yml`) don't count: they say how a deploy
+went, not whether the commit is good. A `deploy.yml` that runs on push can
+block when it fails, but never counts as a pass.
+
+For **prod**, the Deploy dialog and Sync prod follow the same gate, without
+an override:
+
+| GitHub's checks | This machine / Runner host (direct) | Through GitHub Actions |
+| --- | --- | --- |
+| passed | deploys | deploys |
+| failed, running, or not all readable | blocked | blocked |
+| none ran (billing, no CI) | the recipe's checks run first; blocked without any | allowed, with a note |
+
+A prod deploy through GitHub Actions sends the checked commit's full SHA as
+the `ref` input, so a job that waits for a runner still deploys that commit.
+A workflow without a `ref` input runs from the branch or tag as it is when
+the deploy is dispatched.
+
+When Sync prod hands over to the Deploy dialog with checks still to run, they
+run even if GitHub's have passed since, so only a direct deploy is offered.
 
 Sync prod runs them when GitHub refused to start the jobs (Actions billing).
 A matrix job that GitHub cancelled because a refused job is in its matrix

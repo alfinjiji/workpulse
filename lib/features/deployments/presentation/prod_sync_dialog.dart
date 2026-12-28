@@ -44,9 +44,12 @@ class ProdSyncStarted extends ProdSyncOutcome {
 /// Something on this machine needs fixing first (secrets, vault): open the
 /// full Deploy dialog at the pinned commit.
 class ProdSyncOpenDeploy extends ProdSyncOutcome {
-  const ProdSyncOpenDeploy(this.pipeline, this.sha);
+  const ProdSyncOpenDeploy(this.pipeline, this.sha, {this.mustRunChecks = false});
   final PipelineProject pipeline;
   final String sha;
+
+  /// The gate decided the recipe's checks must run before this deploy.
+  final bool mustRunChecks;
 }
 
 /// Sync prod to main: pins the default branch's newest commit, gates it
@@ -73,7 +76,7 @@ Future<void> syncProd(BuildContext context, WidgetRef ref, Project project) asyn
             content: Text('Syncing ${project.name} prod to ${ProdSyncDecision.shortOf(sha)}'),
           ),
         );
-    case ProdSyncOpenDeploy(:final pipeline, :final sha):
+    case ProdSyncOpenDeploy(:final pipeline, :final sha, :final mustRunChecks):
       await openDeploy(
         context,
         ref,
@@ -81,6 +84,7 @@ Future<void> syncProd(BuildContext context, WidgetRef ref, Project project) asyn
         initialRef: sha,
         initialEnv: VaultEnv.prod,
         initialTarget: DeployTarget.laptop,
+        mustRunChecks: mustRunChecks,
       );
     case null:
   }
@@ -165,6 +169,12 @@ class _ProdSyncDialogState extends ConsumerState<ProdSyncDialog> {
           ConflictFailure('$sha resolved to ${value.shortSha} on this machine; try again'),
         );
       }
+      // The decision read the recipe on the branch; this one is at the commit.
+      if (plan case Ok(:final value) when decision.runChecksLocally) {
+        if (noProdChecksReason(VaultEnv.prod, value.recipe) case final why?) {
+          plan = Err<LocalDeployPlan, AppFailure>(ConflictFailure(why));
+        }
+      }
       if (!mounted) return;
       setState(() => _plan = plan);
     }
@@ -188,7 +198,27 @@ class _ProdSyncDialogState extends ConsumerState<ProdSyncDialog> {
       _busy = true;
       _error = null;
     });
-    final run = await _deployer.run(plan, runChecks: decision.runChecksLocally);
+    // The checks may have failed since the dialog opened: read them again
+    // for this exact commit.
+    final head = await ref.read(ciProviderProvider).refHead(widget.project.id, plan.sha);
+    if (!mounted) return;
+    final gate = decideCheckGate(
+      environment: VaultEnv.prod,
+      checks: head.valueOrNull?.checks ?? const BoardChecks(state: CiState.none, unread: true),
+      direct: true,
+      hasRecipeChecks: plan.recipe.checks.isNotEmpty,
+      mustRunChecks: decision.runChecksLocally,
+    );
+    if (!gate.allows) {
+      setState(() {
+        _busy = false;
+        _error =
+            "The checks on ${plan.shortSha} changed or couldn't be read since this opened, so it wasn't "
+            'deployed. Close this and try again.';
+      });
+      return;
+    }
+    final run = await _deployer.run(plan, runChecks: gate != CheckGate.passed);
     if (!mounted) return;
     switch (run) {
       case Ok(:final value):
@@ -206,9 +236,10 @@ class _ProdSyncDialogState extends ConsumerState<ProdSyncDialog> {
   /// the vault).
   void _openDeployDialog() {
     final pipeline = _pipeline;
-    final sha = _decision?.sha;
-    if (pipeline == null || sha == null) return;
-    Navigator.of(context).pop(ProdSyncOpenDeploy(pipeline, sha));
+    final decision = _decision;
+    final sha = decision?.sha;
+    if (pipeline == null || decision == null || sha == null) return;
+    Navigator.of(context).pop(ProdSyncOpenDeploy(pipeline, sha, mustRunChecks: decision.runChecksLocally));
   }
 
   @override

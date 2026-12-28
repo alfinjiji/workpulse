@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:workpulse/core/platform/capabilities.dart';
@@ -21,13 +22,13 @@ FakeLocalDeployer _deployer({bool allBound = true}) => FakeLocalDeployer(
   ]),
 );
 
-Future<void> _openBoard(
+Future<ProviderContainer> _openBoard(
   WidgetTester tester, {
   FakeReleaseBoardSource? board,
   FakeLocalDeployer? deployer,
   Capabilities capabilities = Capabilities.linux,
 }) async {
-  await pumpApp(
+  final c = await pumpApp(
     tester,
     capabilities: capabilities,
     overrides: [
@@ -40,6 +41,7 @@ Future<void> _openBoard(
   await tester.tap(find.byKey(const Key('nav.deployments')));
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   await tester.pumpAndSettle();
+  return c;
 }
 
 Future<void> _openSync(WidgetTester tester) async {
@@ -144,6 +146,64 @@ void main() {
     expect(find.byKey(const Key('prodSync.dialog')), findsNothing);
     expect(find.byKey(const Key('deploy.dialog')), findsOneWidget);
     expect(find.text(_head), findsWidgets, reason: 'prefilled with the pinned SHA');
+  });
+
+  testWidgets('the Deploy dialog it hands over to still runs the checks, even once CI reads passed', (
+    tester,
+  ) async {
+    final deployer = _deployer(allBound: false);
+    final c = await _openBoard(
+      tester,
+      deployer: deployer,
+      board: FakeReleaseBoardSource(
+        checks: const {'nestofar': BoardChecks(state: CiState.none, notStarted: true)},
+      ),
+    );
+    (c.read(ciProviderProvider) as FakeCiProvider).checks[_head] = const BoardChecks(state: CiState.passed);
+    await _openSync(tester);
+    await tester.tap(find.byKey(const Key('prodSync.openDeploy')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Runs first, deploys only if all pass'), findsOneWidget);
+    expect(find.textContaining('Checks skipped'), findsNothing);
+    // GitHub Actions can't run them first.
+    await tester.ensureVisible(find.byKey(const Key('deploy.dialog.runOn.pool')));
+    await tester.tap(find.byKey(const Key('deploy.dialog.runOn.pool')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('deploy.dialog.gate.needsDirect')), findsOneWidget);
+  });
+
+  testWidgets('checks that fail while the dialog is open stop the sync', (tester) async {
+    final deployer = _deployer();
+    final c = await _openBoard(tester, deployer: deployer);
+    await _openSync(tester);
+    (c.read(ciProviderProvider) as FakeCiProvider).checks[_head] = const BoardChecks(state: CiState.failed);
+    await tester.enterText(find.byKey(const Key('prodSync.confirm')), 'prod');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('prodSync.start')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('prodSync.error')), findsOneWidget);
+    expect(deployer.runs, isEmpty);
+  });
+
+  testWidgets('checks on the branch but none at the pinned commit: refused', (tester) async {
+    final deployer = FakeLocalDeployer(
+      recipes: {'nestofar': 'version: 1\ncommand: make deploy\nenvironments: [prod]\n'},
+    );
+    await _openBoard(
+      tester,
+      deployer: deployer,
+      board: FakeReleaseBoardSource(
+        checks: const {'nestofar': BoardChecks(state: CiState.none, notStarted: true)},
+      ),
+    );
+    await _openSync(tester);
+    expect(find.byKey(const Key('prodSync.plan.error')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('prodSync.confirm')), 'prod');
+    await tester.pump();
+    expect(_start(tester).onPressed, isNull);
+    expect(deployer.runs, isEmpty);
   });
 
   testWidgets('no Sync prod on Android (it deploys from this machine)', (tester) async {
